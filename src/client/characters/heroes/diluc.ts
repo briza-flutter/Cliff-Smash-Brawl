@@ -539,7 +539,11 @@ const DILUC_HOOKS: HeroCombatHooks = {
         label: `火附魔 ${rt.pyroInfuseTimer.toFixed(1)}s`,
         theme: 'red' as const,
         iconTint: 'red' as const,
-        textTint: 'red' as const
+        textTint: 'red' as const,
+        detailTitle: '黎明 · 火元素附魔',
+        detailMeta: `剩余时长：${rt.pyroInfuseTimer.toFixed(1)}s`,
+        detailDesc:
+          '烈焰大剑附魔期间，普通攻击均转化为火元素伤害并附着火元素，可与水附着触发 1.35× 蒸发反应或被琴 Q 领域染色。'
       })
     }
     const baseView = {

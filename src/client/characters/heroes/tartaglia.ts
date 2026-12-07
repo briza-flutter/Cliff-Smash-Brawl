@@ -603,7 +603,12 @@ const TARTAGLIA_HOOKS: HeroCombatHooks = {
           label: isMelee ? '双刃态' : '水弓态',
           theme: 'cyan',
           iconTint: 'cyan',
-          textTint: 'cyan'
+          textTint: 'cyan',
+          detailTitle: isMelee ? '魔王武装 · 双刃态' : '流矢连射 · 水弓态',
+          detailMeta: isMelee ? '当前形态：近战水刃 · 攻击附着水元素' : '当前形态：远程水箭 · 按 E 切双刃态',
+          detailDesc: isMelee
+            ? '高速水元素双刃近身压制，命中可引爆断流并挂水（可与火蒸发、风扩散、岩结晶）；再次按 E 或持续结束恢复水弓态。'
+            : '远程水箭持续牵制与挂水附着，保持中远距离消耗并伺机切入双刃连段。'
         }
       ]
     }

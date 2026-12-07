@@ -452,13 +452,18 @@ const JEAN_HOOKS: HeroCombatHooks = {
     const st = p.actionState
     const statusTiles = []
     if (rt.eHoldActive) {
+      const pct = Math.round(rt.eChargeRatio * 100)
       statusTiles.push({
         iconId: HERO_HUD_ICON_IDS.WAVE,
         fallback: '吸',
-        label: `蓄力 ${Math.round(rt.eChargeRatio * 100)}%`,
+        label: `蓄力 ${pct}%`,
         theme: 'emerald' as const,
         iconTint: 'emerald' as const,
-        textTint: 'emerald' as const
+        textTint: 'emerald' as const,
+        detailTitle: '风压剑 · 蓄力牵引',
+        detailMeta: `当前蓄力：${pct}%`,
+        detailDesc:
+          '持续牵引前方敌方单位并反射敌方飞行道具；队友命中被牵引目标可触发 1.22× 合击增伤。松开按键强力吹飞并触发风元素扩散。'
       })
     }
     const baseView = {

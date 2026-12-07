@@ -411,7 +411,11 @@ const NOELLE_HOOKS: HeroCombatHooks = {
         label: `岩盾 ${rt.shieldTimer.toFixed(1)}s`,
         theme: 'gold' as const,
         iconTint: 'gold' as const,
-        textTint: 'gold' as const
+        textTint: 'gold' as const,
+        detailTitle: '护心铠 · 黄金岩盾',
+        detailMeta: `剩余时长：${rt.shieldTimer.toFixed(1)}s · 护盾残量 ${Math.max(0, Math.round(rt.shieldHp))}`,
+        detailDesc:
+          '免疫受击打断（霸体）、承受击飞降至 68% 并可格挡敌方飞行道具；同时为周围队友施加 2.5s 护心余晖减伤。注意高重击破盾招式会对护盾造成 2.5 倍削盾。'
       })
     }
     if (rt.sweepingTimer > 0) {
@@ -421,7 +425,11 @@ const NOELLE_HOOKS: HeroCombatHooks = {
         label: `巨剑 ${rt.sweepingTimer.toFixed(1)}s`,
         theme: 'gold' as const,
         iconTint: 'gold' as const,
-        textTint: 'gold' as const
+        textTint: 'gold' as const,
+        detailTitle: '大扫除 · 黄金巨剑',
+        detailMeta: `剩余时长：${rt.sweepingTimer.toFixed(1)}s · 范围 1.45× / 伤害 1.3×`,
+        detailDesc:
+          '大扫除爆发期间挥舞超长黄金巨剑，普通攻击范围、伤害与击飞大幅强化，重砸末尾可触发岩结晶反应。'
       })
     }
     return {

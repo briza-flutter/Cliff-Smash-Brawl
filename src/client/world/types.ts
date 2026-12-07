@@ -1056,30 +1056,29 @@ export interface PvpAiState {
   evadeCdTimer: number
 }
 
-/** 竞技场对练 AI 钩子（由 world.ts 注入，避免 pvp.ts / combat.ts 反向引用） */
+/** 竞技场对练 AI 钩子（由 world.ts 注入，避免 pvp.ts / smash_runtime.ts 反向引用） */
 export interface PvpAiHooks {
   syncFromDummy(this: void, ctx: WorldContext): void
   stepAi(this: void, ctx: WorldContext, dt: number): void
-  onProxyHit(
+  syncPlayerFighter?(this: void, ctx: WorldContext): void
+  onBeforeTrainingHit?(
     this: void,
     ctx: WorldContext,
+    defender: import('./smash/smash_types').SmashFighterState,
+    defActor: PlayerState,
     mult: number,
-    knockX: number,
-    knockDir: 1 | -1,
-    launchY: number,
-    hitstunSec: number,
     sourceKind: string,
-    srcKey: string,
-    forceCrit: boolean
-  ): 0 | 2
-  checkAiWaveHit(this: void, ctx: WorldContext, w: WaveEntity): void
-  checkAiOrbHit(this: void, ctx: WorldContext, orb: ArcaneOrbEntity): void
-  checkAiSpellHit(
+    moveKey: string
+  ): boolean
+  onAfterTrainingHit?(
     this: void,
     ctx: WorldContext,
-    spell: EvieSpellEntity,
-    hitIdx: number,
-    h: HitWindowDef
+    defender: import('./smash/smash_types').SmashFighterState,
+    defActor: PlayerState,
+    moveKey: string,
+    dmg: number,
+    isCrit: boolean,
+    killed: boolean
   ): void
 }
 

@@ -28,6 +28,7 @@ import {
 } from './fx_shapes'
 import type { MapleWorld } from './world'
 import { KOTH_MATCH, KOTH_ZONES } from './world/smash/koth_rules'
+import { PVP_ARENA_MAP_ID } from './world/pvp_rules'
 import { isArenaBattleMapId, KOTH_ARENA_MAP_ID, SMASH_BLAST } from './world/smash/smash_rules'
 import type { SmashFighterState, SmashState } from './world/smash/smash_types'
 
@@ -584,20 +585,27 @@ export function renderArenaWorldVfx(
   emitShape: ShapeEmit,
   emitFxBox: FxBoxEmit
 ): void {
-  if (!isArenaBattleMapId(world.currentMap.id)) return
+  const inArena = isArenaBattleMapId(world.currentMap.id)
+  const inPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
+  if (!inArena && !inPvpTraining) return
   const smash = world.smash
   const smNow = world.worldTime
-  const isKothFx = world.currentMap.id === KOTH_ARENA_MAP_ID
+  const isKothFx = world.currentMap.id === KOTH_ARENA_MAP_ID || inPvpTraining
 
-  renderArenaSprings(smash, smNow, emitShape, emitFxBox)
+  if (inArena) {
+    renderArenaSprings(smash, smNow, emitShape, emitFxBox)
+  }
   renderArenaOrbs(smash, smNow, emitShape, emitFxBox)
-  if (smash.phase === 'fighting') {
+  if (smash.phase === 'fighting' || inPvpTraining) {
     renderArenaFighterStatuses(world, smash, smNow, isKothFx, emitShape)
   }
-  if (isKothFx && (smash.phase === 'countdown' || smash.phase === 'fighting')) {
+  if (
+    world.currentMap.id === KOTH_ARENA_MAP_ID &&
+    (smash.phase === 'countdown' || smash.phase === 'fighting')
+  ) {
     renderKothZonesAndPillar(smash, smNow, emitShape, emitFxBox)
   }
-  if (!isKothFx) {
+  if (inArena && !isKothFx) {
     renderSmashWeatherWind(smash, smNow, emitShape)
   }
 }
@@ -813,22 +821,24 @@ export function renderHeroProjectilesAndFieldsVfx(
         }
       }
     } else if (f.kind === 'clash_spark') {
-      const len = f.radius * (0.95 + 0.65 * eased)
-      fxGlow(emitShape, f.x, f.y, len * 1.1, VFC.GOLD_LIGHT, 165 * fade)
-      fxCrossSlash(emitShape, f.x, f.y, len, 6, p * 25, VFC.GOLD, VFC.WHITE, 250 * fade)
-      for (let si = 0; si < 4; si++) {
-        const ang = (si / 4) * Math.PI * 2 + 0.4
-        const r0 = len * (0.2 + 0.4 * eased)
-        const r1 = r0 + 20 * fade + 6
+      const len = f.radius * (0.9 + 0.72 * eased)
+      fxGlow(emitShape, f.x, f.y, len * 1.3, VFC.GOLD_LIGHT, 185 * fade)
+      fxRing(emitShape, f.x, f.y, len * (1.1 + 0.95 * eased), 0.36, VFC.GOLD, 230 * fade)
+      fxRing(emitShape, f.x, f.y, len * (0.72 + 0.7 * eased), 0.24, VFC.WHITE, 210 * fade)
+      fxCrossSlash(emitShape, f.x, f.y, len * 1.15, 7, p * 28, VFC.GOLD, VFC.WHITE, 255 * fade)
+      for (let si = 0; si < 8; si++) {
+        const ang = (si / 8) * Math.PI * 2 + 0.35
+        const r0 = len * (0.18 + 0.48 * eased)
+        const r1 = r0 + (si % 2 === 0 ? 28 : 18) * fade + 8
         fxStreak(
           emitShape,
           f.x + Math.cos(ang) * r0,
           f.y + Math.sin(ang) * r0,
           f.x + Math.cos(ang) * r1,
           f.y + Math.sin(ang) * r1,
-          3.5,
-          VFC.GOLD_LIGHT,
-          235 * fade
+          si % 2 === 0 ? 4 : 3,
+          si % 2 === 0 ? VFC.WHITE : VFC.GOLD_LIGHT,
+          245 * fade
         )
       }
     } else if (f.kind === 'just_dodge_ring') {

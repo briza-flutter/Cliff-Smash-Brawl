@@ -14,6 +14,7 @@ import {
 } from '../characters/index'
 import { hasSameMapPeers } from './multiplayer'
 import { recalcPlayerStats } from './progression'
+import { PVP_ARENA_MAP_ID } from './pvp_rules'
 import { applySmashGaleSuction } from './smash/smash_interactions'
 import type { InputSnapshot, MapleWorld, WorldContext } from './types'
 import { addFloatingText } from './utils'
@@ -90,7 +91,11 @@ export function createHeroHookContext(
           break
         }
       }
-      if (world.smash.phase === 'fighting' || world.smash.prepSparring) {
+      if (
+        world.smash.phase === 'fighting' ||
+        world.smash.prepSparring ||
+        (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training')
+      ) {
         applySmashGaleSuction(world, ownerSlot, player, dt)
         return
       }

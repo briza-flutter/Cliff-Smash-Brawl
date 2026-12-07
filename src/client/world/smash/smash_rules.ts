@@ -98,8 +98,15 @@ export const SMASH_MATCH = {
   JUST_DODGE_STAMINA_REFUND: 22,
   JUST_DODGE_COUNTER_SEC: 2.5,
   JUST_DODGE_COUNTER_MULT: 1.3,
-  CLASH_CD_SEC: 0.45,
-  CLASH_PUSH_VX: 280,
+  CLASH_CD_SEC: 0.55,
+  CLASH_PUSH_VX: 440,
+  CLASH_PUSH_VY: -175,
+  CLASH_RECOIL_SEC: 0.22,
+  CLASH_INVULN_SEC: 0.24,
+  CLASH_CANCEL_WINDOW_SEC: 0.12,
+  CLASH_SP_REWARD: 10,
+  CLASH_STAMINA_REWARD: 15,
+  CLASH_HEAVY_WIN_MULT: 0.85,
   AIR_SPIKE_VY: 560,
   EDGE_PRESSURE_SP_MULT: 1.5,
   WEATHER_INTERVAL_SEC: 24.0,
@@ -274,11 +281,11 @@ export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
     ]
   },
   {
-    title: '● 极限闪避、拼刀、收身与连击保护',
+    title: '● 极限闪避、拼刀、脱离与连击保护',
     lines: [
       '· 极限闪避：受击前 0.18s 内闪避返 22 体力、重置冷却，下一次攻击变为 1.3 倍暴击反击！',
-      '· 拼刀弹开与下砸：近战互击弹开重置僵直；空中按「下 + 普攻」发动陨击重砸拍入深渊。',
-      '· 收身闪避与保护：浮空或连受 2 击按闪避可立即收身脱困(CD 3.5s)；连受 5 击强制触发 0.95s 金身保护！'
+      '· 拼刀震开与下砸：同级近战互击震退弹开并各回 10 能量/15 体力(震退后段可用闪避/E 取消抢招)，重招直接压穿轻招；空中按「下 + 普攻」发动陨击重砸。',
+      '· 脱离闪避与保护：浮空或连受 2 击按闪避可立即脱离受击(CD 3.5s)；连受 5 击强制触发 0.95s 金身保护！'
     ]
   },
   {

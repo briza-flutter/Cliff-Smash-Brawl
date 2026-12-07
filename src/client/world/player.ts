@@ -30,6 +30,7 @@ import {
 } from './fighter_shared'
 import { createHeroHookContext } from './hero_hook_ctx'
 import { setPvpReturnTarget } from './pvp'
+import { PVP_ARENA_MAP_ID } from './pvp_rules'
 import { isArenaBattleMapId, SMASH_ARENA_MAP_ID, SMASH_MATCH } from './smash/smash_rules'
 import { applyNoelleAllyGuard, trySmashAirRecoveryDodge } from './smash/smash_interactions'
 import { tryUseHeldSmashOrb } from './smash/smash_runtime'
@@ -159,8 +160,9 @@ function enterActionState(
   if (
     player.heroId === 'noelle' &&
     state === 'skill' &&
-    isArenaBattleMapId(world.currentMap.id) &&
-    (world.smash.phase === 'fighting' || world.smash.prepSparring)
+    ((isArenaBattleMapId(world.currentMap.id) &&
+      (world.smash.phase === 'fighting' || world.smash.prepSparring)) ||
+      (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'))
   ) {
     let localSlot = 0
     for (let i = 0; i < world.smash.fighters.length; i++) {
@@ -182,8 +184,9 @@ function dispatchActionInput(ctx: WorldContext, kind: ActionInputKind, input: In
   if (player.actionState === 'hurt') {
     if (
       kind === 'D' &&
-      isArenaBattleMapId(world.currentMap.id) &&
-      (world.smash.phase === 'fighting' || world.smash.prepSparring)
+      ((isArenaBattleMapId(world.currentMap.id) &&
+        (world.smash.phase === 'fighting' || world.smash.prepSparring)) ||
+        (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'))
     ) {
       for (let i = 0; i < world.smash.fighters.length; i++) {
         const f = world.smash.fighters[i]
@@ -207,6 +210,24 @@ function dispatchActionInput(ctx: WorldContext, kind: ActionInputKind, input: In
       player.bufferTimer = BUFFER_TTL_SEC
     }
     return
+  }
+
+  if (player.knockbackTimer > 0) {
+    if (
+      (kind === 'D' || kind === 'E') &&
+      player.knockbackTimer <= SMASH_MATCH.CLASH_CANCEL_WINDOW_SEC
+    ) {
+      if (kind !== 'D' || (player.dodgeCd <= 0 && player.stamina >= STAMINA_CONFIG.DODGE_COST)) {
+        player.knockbackTimer = 0
+        player.guardHitTimer = 0
+      }
+    } else {
+      if ((kind === 'D' || kind === 'E') && player.bufferedInput === '') {
+        player.bufferedInput = kind
+        player.bufferTimer = BUFFER_TTL_SEC
+      }
+      return
+    }
   }
 
   if (
@@ -274,8 +295,9 @@ function dispatchActionInput(ctx: WorldContext, kind: ActionInputKind, input: In
 
   if (
     kind === 'A' &&
-    isArenaBattleMapId(world.currentMap.id) &&
-    (world.smash.phase === 'fighting' || world.smash.prepSparring) &&
+    ((isArenaBattleMapId(world.currentMap.id) &&
+      (world.smash.phase === 'fighting' || world.smash.prepSparring)) ||
+      (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training')) &&
     !player.grounded &&
     input.down
   ) {
@@ -535,7 +557,19 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
     } else {
       player.trailSamples.length = 0
     }
-    if (moveDir !== 0) {
+    if (player.knockbackTimer > 0) {
+      player.actionState = 'idle'
+      player.actionTime += dt
+      if (
+        player.knockbackTimer <= SMASH_MATCH.CLASH_CANCEL_WINDOW_SEC &&
+        (player.bufferedInput === 'D' || player.bufferedInput === 'E')
+      ) {
+        const buffered = player.bufferedInput
+        player.bufferedInput = ''
+        player.bufferTimer = 0
+        dispatchActionInput(ctx, buffered, input)
+      }
+    } else if (moveDir !== 0) {
       player.actionState = 'run'
       player.actionTime += dt
     } else {
@@ -595,6 +629,7 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
     st !== 'burst_bow' &&
     st !== 'burst_melee' &&
     st !== 'hurt' &&
+    player.knockbackTimer <= 0 &&
     !lockActionTime &&
     !freezeHorizontal
   ) {

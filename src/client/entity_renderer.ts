@@ -33,13 +33,12 @@ import {
 } from './ui/ui_kit'
 import {
   renderArenaWorldVfx,
-  renderHeroProjectilesAndFieldsVfx,
-  renderRiptideMark
+  renderHeroProjectilesAndFieldsVfx
 } from './world_vfx'
 import { type MapleWorld } from './world'
 import { getPlayerAttackDebugRect } from './world/combat'
 import { isSameInstancePeer } from './world/multiplayer'
-import { PVP_GLOBAL, PVP_MATCH } from './world/pvp_rules'
+import { getPvpDummyBehaviorLabel, PVP_ARENA_MAP_ID } from './world/pvp_rules'
 import {
   getSmashKnockTier,
   isArenaBattleMapId,
@@ -137,8 +136,6 @@ const C_MP_HP_DEAD: Rgba = [180, 60, 70, 230]
 const C_MP_HP_HOST: Rgba = [255, 200, 70, 240]
 const C_MP_HP_ALIVE: Rgba = [90, 230, 150, 240]
 const C_PVP_STAMINA_BG: Rgba = [16, 20, 32, 225]
-const C_PVP_DODGE_FILL: Rgba = [242, 206, 68, 245]
-const C_PVP_WARN_FILL: Rgba = [244, 134, 44, 245]
 const C_PVP_BROKEN_FILL: Rgba = [228, 56, 70, 245]
 const C_SMASH_LETHAL: Rgba = [248, 82, 82, 255]
 const C_SMASH_DANGER: Rgba = [251, 146, 60, 255]
@@ -1048,115 +1045,11 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
     }
     remoteSlot += 1
   }
-  const remoteRigCountBeforeAi = remoteRigCount
-  // 若开启了竞技场 AI 对练，则用完整英雄骨骼渲染 AI 对手
-  if (world.pvp.phase === 'training' && world.pvp.ai.active && remoteSlot < POOL.REMOTE_PLAYERS) {
-    const ai = world.pvp.ai
-    const aiActor = ai.actor
-    const heroProto = getHeroProto(aiActor.heroId)
-    const aiMoveDef = getMoveDef(aiActor.actionState, aiActor.heroId)
-    const effTime = calcRigEffTime(aiActor.actionState, aiActor.actionTime, aiMoveDef.duration)
-    const behavior = getHeroCombatBehavior(aiActor.heroId)
-    remoteRigCount = appendHeroEntityRig(
-      s.remoteRigScratch,
-      remoteRigCountBeforeAi,
-      aiActor,
-      heroProto,
-      behavior,
-      aiMoveDef,
-      effTime,
-      world.worldTime
-    )
-    const acx = aiActor.x + aiActor.w * 0.5
-    const d = world.pvp.dummy
-    const diffBadge = ai.difficulty === 'master' ? 'AI·精通' : 'AI·入门'
-    const aiFatigued = ai.dodgeChainCount >= PVP_MATCH.DODGE_DECAY_MULTS.length
-    const aiSuperArmor =
-      !d.downed && getHeroKit(aiActor.heroId).hooks.isHurtSuperArmor?.(aiActor) === true
-    const stateBadge = d.downed
-      ? ' [KO]'
-      : d.protectTimer > 0
-        ? ' [受身无敌]'
-        : d.guardBrokenTimer > 0
-          ? ' [破盾]'
-          : aiSuperArmor
-            ? ' [霸体]'
-            : aiFatigued
-              ? ' [疲惫]'
-              : ''
-    const nameCtrl = s.remoteNameCtrls[remoteSlot]
-    if (nameCtrl) {
-      const labelText = `[${diffBadge}] ${heroProto.name}${stateBadge}`
-      const cKey =
-        d.protectTimer > 0
-          ? 'cyan'
-          : d.guardBrokenTimer > 0
-            ? 'red'
-            : aiSuperArmor || ai.difficulty === 'master'
-              ? 'gold'
-              : 'emerald'
-      const cVal =
-        cKey === 'cyan' ? c.cyan : cKey === 'red' ? c.red : cKey === 'gold' ? c.gold : c.emerald
-      syncWorldBoxLabel(
-        nameCtrl,
-        s.remoteLabelCaches,
-        remoteSlot,
-        true,
-        acx - 108,
-        aiActor.y - 46,
-        216,
-        30,
-        labelText,
-        cKey,
-        cVal
-      )
-    }
-    const hpBg = s.remoteHpBgPool[remoteSlot]
-    const hpFill = s.remoteHpFillPool[remoteSlot]
-    const barW = 54
-    const barH = 5
-    const ratio = aiActor.maxHp > 0 ? Math.max(0, Math.min(1, aiActor.hp / aiActor.maxHp)) : 0
-    if (hpBg !== undefined) {
-      hpBg.SetActive(true)
-      hpBg.SetAnchoredPosition(acx - barW * 0.5, -(aiActor.y - 12))
-      hpBg.SetSizeDelta(barW, barH)
-      hpBg.setFillColor(C_MP_HP_BG)
-    }
-    if (hpFill !== undefined) {
-      hpFill.SetActive(ratio > 0)
-      hpFill.SetAnchoredPosition(acx - barW * 0.5 + 1, -(aiActor.y - 11))
-      hpFill.SetSizeDelta(Math.max(1, (barW - 2) * ratio), barH - 2)
-      hpFill.setFillColor(ai.difficulty === 'master' ? C_MP_HP_DEAD : C_MP_HP_ALIVE)
-    }
-    const stBg = s.remoteStaminaBgPool[remoteSlot]
-    const stFill = s.remoteStaminaFillPool[remoteSlot]
-    const aiBroken = d.guardBrokenTimer > 0
-    const stRatio = aiBroken
-      ? clamp(d.guardBrokenTimer / PVP_GLOBAL.GUARD.BREAK_STUN_SEC, 0, 1)
-      : clamp(d.guardStamina / PVP_GLOBAL.GUARD.MAX_STAMINA, 0, 1)
-    const stBarH = 3
-    if (stBg !== undefined) {
-      stBg.SetActive(true)
-      stBg.SetAnchoredPosition(acx - barW * 0.5, -(aiActor.y - 6))
-      stBg.SetSizeDelta(barW, stBarH)
-      stBg.setFillColor(C_PVP_STAMINA_BG)
-    }
-    if (stFill !== undefined) {
-      stFill.SetActive(stRatio > 0)
-      stFill.SetAnchoredPosition(acx - barW * 0.5 + 1, -(aiActor.y - 5))
-      stFill.SetSizeDelta(Math.max(1, (barW - 2) * stRatio), stBarH - 1)
-      const stCol = aiBroken
-        ? C_PVP_BROKEN_FILL
-        : aiFatigued || d.guardStamina < PVP_MATCH.DODGE_STAMINA_COST
-          ? C_PVP_WARN_FILL
-          : C_PVP_DODGE_FILL
-      stFill.setFillColor(stCol)
-    }
-    remoteSlot += 1
-  }
+  const inPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
+  const inKothStyle = inKothArena || inPvpTraining
 
-  // 悬崖击飞大乱斗 / 矿脉抢点：复用 REMOTE_PLAYERS 槽位渲染最多 3 名 AI 参战者
-  if (inSmashArena) {
+  // 悬崖击飞大乱斗 / 矿脉抢点 / 决斗竞技场（与占点统一）：复用 REMOTE_PLAYERS 槽位渲染 AI / 木桩英雄实体
+  if (inSmashArena || inPvpTraining) {
     for (let fi = 0; fi < world.smash.fighters.length && remoteSlot < POOL.REMOTE_PLAYERS; fi++) {
       const f = world.smash.fighters[fi]
       const aiActor = f.actor
@@ -1182,27 +1075,52 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       const aiTag = dotIdx > 0 ? f.name.slice(0, dotIdx) : `AI${f.slot}`
       const nameCtrl = s.remoteNameCtrls[remoteSlot]
       if (nameCtrl) {
-        const aiTeamTag =
-          world.smash.matchType === 'team' || inKothArena
-            ? f.team === 'red'
-              ? '[红] '
-              : '[蓝] '
-            : ''
-        const labelText = inKothArena ? `${aiTeamTag}${aiTag}` : `${aiTeamTag}${aiTag} ${pctVal}%`
-        const cKey =
-          f.respawnInvulnTimer > 0
-            ? 'cyan'
-            : inKothArena
+        let labelText: string
+        let cKey: string
+        if (inPvpTraining) {
+          const behLabel = getPvpDummyBehaviorLabel(world.pvp.dummy.behavior)
+          const aiSuperArmor =
+            getHeroKit(aiActor.heroId).hooks.isHurtSuperArmor?.(aiActor) === true
+          const stTag =
+            f.comboProtectTimer > 0
+              ? ' [连击保护]'
+              : f.guardBrokenTimer > 0
+                ? ' [破盾]'
+                : aiSuperArmor
+                  ? ' [霸体]'
+                  : ''
+          labelText = `[${behLabel}] ${heroProto.name}${stTag}`
+          cKey =
+            f.comboProtectTimer > 0
+              ? 'cyan'
+              : f.guardBrokenTimer > 0
+                ? 'red'
+                : aiSuperArmor || world.pvp.dummy.behavior === 'ai_master'
+                  ? 'gold'
+                  : 'emerald'
+        } else {
+          const aiTeamTag =
+            world.smash.matchType === 'team' || inKothArena
               ? f.team === 'red'
-                ? 'red'
-                : 'cyan'
-              : tier === 'lethal'
-                ? 'red'
-                : tier === 'danger'
-                  ? 'orange'
-                  : tier === 'warn'
-                    ? 'gold'
-                    : 'white'
+                ? '[红] '
+                : '[蓝] '
+              : ''
+          labelText = inKothArena ? `${aiTeamTag}${aiTag}` : `${aiTeamTag}${aiTag} ${pctVal}%`
+          cKey =
+            f.respawnInvulnTimer > 0
+              ? 'cyan'
+              : inKothArena
+                ? f.team === 'red'
+                  ? 'red'
+                  : 'cyan'
+                : tier === 'lethal'
+                  ? 'red'
+                  : tier === 'danger'
+                    ? 'orange'
+                    : tier === 'warn'
+                      ? 'gold'
+                      : 'white'
+        }
         const cVal =
           cKey === 'cyan'
             ? c.cyan
@@ -1212,16 +1130,18 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
                 ? c.critOrange
                 : cKey === 'gold'
                   ? c.gold
-                  : c.white
+                  : cKey === 'emerald'
+                    ? c.emerald
+                    : c.white
         syncWorldBoxLabel(
           nameCtrl,
           s.remoteLabelCaches,
           remoteSlot,
           true,
-          acx - 80,
+          acx - (inPvpTraining ? 108 : 80),
           aiActor.y - 44,
-          160,
-          26,
+          inPvpTraining ? 216 : 160,
+          inPvpTraining ? 30 : 26,
           labelText,
           cKey,
           cVal
@@ -1230,7 +1150,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       const barW = 54
       const barH = 5
       const aiHpRatio = aiActor.maxHp > 0 ? clamp(aiActor.hp / aiActor.maxHp, 0, 1) : 0
-      const primaryRatio = inKothArena ? aiHpRatio : clamp(pctVal / 200, 0, 1)
+      const primaryRatio = inKothStyle ? aiHpRatio : clamp(pctVal / 200, 0, 1)
       const hpBg = s.remoteHpBgPool[remoteSlot]
       const hpFill = s.remoteHpFillPool[remoteSlot]
       if (hpBg !== undefined) {
@@ -1244,7 +1164,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
         hpFill.SetAnchoredPosition(acx - barW * 0.5 + 1, -(aiActor.y - 11))
         hpFill.SetSizeDelta(Math.max(2, (barW - 2) * primaryRatio), barH - 2)
         hpFill.setFillColor(
-          inKothArena
+          inKothStyle
             ? f.team === 'red'
               ? C_MP_HP_DEAD
               : C_MP_BLUE
@@ -1259,7 +1179,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       }
       const stBg = s.remoteStaminaBgPool[remoteSlot]
       const stFill = s.remoteStaminaFillPool[remoteSlot]
-      if (!inKothArena) {
+      if (!inKothStyle) {
         if (stBg !== undefined) {
           stBg.SetActive(true)
           stBg.SetAnchoredPosition(acx - barW * 0.5, -(aiActor.y - 6))
@@ -1419,26 +1339,6 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
 
   renderArenaWorldVfx(world, emitShape, emitFxBox)
   renderHeroProjectilesAndFieldsVfx(world, emitShape)
-
-  if (world.pvp.phase === 'training' && world.pvp.ai.active) {
-    const aiActor = world.pvp.ai.actor
-    if (aiActor.riptideTimer > 0) {
-      renderRiptideMark(
-        emitShape,
-        aiActor.x + aiActor.w * 0.5,
-        aiActor.y + aiActor.h * 0.42,
-        world.worldTime
-      )
-    }
-    if (world.player.riptideTimer > 0) {
-      renderRiptideMark(
-        emitShape,
-        world.player.x + world.player.w * 0.5,
-        world.player.y + world.player.h * 0.42,
-        world.worldTime
-      )
-    }
-  }
 
   s.used.bossFx = syncRotatedRigPool(s.bossFxPool, s.bossFxScratch, bossFxCount, s.used.bossFx)
   s.used.shapeFx = syncShapePool(s.shapeFxPool, s.shapeFxScratch, shapeFxCount, s.used.shapeFx)

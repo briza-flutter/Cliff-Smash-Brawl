@@ -10,7 +10,7 @@ import { STAMINA_CONFIG, type HeroId } from '../../characters/index'
 import type { InputSnapshot, MapleWorld, PlayerState } from '../types'
 import { aabbOverlap, addFloatingText, clamp } from '../utils'
 import { KOTH_MATCH } from './koth_rules'
-import { SMASH_MAIN_ISLAND, SMASH_MATCH } from './smash_rules'
+import { KOTH_ARENA_MAP_ID, SMASH_MAIN_ISLAND, SMASH_MATCH } from './smash_rules'
 import type { SmashElementAura, SmashFighterState, SmashState } from './smash_types'
 
 type AttackElem = '' | 'hydro' | 'pyro' | 'anemo' | 'geo'
@@ -74,7 +74,8 @@ export function getAttackElement(
   return ''
 }
 
-export function spawnCrystalOrb(smash: SmashState, rawX: number, rawY: number): void {
+export function spawnCrystalOrb(world: MapleWorld, rawX: number, rawY: number): void {
+  const smash = world.smash
   let crystalCount = 0
   let firstCrystalIdx = -1
   for (let i = 0; i < smash.orbs.length; i++) {
@@ -86,8 +87,9 @@ export function spawnCrystalOrb(smash: SmashState, rawX: number, rawY: number): 
   if (crystalCount >= 2 && firstCrystalIdx >= 0) {
     smash.orbs.splice(firstCrystalIdx, 1)
   }
-  const ox = clamp(rawX, 160, 2400)
-  const oy = clamp(rawY, 180, 710)
+  const ox = clamp(rawX, 120, Math.max(240, world.currentMap.width - 120))
+  const floorY = world.currentMap.platforms[0]?.y ?? 630
+  const oy = clamp(rawY, 160, Math.max(200, floorY - 28))
   smash.orbs.push({
     id: smash.nextOrbId,
     kind: 'crystal',
@@ -183,7 +185,7 @@ export function resolveSmashElementalReaction(
   if (elem === 'geo' && (aura === 'hydro' || aura === 'pyro')) {
     defender.elemAura = ''
     defender.elemAuraTimer = 0
-    spawnCrystalOrb(world.smash, cx, defActor.y - 16)
+    spawnCrystalOrb(world, cx, defActor.y - 16)
     addFloatingText(world, cx, defActor.y - 34, '◆ 元素结晶!', 'loot')
     return 1
   }
@@ -369,7 +371,13 @@ export function hitKothPillarIfOverlap(
   team: string,
   rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 ): boolean {
-  if (world.smash.arenaMode !== 'koth' || (team !== 'red' && team !== 'blue')) return false
+  if (
+    world.currentMap.id !== KOTH_ARENA_MAP_ID ||
+    world.smash.arenaMode !== 'koth' ||
+    (team !== 'red' && team !== 'blue')
+  ) {
+    return false
+  }
   const k = world.smash.koth
   if (!k.pillarActive) return false
   if (!aabbOverlap(rect.x, rect.y, rect.w, rect.h, k.pillarX - 38, k.pillarY - 108, 76, 108)) {
@@ -474,7 +482,7 @@ export function trySmashAirRecoveryDodge(
         world,
         cx,
         actor.y - 36,
-        `收身冷却 ${fighter.airRecoverCdTimer.toFixed(1)}s`,
+        `脱离冷却 ${fighter.airRecoverCdTimer.toFixed(1)}s`,
         'info'
       )
     }
@@ -522,6 +530,6 @@ export function trySmashAirRecoveryDodge(
     ownerSlot: -1,
     healAccum: 0
   })
-  addFloatingText(world, cx, actor.y - 34, '★ 收身闪避!', 'sp')
+  addFloatingText(world, cx, actor.y - 34, '★ 脱离闪避!', 'sp')
   return true
 }

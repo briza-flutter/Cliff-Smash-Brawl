@@ -12,15 +12,8 @@ import {
   type MonsterProto,
   type SpritePart
 } from '../characters/index'
-import { CONFIG } from '../config'
 import { computeHeroStats, recalcPlayerStats } from './progression'
 import {
-  computePvpDamage,
-  computePvpGuardDrain,
-  computePvpHitstun,
-  computePvpKnockSpeed,
-  computePvpLaunchVy,
-  computePvpVerticalHit,
   getPvpDummyBehaviorLabel,
   getPvpStatModeLabel,
   isPvpAiBehavior,
@@ -42,12 +35,10 @@ import type {
   PvpVictimState,
   WorldContext
 } from './types'
-import { addFloatingText, clamp, findLandingPlatform } from './utils'
 
 const STATS_RECENT_WINDOW_SEC = 5
 const STATS_PEAK_WINDOW_SEC = 3
 const STAND_COMBO_GAP_SEC = 1.0
-const DUMMY_EDGE_PAD = 12
 const BEHAVIOR_ORDER: readonly PvpDummyBehavior[] = [
   'stand',
   'react',
@@ -303,6 +294,7 @@ function createDummyProto(world: MapleWorld): MonsterProto {
     critResist: world.pvp.dummy.critResist,
     speed: 0,
     pvpTarget: true,
+    smashTarget: true,
     fallbackColor: [214, 178, 96, 255],
     parts: DUMMY_PARTS
   }
@@ -354,7 +346,8 @@ export function spawnTrainingDummy(ctx: WorldContext): void {
     hp: proto.hp,
     maxHp: proto.hp,
     hitstunTimer: 0,
-    hurtFlashTimer: 0
+    hurtFlashTimer: 0,
+    smashSlot: 1
   }
   world.monsters.push(ent)
   world.pvp.dummy.uid = uid
@@ -466,37 +459,16 @@ export function getPvpStatsSummary(world: MapleWorld): PvpStatsSummary {
   }
 }
 
-export function knockDownDummy(world: MapleWorld, m: MonsterEntity): void {
-  const d = world.pvp.dummy
-  d.protectTimer = Math.max(d.protectTimer, PVP_GLOBAL.PROTECT_INVULN_SEC)
-  d.comboHitsTaken = 0
-  d.comboDmg = 0
-  d.comboStun = 0
-  d.comboGraceTimer = 0
-  d.juggleActive = false
-  d.juggleHits = 0
-  m.hitstunTimer = 0
-  world.pvp.stats.protectTriggers += 1
-  closeStatsCombo(world)
-}
-
-export function landDummyDamage(
-  ctx: WorldContext,
-  m: MonsterEntity,
+export function recordPvpTrainingHit(
+  world: MapleWorld,
+  moveKey: string,
   dmg: number,
   isCrit: boolean,
-  moveKey: string
-): boolean {
-  const { world } = ctx
-  const cx = m.x + m.w * 0.5
-  const cy = m.y + 8
+  killed: boolean
+): void {
   recordStatsHit(world, moveKey, dmg, isCrit)
-  addFloatingText(world, cx, cy, isCrit ? `${dmg}!` : `${dmg}`, isCrit ? 'crit' : 'normal')
-  m.hurtFlashTimer = 0.14
   if (world.pvp.dummy.lifeStartAt < 0) world.pvp.dummy.lifeStartAt = pvpClock
-
-  m.hp = Math.max(0, m.hp - dmg)
-  if (m.hp <= 0) {
+  if (killed) {
     world.pvp.stats.kills += 1
     if (world.pvp.dummy.lifeStartAt >= 0) {
       const killSec = Math.max(0.1, pvpClock - world.pvp.dummy.lifeStartAt)
@@ -505,131 +477,9 @@ export function landDummyDamage(
         world.pvp.stats.bestKillSec = killSec
       }
     }
-    m.hp = m.maxHp
     world.pvp.dummy.lifeStartAt = -1
-    resetDummyComboState(world)
-    return true
+    closeStatsCombo(world)
   }
-  return false
-}
-
-export function pvpTriggerRiptideOnAi(
-  ctx: WorldContext,
-  applyRiptide: boolean,
-  triggerRiptide: boolean,
-  consumeRiptide: boolean,
-  isUlt: boolean
-): number {
-  const { world } = ctx
-  if (world.pvp.phase !== 'training' || !world.pvp.ai.active) return 1
-  const actor = world.pvp.ai.actor
-  const hadRiptide = actor.riptideTimer > 0
-  if (applyRiptide) {
-    actor.riptideTimer = 10
-    addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 14, '断流', 'sp')
-  }
-  if (!triggerRiptide || !hadRiptide) return 1
-  if (consumeRiptide) {
-    actor.riptideTimer = 0
-  }
-  const cx = actor.x + actor.w * 0.5
-  const cy = actor.y + actor.h * 0.5
-  world.heroFields.push({
-    kind: 'riptide_burst',
-    x: cx,
-    y: cy,
-    radius: 56,
-    age: 0,
-    maxAge: 0.35,
-    ownerSlot: -1,
-    healAccum: 0
-  })
-  return isUlt ? 1.45 : 1.25
-}
-
-export function pvpDamageProxy(
-  ctx: WorldContext,
-  m: MonsterEntity,
-  rawDmg: number,
-  isCrit: boolean,
-  _isWeak: boolean,
-  knockDir: 1 | -1,
-  knockSpeed: number,
-  launchVy: number,
-  hitStun: number,
-  moveKey: string,
-  hit?: { readonly guardBreak?: boolean },
-  sourceKind = 'heavy'
-): boolean {
-  const { world } = ctx
-  const d = world.pvp.dummy
-  if (d.protectTimer > 0) {
-    world.pvp.stats.protectedHits += 1
-    return false
-  }
-  if (isPvpAiBehavior(d.behavior) && ctx.pvpAiHooks !== undefined) {
-    return (
-      ctx.pvpAiHooks.onProxyHit(
-        ctx,
-        rawDmg / Math.max(1, world.player.atk),
-        knockSpeed,
-        knockDir,
-        launchVy,
-        hitStun,
-        sourceKind,
-        moveKey,
-        isCrit
-      ) > 0
-    )
-  }
-
-  const p = world.player
-  const dmgRes = computePvpDamage(
-    { atk: p.atk, crit: p.crit, critMult: p.critMult, atkCapBonus: p.atkCapBonus, heroId: p.heroId as HeroId },
-    { def: d.def, critResist: d.critResist, heroId: d.heroId },
-    rawDmg / Math.max(1, p.atk),
-    moveKey,
-    isCrit
-  )
-
-  if (d.behavior === 'guard' && d.guardBrokenTimer <= 0) {
-    const drain = computePvpGuardDrain(rawDmg / Math.max(1, p.atk), sourceKind, moveKey)
-    d.guardStamina = Math.max(0, d.guardStamina - drain)
-    d.guardRegenDelay = PVP_GLOBAL.GUARD.REGEN_DELAY_SEC
-    world.pvp.stats.blockedHits += 1
-    addFloatingText(world, m.x + m.w * 0.5, m.y + 8, `${Math.max(1, Math.round(dmgRes.dmg * 0.15))}`, 'info')
-    if (d.guardStamina <= 0) {
-      d.guardBrokenTimer = PVP_GLOBAL.GUARD.BREAK_STUN_SEC
-      world.pvp.stats.guardBreaks += 1
-      addFloatingText(world, m.x + m.w * 0.5, m.y - 10, '破防!', 'weakCrit')
-    }
-    return false
-  }
-
-  const killed = landDummyDamage(ctx, m, dmgRes.dmg, dmgRes.isCrit, moveKey)
-  if (d.behavior !== 'stand' && !killed) {
-    d.comboHitsTaken += 1
-    d.comboDmg += dmgRes.dmg
-    d.comboGraceTimer = PVP_GLOBAL.COMBO_GRACE_SEC
-    const stun = computePvpHitstun(p.heroId, moveKey, hitStun)
-    d.comboStun += stun
-    const kSpd = computePvpKnockSpeed(p.heroId, moveKey, knockSpeed, sourceKind, launchVy, !m.grounded)
-    const lVy = computePvpLaunchVy(p.heroId, moveKey, launchVy)
-    if (d.comboDmg >= m.maxHp * PVP_GLOBAL.COMBO_DMG_CAP_RATIO || d.comboStun >= PVP_GLOBAL.COMBO_STUN_CAP_SEC) {
-      knockDownDummy(world, m)
-    } else {
-      m.hitstunTimer = Math.max(m.hitstunTimer, stun)
-      m.knockVx = knockDir * kSpd
-      const vRes = computePvpVerticalHit(!m.grounded, d.juggleActive, d.juggleHits, lVy, hit?.guardBreak === true)
-      if (vRes.applyVy) {
-        m.vy = vRes.vy
-        m.grounded = false
-        d.juggleActive = vRes.juggleActive
-        d.juggleHits = vRes.juggleHits
-      }
-    }
-  }
-  return killed
 }
 
 export function handlePvpPanelAction(ctx: WorldContext, action: PvpPanelAction): void {
@@ -685,6 +535,7 @@ export function handlePvpPanelAction(ctx: WorldContext, action: PvpPanelAction):
   }
   if (action === 'reset_stats') {
     resetStatsInArena(world)
+    world.pvp.dummy.lifeStartAt = -1
     world.playSfx('uiClick')
     return
   }
@@ -696,6 +547,7 @@ export function handlePvpPanelAction(ctx: WorldContext, action: PvpPanelAction):
   if (action === 'switch_hero') {
     world.switchHero()
     recalcPlayerStats(world.player, false, world)
+    ctx.pvpAiHooks?.syncPlayerFighter?.(ctx)
     world.playSfx('uiClick')
   }
 }
@@ -716,16 +568,21 @@ export function pvpOnMapLoaded(ctx: WorldContext): void {
     world.player.sp = 60
     spawnTrainingDummy(ctx)
     resetStatsInArena(world)
-    world.showToast('已进入决斗竞技场！可测试木桩输出或切换 AI 对练', 'info', 3.0)
+    world.showToast('已进入决斗竞技场（与占点同一战斗规则）！可测试元素交互与 AI 对练', 'info', 3.2)
     return
   }
   if (world.pvp.phase !== 'none') {
     world.pvp.phase = 'none'
     world.pvp.dummy.uid = 0
     world.pvp.ai.active = false
-    world.waves = world.waves.filter((w) => w.pvpAiOwned !== true)
-    world.heroProjectiles = world.heroProjectiles.filter((pr) => pr.pvpAiOwned !== true)
-    world.heroFields = world.heroFields.filter((f) => f.ownerSlot <= 0)
+    if (world.smash.phase === 'none' && !world.smash.prepSparring) {
+      world.smash.fighters = []
+      world.smash.orbs = []
+      world.smash.springs = []
+      world.waves = world.waves.filter((w) => w.smashOwnerSlot === undefined)
+      world.heroProjectiles = world.heroProjectiles.filter((pr) => pr.smashOwnerSlot === undefined)
+      world.heroFields = world.heroFields.filter((f) => f.ownerSlot < 0)
+    }
     recalcPlayerStats(world.player, world.currentMap.isSafeZone, world)
   }
 }
@@ -745,50 +602,9 @@ export function pvpStepVictim(world: MapleWorld, dt: number): void {
   const curPeak = peakSum / STATS_PEAK_WINDOW_SEC
   if (curPeak > s.peakDps3) s.peakDps3 = curPeak
   if (s.comboHits > 0 && s.lastHitAt >= 0 && now - s.lastHitAt > STAND_COMBO_GAP_SEC) {
-    if (world.pvp.dummy.behavior === 'stand') closeStatsCombo(world)
-  }
-
-  const m = findDummyEntity(world)
-  if (m === undefined) return
-  if (m.hurtFlashTimer > 0) m.hurtFlashTimer = Math.max(0, m.hurtFlashTimer - dt)
-  if (isPvpAiBehavior(world.pvp.dummy.behavior)) return
-
-  const d = world.pvp.dummy
-  if (d.protectTimer > 0) d.protectTimer = Math.max(0, d.protectTimer - dt)
-  if (d.guardBrokenTimer > 0) d.guardBrokenTimer = Math.max(0, d.guardBrokenTimer - dt)
-  if (d.guardRegenDelay > 0) {
-    d.guardRegenDelay = Math.max(0, d.guardRegenDelay - dt)
-  } else if (d.guardStamina < PVP_GLOBAL.GUARD.MAX_STAMINA) {
-    d.guardStamina = Math.min(PVP_GLOBAL.GUARD.MAX_STAMINA, d.guardStamina + PVP_GLOBAL.GUARD.REGEN_PER_SEC * dt)
-  }
-  if (d.comboGraceTimer > 0) {
-    d.comboGraceTimer = Math.max(0, d.comboGraceTimer - dt)
-    if (d.comboGraceTimer <= 0 && m.grounded) {
-      d.comboHitsTaken = 0
-      d.comboDmg = 0
-      d.comboStun = 0
-      d.juggleActive = false
-      d.juggleHits = 0
+    const f1 = world.smash.fighters[1]
+    if (world.pvp.dummy.behavior === 'stand' || (f1 !== undefined && f1.comboHitsTaken === 0)) {
       closeStatsCombo(world)
-    }
-  }
-  if (m.hitstunTimer > 0) m.hitstunTimer = Math.max(0, m.hitstunTimer - dt)
-
-  if (!m.grounded || Math.abs(m.knockVx) > 1) {
-    const prevBottom = m.y + m.h
-    m.x += m.knockVx * dt
-    m.knockVx *= Math.pow(0.001, dt)
-    if (Math.abs(m.knockVx) < 4) m.knockVx = 0
-    m.x = clamp(m.x, DUMMY_EDGE_PAD, world.currentMap.width - m.w - DUMMY_EDGE_PAD)
-    if (!m.grounded) {
-      m.vy = Math.min(CONFIG.PLAYER.MAX_FALL_SPEED, m.vy + CONFIG.PLAYER.GRAVITY * dt)
-      m.y += m.vy * dt
-      const plat = findLandingPlatform(world.currentMap.platforms, m.x, m.w, m.vy, prevBottom, m.y + m.h, false)
-      if (plat !== undefined) {
-        m.y = plat.y - m.h
-        m.vy = 0
-        m.grounded = true
-      }
     }
   }
 }

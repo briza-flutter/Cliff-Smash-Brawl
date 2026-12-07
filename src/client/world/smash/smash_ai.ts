@@ -271,6 +271,21 @@ function dispatchSmashAiInput(
     }
     return
   }
+  if (actor.knockbackTimer > 0) {
+    if (
+      (kind === 'D' || kind === 'E') &&
+      actor.knockbackTimer <= SMASH_MATCH.CLASH_CANCEL_WINDOW_SEC
+    ) {
+      actor.knockbackTimer = 0
+      actor.guardHitTimer = 0
+    } else {
+      if ((kind === 'D' || kind === 'E') && actor.bufferedInput === '') {
+        actor.bufferedInput = kind
+        actor.bufferTimer = AI_BUFFER_TTL_SEC
+      }
+      return
+    }
+  }
   if (
     actor.actionState === 'ult' ||
     actor.actionState === 'burst_bow' ||
@@ -487,7 +502,9 @@ function pickSmashTarget(
     let score: number
     if (smash.arenaMode === 'koth') {
       const hpRatio = fActor !== undefined && fActor.maxHp > 0 ? fActor.hp / fActor.maxHp : 1
-      const inZone = isBoxInsideKothZone(fa, getKothAiObjectivePoint(smash, self).activeZone)
+      const inZone =
+        world.currentMap.id === KOTH_ARENA_MAP_ID &&
+        isBoxInsideKothZone(fa, getKothAiObjectivePoint(smash, self).activeZone)
       score =
         (1 - hpRatio) * 140 +
         (inZone ? 95 : 0) +
@@ -1053,6 +1070,18 @@ function computeSmashAiInput(
   const actor = fighter.actor!
   if (!fighter.alive) return input
   if (actor.actionState === 'hurt' || actor.knockbackTimer > 0) {
+    if (actor.actionState !== 'hurt') {
+      if (
+        smash.difficulty === 'master' &&
+        actor.knockbackTimer <= SMASH_MATCH.CLASH_CANCEL_WINDOW_SEC &&
+        actor.dodgeCd <= 0 &&
+        actor.stamina >= STAMINA_CONFIG.DODGE_COST &&
+        Math.random() < 0.35
+      ) {
+        input.dodgePressed = true
+      }
+      return input
+    }
     const isMasterRecover = smash.difficulty === 'master'
     const acxHurt = actor.x + actor.w * 0.5
     const offCliffHurt =
@@ -1071,7 +1100,7 @@ function computeSmashAiInput(
           ? acxHurt < SMASH_MAIN_ISLAND.CENTER_X
             ? 1
             : -1
-          : acxHurt < 1200
+          : acxHurt < world.currentMap.width * 0.5
             ? 1
             : -1
       if (dir > 0) input.right = true
@@ -1101,7 +1130,10 @@ function computeSmashAiInput(
   }
   const acx = actor.x + actor.w * 0.5
   const aFoot = actor.y + actor.h
-  const kothObj = isKoth ? getKothAiObjectivePoint(smash, fighter) : undefined
+  const kothObj =
+    isKoth && world.currentMap.id === KOTH_ARENA_MAP_ID
+      ? getKothAiObjectivePoint(smash, fighter)
+      : undefined
   const inKothZone =
     kothObj !== undefined && actor.grounded && isBoxInsideKothZone(actor, kothObj.activeZone)
   const kothSwitching =
@@ -1597,11 +1629,18 @@ export function stepSmashAiFighter(
     }
   } else {
     actor.actionTime += dt
-    if (actor.trailSamples.length > 0) actor.trailSamples.length = 0
-    actor.actionState = moveDir !== 0 ? 'run' : 'idle'
+    if (actor.guardHitTimer > 0) {
+      sampleTrail(actor, getMoveDef(actor.actionState, actor.heroId).duration, dt)
+    } else if (actor.trailSamples.length > 0) {
+      actor.trailSamples.length = 0
+    }
+    actor.actionState = actor.knockbackTimer <= 0 && moveDir !== 0 ? 'run' : 'idle'
   }
 
-  if (actor.bufferedInput !== '') {
+  if (
+    actor.bufferedInput !== '' &&
+    (actor.knockbackTimer <= 0 || actor.knockbackTimer <= SMASH_MATCH.CLASH_CANCEL_WINDOW_SEC)
+  ) {
     const buf = actor.bufferedInput as ActionInputKind
     if (canSmashAiCancelInto(world, fighter, buf, ctx)) {
       actor.bufferedInput = ''
@@ -1651,6 +1690,7 @@ export function stepSmashAiFighter(
     st !== 'burst_bow' &&
     st !== 'burst_melee' &&
     st !== 'hurt' &&
+    actor.knockbackTimer <= 0 &&
     !lockActionTime &&
     !freezeHorizontal
   ) {

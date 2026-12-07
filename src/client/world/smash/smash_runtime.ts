@@ -58,7 +58,7 @@ import {
   rollbackRemoteOptimisticPvpHit
 } from '../mp_remotes'
 import { computeHeroStats, recalcPlayerStats } from '../progression'
-import { computePvpDamage, PVP_TEMPLATE } from '../pvp_rules'
+import { computePvpDamage, PVP_ARENA_MAP_ID, PVP_TEMPLATE } from '../pvp_rules'
 import type {
   DebugHitboxRect,
   HeroProjectileEntity,
@@ -285,7 +285,18 @@ function syncSmashPrepFighters(ctx: WorldContext): void {
       nextFighters.push(existing)
     } else {
       nextFighters.push(
-        createFighterEntry(i, isLocal, hid, label, 99, undefined, undefined, pid, !isLocal, team)
+        createSmashFighterEntry(
+          i,
+          isLocal,
+          hid,
+          label,
+          99,
+          undefined,
+          undefined,
+          pid,
+          !isLocal,
+          team
+        )
       )
     }
   }
@@ -503,7 +514,7 @@ function applyBalancedTemplateToActor(actor: PlayerState, heroId: HeroId): void 
   actor.hp = actor.maxHp
 }
 
-function createSmashAiActor(
+export function createSmashAiActor(
   heroId: HeroId,
   x: number,
   groundY: number,
@@ -626,7 +637,7 @@ function pickAiHeroes(count: number, occupiedHeroes: readonly HeroId[]): HeroId[
   return res
 }
 
-function createFighterEntry(
+export function createSmashFighterEntry(
   slot: number,
   isPlayer: boolean,
   heroId: HeroId,
@@ -785,7 +796,7 @@ function createSmashProxyEntity(
   return proxy
 }
 
-function syncSmashProxies(ctx: WorldContext): void {
+export function syncSmashProxies(ctx: WorldContext): void {
   const { world } = ctx
   const smash = world.smash
   const wantedSlots: Record<number, boolean> = {}
@@ -1043,7 +1054,7 @@ function setupSmashMatch(ctx: WorldContext): void {
     if (pTeam === 'red') redCountSoFar += 1
     resetPlayerForSmash(world, pSp.x, pSp.y, pSp.facing)
     fighters.push(
-      createFighterEntry(
+      createSmashFighterEntry(
         0,
         true,
         pHero,
@@ -1089,7 +1100,7 @@ function setupSmashMatch(ctx: WorldContext): void {
         resetPlayerForSmash(world, sp.x, sp.y, sp.facing)
       }
       fighters.push(
-        createFighterEntry(
+        createSmashFighterEntry(
           i,
           isLocal,
           hid,
@@ -1138,7 +1149,7 @@ function setupSmashMatch(ctx: WorldContext): void {
       actor.grounded
     )
     fighters.push(
-      createFighterEntry(
+      createSmashFighterEntry(
         slot,
         false,
         hid,
@@ -1704,7 +1715,16 @@ function resolveIncomingHitOnActor(
   if (!defender.alive || defender.respawnInvulnTimer > 0) {
     return { hitResult: 0, delta: 0, blocked: false, guardBreak: false }
   }
-  if (smash.arenaMode === 'koth' && world.currentMap.id === KOTH_ARENA_MAP_ID) {
+  const isPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
+  if (smash.arenaMode === 'koth' && (world.currentMap.id === KOTH_ARENA_MAP_ID || isPvpTraining)) {
+    if (
+      isPvpTraining &&
+      !defender.isPlayer &&
+      ctx.pvpAiHooks?.onBeforeTrainingHit?.(ctx, defender, defActor, mult, sourceKind, moveKey) ===
+        true
+    ) {
+      return { hitResult: 0, delta: 0, blocked: true, guardBreak: false }
+    }
     const kr = resolveKothHitOnActor(
       ctx,
       attackerSlot,
@@ -1723,6 +1743,17 @@ function resolveIncomingHitOnActor(
       forceCrit,
       hasGale
     )
+    if (isPvpTraining && kr.hitResult > 0) {
+      ctx.pvpAiHooks?.onAfterTrainingHit?.(
+        ctx,
+        defender,
+        defActor,
+        moveKey,
+        kr.dmg,
+        kr.hitResult === 2,
+        kr.killed
+      )
+    }
     return { hitResult: kr.hitResult, delta: kr.dmg, blocked: false, guardBreak: kr.killed }
   }
 
@@ -1993,7 +2024,8 @@ function applySmashHit(
 ): 0 | 1 | 2 {
   const { world } = ctx
   const smash = world.smash
-  if (smash.phase !== 'fighting' && !smash.prepSparring) return 0
+  const isPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
+  if (smash.phase !== 'fighting' && !smash.prepSparring && !isPvpTraining) return 0
   if (attackerSlot === defenderSlot) return 0
 
   const attacker = getFighterBySlot(smash, attackerSlot)
@@ -2018,7 +2050,7 @@ function applySmashHit(
     }
   }
 
-  // 2. 近战拼刀弹开（仅非投射物、非大招、非道具近战）
+  // 2. 近战拼刀交互（仅非投射物、非大招、非道具近战）：重招压穿轻招，同级双向大幅震退并回能回体
   const isProjMove =
     isItemAttack ||
     moveKey === 'hydro_arrow' ||
@@ -2047,6 +2079,7 @@ function applySmashHit(
       dSt === 'e2' ||
       dSt === 'e3' ||
       dSt === 'skill' ||
+      dSt === 'skill_blast' ||
       dSt === 'stance_switch'
     if (isDefMelee) {
       const defMove = getMoveDef(dSt, defActorLocal.heroId)
@@ -2054,42 +2087,129 @@ function applySmashHit(
       const atkCx = atkActor.x + atkActor.w * 0.5
       const defCx = defActorLocal.x + defActorLocal.w * 0.5
       if (
-        defU >= 0.12 &&
-        defU <= 0.56 &&
+        defU >= 0.1 &&
+        defU <= 0.58 &&
         Math.abs(atkCx - defCx) <= 155 &&
         Math.abs(atkActor.y + atkActor.h - (defActorLocal.y + defActorLocal.h)) <= 90
       ) {
         attacker.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
         defender.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
         const pushDir: 1 | -1 = atkCx <= defCx ? -1 : 1
-        atkActor.vx = pushDir * SMASH_MATCH.CLASH_PUSH_VX
-        defActorLocal.vx = -pushDir * SMASH_MATCH.CLASH_PUSH_VX
-        atkActor.vy = -95
-        defActorLocal.vy = -95
-        atkActor.grounded = false
-        defActorLocal.grounded = false
-        atkActor.actionState = 'idle'
-        atkActor.actionTime = 0
-        atkActor.isAirSpike = false
-        defActorLocal.actionState = 'idle'
-        defActorLocal.actionTime = 0
-        defActorLocal.isAirSpike = false
         const midX = (atkCx + defCx) * 0.5
         const midY = (atkActor.y + defActorLocal.y + atkActor.h) * 0.5
-        world.heroFields.push({
-          kind: 'clash_spark',
-          x: midX,
-          y: midY,
-          radius: 68,
-          age: 0,
-          maxAge: 0.32,
-          ownerSlot: -1,
-          healAccum: 0
-        })
-        world.hitstopTimer = Math.max(world.hitstopTimer, 0.04)
-        addFloatingText(world, midX, midY - 34, '✦ 拼刀弹开!', 'sp')
-        world.playSfx('hitCrit')
-        return 0
+        const atkHeavy = isHeavyBreakerMove(moveKey, sourceKind, atkActor.isAirSpike === true)
+        const defSourceKind = defMove.category === 'skill' ? 'skill' : 'attack'
+        const defHeavy = isHeavyBreakerMove(dSt, defSourceKind, defActorLocal.isAirSpike === true)
+
+        if (atkHeavy && !defHeavy) {
+          mult *= SMASH_MATCH.CLASH_HEAVY_WIN_MULT
+          world.heroFields.push({
+            kind: 'clash_spark',
+            x: midX,
+            y: midY,
+            radius: 82,
+            age: 0,
+            maxAge: 0.36,
+            ownerSlot: -1,
+            healAccum: 0
+          })
+          world.hitstopTimer = Math.max(world.hitstopTimer, 0.075)
+          world.shakeAmp = Math.max(world.shakeAmp, 4.8)
+          world.shakeTimer = Math.max(world.shakeTimer, 0.13)
+          addFloatingText(world, midX, midY - 38, '★ 重击压刀!', 'crit')
+          world.playSfx('hitCrit')
+        } else if (!atkHeavy && defHeavy) {
+          const recoilDur = SMASH_MATCH.CLASH_RECOIL_SEC + 0.06
+          atkActor.vx = pushDir * (SMASH_MATCH.CLASH_PUSH_VX + 40)
+          atkActor.vy = SMASH_MATCH.CLASH_PUSH_VY - 15
+          atkActor.grounded = false
+          atkActor.knockbackTimer = recoilDur
+          atkActor.guardHitTimer = recoilDur
+          atkActor.invulnTimer = Math.max(atkActor.invulnTimer, 0.12)
+          atkActor.hurtBlinkTimer = 0.1
+          atkActor.actionState = 'idle'
+          atkActor.actionTime = 0
+          atkActor.isAirSpike = false
+          atkActor.bufferedInput = ''
+          atkActor.bufferTimer = 0
+          defActorLocal.sp = Math.min(
+            defActorLocal.maxSp,
+            defActorLocal.sp + SMASH_MATCH.CLASH_SP_REWARD
+          )
+          world.heroFields.push({
+            kind: 'clash_spark',
+            x: midX,
+            y: midY,
+            radius: 86,
+            age: 0,
+            maxAge: 0.38,
+            ownerSlot: -1,
+            healAccum: 0
+          })
+          world.hitstopTimer = Math.max(world.hitstopTimer, 0.08)
+          world.shakeAmp = Math.max(world.shakeAmp, 4.8)
+          world.shakeTimer = Math.max(world.shakeTimer, 0.14)
+          addFloatingText(world, midX, midY - 38, '✕ 弹刀震退!', 'playerHit')
+          world.playSfx('hitCrit')
+          return 0
+        } else {
+          atkActor.vx = pushDir * SMASH_MATCH.CLASH_PUSH_VX
+          defActorLocal.vx = -pushDir * SMASH_MATCH.CLASH_PUSH_VX
+          atkActor.vy = SMASH_MATCH.CLASH_PUSH_VY
+          defActorLocal.vy = SMASH_MATCH.CLASH_PUSH_VY
+          atkActor.grounded = false
+          defActorLocal.grounded = false
+          atkActor.knockbackTimer = SMASH_MATCH.CLASH_RECOIL_SEC
+          defActorLocal.knockbackTimer = SMASH_MATCH.CLASH_RECOIL_SEC
+          atkActor.guardHitTimer = SMASH_MATCH.CLASH_RECOIL_SEC
+          defActorLocal.guardHitTimer = SMASH_MATCH.CLASH_RECOIL_SEC
+          atkActor.invulnTimer = Math.max(atkActor.invulnTimer, SMASH_MATCH.CLASH_INVULN_SEC)
+          defActorLocal.invulnTimer = Math.max(
+            defActorLocal.invulnTimer,
+            SMASH_MATCH.CLASH_INVULN_SEC
+          )
+          atkActor.hurtBlinkTimer = 0.1
+          defActorLocal.hurtBlinkTimer = 0.1
+          atkActor.actionState = 'idle'
+          atkActor.actionTime = 0
+          atkActor.isAirSpike = false
+          atkActor.bufferedInput = ''
+          atkActor.bufferTimer = 0
+          defActorLocal.actionState = 'idle'
+          defActorLocal.actionTime = 0
+          defActorLocal.isAirSpike = false
+          defActorLocal.bufferedInput = ''
+          defActorLocal.bufferTimer = 0
+          atkActor.sp = Math.min(atkActor.maxSp, atkActor.sp + SMASH_MATCH.CLASH_SP_REWARD)
+          defActorLocal.sp = Math.min(
+            defActorLocal.maxSp,
+            defActorLocal.sp + SMASH_MATCH.CLASH_SP_REWARD
+          )
+          atkActor.stamina = Math.min(
+            atkActor.maxStamina,
+            atkActor.stamina + SMASH_MATCH.CLASH_STAMINA_REWARD
+          )
+          defActorLocal.stamina = Math.min(
+            defActorLocal.maxStamina,
+            defActorLocal.stamina + SMASH_MATCH.CLASH_STAMINA_REWARD
+          )
+          world.heroFields.push({
+            kind: 'clash_spark',
+            x: midX,
+            y: midY,
+            radius: 96,
+            age: 0,
+            maxAge: 0.42,
+            ownerSlot: -1,
+            healAccum: 0
+          })
+          world.hitstopTimer = Math.max(world.hitstopTimer, 0.1)
+          world.shakeAmp = Math.max(world.shakeAmp, 5.5)
+          world.shakeTimer = Math.max(world.shakeTimer, 0.16)
+          addFloatingText(world, midX, midY - 38, '★ 拼刀震开!', 'sp')
+          world.playSfx('hitCrit')
+          return 0
+        }
       }
     }
   }
@@ -2283,7 +2403,8 @@ export function smashDamageProxy(
 export function smashCheckWaveHit(ctx: WorldContext, w: WaveEntity): void {
   const { world } = ctx
   const smash = world.smash
-  if (smash.phase !== 'fighting' || w.smashOwnerSlot === undefined) return
+  const isPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
+  if ((smash.phase !== 'fighting' && !isPvpTraining) || w.smashOwnerSlot === undefined) return
   if (w.smashHitSlots === undefined) w.smashHitSlots = {}
   const owner = getFighterBySlot(smash, w.smashOwnerSlot)
 
@@ -2520,7 +2641,7 @@ export function smashCheckHeroProjectileHit(ctx: WorldContext, pr: HeroProjectil
   return hitAny && !isMultiTick && pr.kind !== 'burst_arrow'
 }
 
-function resolveAiMeleeHit(
+export function resolveSmashAiMeleeHit(
   ctx: WorldContext,
   attacker: SmashFighterState,
   rect: DebugHitboxRect,
@@ -3229,7 +3350,7 @@ function finishKothMatch(ctx: WorldContext): void {
   }
 }
 
-function stepLocalSpringAndOrbs(
+export function stepLocalSpringAndOrbs(
   ctx: WorldContext,
   f: SmashFighterState,
   actor: PlayerState,
@@ -3282,15 +3403,16 @@ function stepLocalSpringAndOrbs(
   }
 }
 
-function stepFighterOutOfCombatHeal(
+export function stepFighterOutOfCombatHeal(
   world: MapleWorld,
   f: SmashFighterState,
   actor: PlayerState,
   dt: number
 ): void {
+  const inPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
   if (
     !f.alive ||
-    world.smash.phase !== 'fighting' ||
+    (world.smash.phase !== 'fighting' && !inPvpTraining) ||
     actor.hp <= 0 ||
     actor.hp >= actor.maxHp ||
     world.worldTime - f.lastHitTime < SMASH_MATCH.OUT_OF_COMBAT_HEAL_DELAY_SEC
@@ -3317,13 +3439,14 @@ function stepFighterOutOfCombatHeal(
   }
 }
 
-function stepLocalPlayerProtection(
+export function stepLocalPlayerProtection(
   world: MapleWorld,
   pFighter: SmashFighterState | undefined,
   dt: number
 ): void {
   const player = world.player
-  if (world.smash.phase !== 'fighting') {
+  const inPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
+  if (world.smash.phase !== 'fighting' && !inPvpTraining) {
     player.hp = player.maxHp
   }
   if (pFighter !== undefined && pFighter.heldOrb === 'nectar') {
@@ -3361,7 +3484,7 @@ function stepLocalPlayerProtection(
   }
 }
 
-function stepSmashFighterStatusTimers(
+export function stepSmashFighterStatusTimers(
   f: SmashFighterState,
   actor: PlayerState | undefined,
   dt: number
@@ -3818,7 +3941,7 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
         f,
         dt,
         (atkF, rect, hit, moveKey, sourceKind, mult) =>
-          resolveAiMeleeHit(ctx, atkF, rect, hit, moveKey, sourceKind, mult),
+          resolveSmashAiMeleeHit(ctx, atkF, rect, hit, moveKey, sourceKind, mult),
         (orbUser) => {
           tryUseHeldSmashOrb(ctx, orbUser)
         }
@@ -4182,7 +4305,7 @@ export function handleIncomingSmashPacket(
         const sp = SMASH_SPAWN_POSITIONS[slot % SMASH_SPAWN_POSITIONS.length]
         actor = createSmashAiActor(hid, sp.x, sp.y, sp.facing)
       }
-      const entry = createFighterEntry(
+      const entry = createSmashFighterEntry(
         slot,
         isLocal,
         hid,

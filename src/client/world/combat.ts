@@ -7,8 +7,7 @@ import { CONFIG } from '../config'
 import { computeHitWindowRect } from './fighter_shared'
 import { createHeroHookContext } from './hero_hook_ctx'
 import { mpSendWave } from './multiplayer'
-import { pvpDamageProxy, pvpTriggerRiptideOnAi } from './pvp'
-import { pvpCheckAiProjectileHit } from './pvp_ai'
+import { PVP_ARENA_MAP_ID } from './pvp_rules'
 import { computeSmashHitSpGain, SMASH_MAIN_ISLAND, SMASH_MATCH } from './smash/smash_rules'
 import { hitKothPillarIfOverlap } from './smash/smash_interactions'
 import {
@@ -23,6 +22,14 @@ import type { DebugHitboxRect, MonsterEntity, PlayerState, WorldContext } from '
 import { aabbOverlap, addFloatingText, findLandingPlatform } from './utils'
 
 type DamageSourceKind = 'attack' | 'skill' | 'ult' | 'wave'
+
+function isUnifiedSmashCombat(world: WorldContext['world']): boolean {
+  return (
+    world.smash.phase === 'fighting' ||
+    world.smash.prepSparring ||
+    (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training')
+  )
+}
 
 export { computeEffectiveAtk, computeEffectiveCritRate } from './utils'
 
@@ -43,25 +50,6 @@ export function damageMonster(
   const m: MonsterEntity | undefined = world.monsters[mIdx]
   if (m === undefined) return 0
 
-  if (m.proto.pvpTarget === true) {
-    const atkDmg = player.atk * mult
-    const isCrit = Math.random() < player.crit
-    const killed = pvpDamageProxy(
-      ctx,
-      m,
-      atkDmg,
-      isCrit,
-      false,
-      knockDir,
-      knockX,
-      launchY,
-      hitstunSec,
-      srcKey !== '' ? srcKey : player.actionState,
-      undefined,
-      sourceKind
-    )
-    return killed ? 2 : 1
-  }
   if (m.proto.smashTarget === true) {
     return smashDamageProxy(
       ctx,
@@ -212,15 +200,7 @@ export function executeAttackHitWindow(
               h.consumeRiptide === true,
               sourceKind === 'ult'
             )
-          : m.proto.pvpTarget === true && (h.triggerRiptide === true || h.applyRiptide === true)
-            ? pvpTriggerRiptideOnAi(
-                ctx,
-                h.applyRiptide === true,
-                h.triggerRiptide === true,
-                h.consumeRiptide === true,
-                sourceKind === 'ult'
-              )
-            : 1
+          : 1
       const hitRes = damageMonster(
         ctx,
         i,
@@ -239,7 +219,7 @@ export function executeAttackHitWindow(
   }
 
   if (h.sp > 0) {
-    const inSmash = world.smash.phase === 'fighting' || world.smash.prepSparring
+    const inSmash = isUnifiedSmashCombat(world)
     let spGain = inSmash ? computeSmashHitSpGain(h.sp) : h.sp
     if (inSmash && world.smash.arenaMode === 'smash' && hitOutsideMain) {
       spGain = Math.max(1, Math.round(spGain * SMASH_MATCH.EDGE_PRESSURE_SP_MULT))
@@ -283,12 +263,8 @@ export function updateWaves(ctx: WorldContext, dt: number): void {
     w.life -= dt
 
     if (w.smashOwnerSlot !== undefined) {
-      if (world.smash.phase === 'fighting') {
+      if (isUnifiedSmashCombat(world)) {
         smashCheckWaveHit(ctx, w)
-      }
-    } else if (w.pvpAiOwned === true) {
-      if (world.pvp.phase === 'training' && w.pvpAiHit !== true) {
-        ctx.pvpAiHooks?.checkAiWaveHit(ctx, w)
       }
     } else if (w.remoteVisualOnly !== true) {
       for (let mi = world.monsters.length - 1; mi >= 0; mi--) {
@@ -370,52 +346,38 @@ export function updateHeroProjectiles(ctx: WorldContext, dt: number): void {
       }
     }
     if (!removeAfterHit && pr.remoteVisualOnly !== true) {
-      if (world.smash.phase === 'fighting' || world.smash.prepSparring) {
+      if (isUnifiedSmashCombat(world)) {
         removeAfterHit = smashCheckHeroProjectileHit(ctx, pr)
-      } else if (world.pvp.phase === 'training') {
-        if (pr.pvpAiOwned === true) {
-          removeAfterHit = pvpCheckAiProjectileHit(ctx, pr)
-        } else {
-          for (let mi = world.monsters.length - 1; mi >= 0; mi--) {
-            const m = world.monsters[mi]
-            if (pr.multiHitInterval !== undefined) {
-              if (pr.hitTick > 0) continue
-            } else if (pr.hitUids[m.uid]) {
-              continue
+      } else {
+        for (let mi = world.monsters.length - 1; mi >= 0; mi--) {
+          const m = world.monsters[mi]
+          if (pr.multiHitInterval !== undefined) {
+            if (pr.hitTick > 0) continue
+          } else if (pr.hitUids[m.uid]) {
+            continue
+          }
+          if (aabbOverlap(pr.x, pr.y, pr.w, pr.h, m.x, m.y, m.w, m.h)) {
+            pr.hitUids[m.uid] = true
+            if (pr.multiHitInterval !== undefined) pr.hitTick = pr.multiHitInterval
+            const hitRes = damageMonster(
+              ctx,
+              mi,
+              pr.mult,
+              pr.knockX,
+              pr.facing,
+              pr.launchY,
+              pr.hitstun,
+              'skill',
+              pr.kind,
+              true
+            )
+            if (pr.spGain > 0) {
+              world.player.sp = Math.min(world.player.maxSp, world.player.sp + pr.spGain)
             }
-            if (aabbOverlap(pr.x, pr.y, pr.w, pr.h, m.x, m.y, m.w, m.h)) {
-              pr.hitUids[m.uid] = true
-              if (pr.multiHitInterval !== undefined) pr.hitTick = pr.multiHitInterval
-              const ripBonus =
-                m.proto.pvpTarget === true && (pr.applyRiptide === true || pr.triggerRiptide === true)
-                  ? pvpTriggerRiptideOnAi(
-                      ctx,
-                      pr.applyRiptide === true,
-                      pr.triggerRiptide === true,
-                      false,
-                      pr.kind === 'burst_arrow'
-                    )
-                  : 1
-              const hitRes = damageMonster(
-                ctx,
-                mi,
-                pr.mult * ripBonus,
-                pr.knockX,
-                pr.facing,
-                pr.launchY,
-                pr.hitstun,
-                'skill',
-                pr.kind,
-                true
-              )
-              if (pr.spGain > 0) {
-                world.player.sp = Math.min(world.player.maxSp, world.player.sp + pr.spGain)
-              }
-              world.playSfx(hitRes === 2 ? 'hitCrit' : 'hitNormal')
-              if (pr.multiHitInterval === undefined) {
-                removeAfterHit = true
-                break
-              }
+            world.playSfx(hitRes === 2 ? 'hitCrit' : 'hitNormal')
+            if (pr.multiHitInterval === undefined) {
+              removeAfterHit = true
+              break
             }
           }
         }
@@ -445,10 +407,7 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
   for (let i = world.heroFields.length - 1; i >= 0; i--) {
     const f = world.heroFields[i]
     f.age += dt
-    if (
-      f.kind === 'dandelion_field' &&
-      (world.smash.phase === 'fighting' || world.smash.prepSparring)
-    ) {
+    if (f.kind === 'dandelion_field' && isUnifiedSmashCombat(world)) {
       f.healAccum += dt
       const ownerSlot = f.ownerSlot
       let ownerTeam: string = 'ffa'

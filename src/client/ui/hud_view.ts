@@ -28,14 +28,15 @@ import type { Rgba } from '../maps/types'
 import { type MapleWorld } from '../world'
 import { buildHeroHudView } from '../world/hero_hook_ctx'
 import { getAliveSameMapPeers, getExitVoteTallies } from '../world/multiplayer'
-import { PVP_MATCH } from '../world/pvp_rules'
+import { PVP_ARENA_MAP_ID, PVP_MATCH } from '../world/pvp_rules'
 import {
   getSmashOrbDetailDesc,
   getSmashOrbLabel,
   getSmashOrbShortVerb,
-  isArenaBattleMapId
+  isArenaBattleMapId,
+  SMASH_MATCH
 } from '../world/smash/smash_rules'
-import type { SmashOrbKind, SmashPanelAction } from '../world/smash/smash_types'
+import type { SmashFighterState, SmashOrbKind, SmashPanelAction } from '../world/smash/smash_types'
 import { fitWrappedText, truncateDisplayName } from '../world/utils'
 import { getWorldActionHint, type BindableActionId } from './keybindings'
 import { createMobileControlsView } from './mobile_controls'
@@ -308,6 +309,7 @@ interface HotbarSlotHandle {
 export function createHudView(): HudView {
   let pixelKit: PixelKit | undefined
   let curModalOpen = false
+  let curAllowStatusHover = false
 
   // ---- 左上角 ----
   const topLeftUi: {
@@ -996,7 +998,8 @@ export function createHudView(): HudView {
         (topCenterHover?.isHovering() ?? false) ||
         (topRightHover?.isHovering() ?? false) ||
         (bottomCenterHover?.isHovering() ?? false) ||
-        (modalHover?.isHovering() ?? false)
+        (modalHover?.isHovering() ?? false) ||
+        (curAllowStatusHover && bottomUi.hoveredStatusIdx >= 0)
       )
     },
 
@@ -1031,6 +1034,7 @@ export function createHudView(): HudView {
         world.settingsPanelOpen ||
         world.mobileLayoutEditOpen
       curModalOpen = modalOpen
+      curAllowStatusHover = allowHover && !modalOpen
 
       topLeftHover?.sync(world.worldTime, allowHover && !modalOpen)
       topCenterHover?.sync(world.worldTime, allowHover && !modalOpen)
@@ -1338,6 +1342,24 @@ export function createHudView(): HudView {
       }
 
       // 4c. 血条上方状态图标栏
+      const inArenaBattle = isArenaBattleMapId(world.currentMap.id)
+      const arenaStatusActive =
+        (inArenaBattle &&
+          (world.smash.phase === 'fighting' || world.smash.phase === 'countdown')) ||
+        world.smash.prepSparring ||
+        (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training')
+      let localArenaFighter: SmashFighterState | undefined
+      if (arenaStatusActive || inArenaBattle) {
+        for (let si = 0; si < world.smash.fighters.length; si++) {
+          const sf = world.smash.fighters[si]
+          if (sf.isPlayer && sf.alive) {
+            localArenaFighter = sf
+            break
+          }
+        }
+      }
+      const arenaStatusFighter = arenaStatusActive ? localArenaFighter : undefined
+
       const heroHud = buildHeroHudView(world)
       const statusSpecs: Array<{
         readonly iconId: number
@@ -1351,6 +1373,181 @@ export function createHudView(): HudView {
         readonly detailDesc: string
       }> = []
       if (!world.playerDead) {
+        if (arenaStatusFighter !== undefined) {
+          const dodgeKey = getWorldActionHint(world, 'dodge')
+          if (arenaStatusFighter.airRecoverCdTimer > 0) {
+            const cdStr = arenaStatusFighter.airRecoverCdTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_DASH_WING_ID,
+              fallback: '脱',
+              label: `脱${cdStr}s`,
+              theme: 'silver',
+              iconTint: 'silver',
+              textTint: 'silver',
+              detailTitle: '脱离闪避 [冷却中]',
+              detailMeta: `冷却剩余：${cdStr}s / ${SMASH_MATCH.AIR_RECOVER_CD_SEC.toFixed(1)}s · 耗体力 ${STAMINA_CONFIG.DODGE_COST}`,
+              detailDesc: `冷却期间无法强行脱离受击硬直；冷却结束且体力足够后，浮空受击或地面连受 2 击时按 [${dodgeKey}] 可脱离闪避并获 ${SMASH_MATCH.AIR_RECOVER_INVULN_SEC.toFixed(2)}s 无敌。`
+            })
+          } else {
+            const hasStamina = p.stamina >= STAMINA_CONFIG.DODGE_COST
+            const tone: StatusToneKey = hasStamina ? 'emerald' : 'gold'
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_DASH_WING_ID,
+              fallback: '脱',
+              label: '脱离',
+              theme: tone,
+              iconTint: tone,
+              textTint: tone,
+              detailTitle: hasStamina ? '脱离闪避 [就绪]' : '脱离闪避 [体力不足]',
+              detailMeta: hasStamina
+                ? `状态：可触发 · 冷却 ${SMASH_MATCH.AIR_RECOVER_CD_SEC.toFixed(1)}s · 耗体力 ${STAMINA_CONFIG.DODGE_COST}`
+                : `状态：体力不足（当前 ${Math.floor(p.stamina)} / 需 ${STAMINA_CONFIG.DODGE_COST}） · 冷却 ${SMASH_MATCH.AIR_RECOVER_CD_SEC.toFixed(1)}s`,
+              detailDesc: `浮空受击或地面连受 2 击时按 [${dodgeKey}] 立即挣脱硬直，朝方向键突围（无方向自动回主岛），获得 ${SMASH_MATCH.AIR_RECOVER_INVULN_SEC.toFixed(2)}s 无敌并保底 1 次空跳。`
+            })
+          }
+
+          if (arenaStatusFighter.elemAura === 'hydro' && arenaStatusFighter.elemAuraTimer > 0) {
+            const remStr = arenaStatusFighter.elemAuraTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.WAVE,
+              fallback: '水',
+              label: `水${remStr}s`,
+              theme: 'cyan',
+              iconTint: 'cyan',
+              textTint: 'cyan',
+              detailTitle: '当前附着：水元素',
+              detailMeta: `剩余附着：${remStr}s / ${SMASH_MATCH.ELEM_AURA_SEC.toFixed(1)}s`,
+              detailDesc:
+                '受火元素攻击触发【蒸发】(1.35× 伤害与击飞并溅射周围)；受风元素触发【扩散】(1.18× 并传染水附着)；受岩元素触发【结晶】掉落护盾晶球。'
+            })
+          } else if (arenaStatusFighter.elemAura === 'pyro' && arenaStatusFighter.elemAuraTimer > 0) {
+            const remStr = arenaStatusFighter.elemAuraTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.FLAME,
+              fallback: '火',
+              label: `火${remStr}s`,
+              theme: 'red',
+              iconTint: 'red',
+              textTint: 'red',
+              detailTitle: '当前附着：火元素',
+              detailMeta: `剩余附着：${remStr}s / ${SMASH_MATCH.ELEM_AURA_SEC.toFixed(1)}s`,
+              detailDesc:
+                '受水元素攻击触发【蒸发】(1.35× 伤害与击飞并溅射周围)；受风元素触发【扩散】(1.18× 并传染火附着)；受岩元素触发【结晶】掉落护盾晶球。'
+            })
+          } else {
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.ULT,
+              fallback: '素',
+              label: '无附着',
+              theme: 'silver',
+              iconTint: 'silver',
+              textTint: 'silver',
+              detailTitle: '当前附着元素：无',
+              detailMeta: '状态：未附着任何元素 · 不会触发元素反应',
+              detailDesc: `受到水或火元素攻击后会附着对应元素 ${SMASH_MATCH.ELEM_AURA_SEC.toFixed(1)}s。水+火触发蒸发(1.35×)，风+水/火触发扩散(1.18×)，岩+水/火触发结晶掉落护盾球。`
+            })
+          }
+
+          if (arenaStatusFighter.comboProtectTimer > 0) {
+            const remStr = arenaStatusFighter.comboProtectTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_INVULN_SHIELD_ID,
+              fallback: '保',
+              label: `保${remStr}s`,
+              theme: 'gold',
+              iconTint: 'gold',
+              textTint: 'gold',
+              detailTitle: '连击保护 [无敌]',
+              detailMeta: `剩余无敌：${remStr}s / ${SMASH_MATCH.COMBO_PROTECT_INVULN_SEC.toFixed(2)}s`,
+              detailDesc: `短时间内连续受击达到 ${SMASH_MATCH.COMBO_PROTECT_HITS} 次触发强制脱困与金身无敌，免疫后续伤害与控制。`
+            })
+          }
+          if (arenaStatusFighter.justDodgeCounterTimer > 0) {
+            const remStr = arenaStatusFighter.justDodgeCounterTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.SWORD,
+              fallback: '反',
+              label: `反${remStr}s`,
+              theme: 'gold',
+              iconTint: 'gold',
+              textTint: 'gold',
+              detailTitle: '极限闪避反击',
+              detailMeta: `剩余窗口：${remStr}s · 下次攻击 ${SMASH_MATCH.JUST_DODGE_COUNTER_MULT.toFixed(1)}×`,
+              detailDesc: '受击前极限闪避成功激活的反击强化，下一次命中伤害与击飞力提升至 1.3 倍。'
+            })
+          }
+          if (arenaStatusFighter.crystalShield > 0 && arenaStatusFighter.crystalShieldTimer > 0) {
+            const remStr = arenaStatusFighter.crystalShieldTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.SHIELD,
+              fallback: '晶',
+              label: `晶${remStr}s`,
+              theme: 'gold',
+              iconTint: 'gold',
+              textTint: 'gold',
+              detailTitle: '岩结晶护盾',
+              detailMeta: `剩余时间：${remStr}s · 护盾残量 ${Math.round(arenaStatusFighter.crystalShield)}`,
+              detailDesc: '拾取元素结晶球获得的一次性护盾：受击伤害降低 45%，击飞与击飞值累积降低 55%。'
+            })
+          }
+          if (arenaStatusFighter.allyGuardTimer > 0) {
+            const remStr = arenaStatusFighter.allyGuardTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.SHIELD,
+              fallback: '护',
+              label: `护${remStr}s`,
+              theme: 'gold',
+              iconTint: 'gold',
+              textTint: 'gold',
+              detailTitle: '护心余晖 [队友庇护]',
+              detailMeta: `剩余庇护：${remStr}s · 减伤 20% / 抗击飞 25%`,
+              detailDesc: '来自诺艾尔护心铠的团队岩护盾祝福，期间承受伤害降低 20%、击飞降低 25%。'
+            })
+          }
+          if (arenaStatusFighter.riptideTimer > 0) {
+            const remStr = arenaStatusFighter.riptideTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.WAVE,
+              fallback: '断',
+              label: `断${remStr}s`,
+              theme: 'cyan',
+              iconTint: 'cyan',
+              textTint: 'cyan',
+              detailTitle: '断流印记 [负面]',
+              detailMeta: `剩余印记：${remStr}s`,
+              detailDesc: '被达达利亚附加的断流印记，再次被其特定招式命中将引爆额外水元素爆破与击飞。'
+            })
+          }
+          if (arenaStatusFighter.galeBuffTimer > 0) {
+            const remStr = arenaStatusFighter.galeBuffTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.WAVE,
+              fallback: '风',
+              label: `风${remStr}s`,
+              theme: 'emerald',
+              iconTint: 'emerald',
+              textTint: 'emerald',
+              detailTitle: '狂风超载',
+              detailMeta: `剩余强化：${remStr}s · 移速 1.25× / 伤害 1.3× / 击飞 1.55×`,
+              detailDesc: '使用狂风之核道具后的全属性强化状态，大幅增强机动性与击飞斩杀能力。'
+            })
+          }
+          if (arenaStatusFighter.nectarBuffTimer > 0) {
+            const remStr = arenaStatusFighter.nectarBuffTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_INVULN_SHIELD_ID,
+              fallback: '泉',
+              label: `泉${remStr}s`,
+              theme: 'emerald',
+              iconTint: 'emerald',
+              textTint: 'emerald',
+              detailTitle: '圣泉庇护',
+              detailMeta: `剩余庇护：${remStr}s · 减伤 25%`,
+              detailDesc: '圣泉甘露领域赐予的守护效果，期间受到的全部伤害降低 25%。'
+            })
+          }
+        }
+
         const pvpActive = false
         if (pvpActive) {
           const pv = world.pvp.victim
@@ -1396,7 +1593,10 @@ export function createHudView(): HudView {
               detailDesc: '短时间连续闪避过多触发体力惩罚，无敌帧大幅缩短。'
             })
           }
-        } else if (p.invulnTimer > 0.45) {
+        } else if (
+          p.invulnTimer > 0.45 &&
+          (arenaStatusFighter === undefined || arenaStatusFighter.comboProtectTimer <= 0)
+        ) {
           statusSpecs.push({
             iconId: UI_REF_CONSTANTS.ICON_INVULN_SHIELD_ID,
             fallback: '无',
@@ -1679,16 +1879,9 @@ export function createHudView(): HudView {
 
       let localHeldOrb: SmashOrbKind | '' = ''
       let localBuffSec = 0
-      const inArenaBattle = isArenaBattleMapId(world.currentMap.id)
-      if (inArenaBattle) {
-        for (let si = 0; si < world.smash.fighters.length; si++) {
-          const sf = world.smash.fighters[si]
-          if (sf.isPlayer && sf.alive) {
-            localHeldOrb = sf.heldOrb
-            localBuffSec = Math.max(sf.galeBuffTimer, sf.nectarBuffTimer)
-            break
-          }
-        }
+      if (inArenaBattle && localArenaFighter !== undefined) {
+        localHeldOrb = localArenaFighter.heldOrb
+        localBuffSec = Math.max(localArenaFighter.galeBuffTimer, localArenaFighter.nectarBuffTimer)
       }
 
       if (showPcSkills) {
