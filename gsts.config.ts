@@ -6,7 +6,7 @@ import type { GstsConfig } from 'genshin-ts'
  * - Windows：设置 GSTS_MAP_ID（`npm run maps` 查），`npm run build` / `npm run dev` 编译后注入该存档
  * 测试版本地图id=1073741831 正式版本id=1073741833
  */
-const mapId = Number(process.env.GSTS_MAP_ID ?? '1073741833')
+const mapId = Number(process.env.GSTS_MAP_ID ?? '1073741849')
 const playerId = Number(process.env.GSTS_PLAYER_ID ?? '')
 
 const config: GstsConfig = {

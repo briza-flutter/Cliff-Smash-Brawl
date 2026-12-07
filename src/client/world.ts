@@ -257,7 +257,18 @@ export function createMapleWorld(
     toast: { open: false, text: '', tone: 'info', remaining: 0, duration: 2.2 },
     dialog: { open: false, config: EMPTY_DIALOG_CONFIG, selectedIdx: 0, remaining: 0 },
 
-    toggleCharPanel(): void {},
+    toggleCharPanel(): void {
+      world.charPanelOpen = !world.charPanelOpen
+      if (world.charPanelOpen) {
+        world.settingsPanelOpen = false
+        world.mobileLayoutEditOpen = false
+        world.smash.hubOpen = false
+        world.smash.rulesOpen = false
+        world.rebindingAction = ''
+        world.modalGuardTimer = 0.22
+      }
+      world.playSfx('uiClick')
+    },
     equipWeapon: () => false,
     toggleBlessingPanel(): void {},
     closeBlessingPanel(): void {},
@@ -267,6 +278,7 @@ export function createMapleWorld(
     openGuidePanel(): void {},
     closeGuidePanel(): void {},
     openSettingsPanel(): void {
+      world.charPanelOpen = false
       world.settingsPanelOpen = true
       world.rebindingAction = ''
       world.modalGuardTimer = 0.22
@@ -285,6 +297,7 @@ export function createMapleWorld(
       world.playSfx('uiClick')
     },
     openMobileLayoutEdit(): void {
+      world.charPanelOpen = false
       world.settingsPanelOpen = false
       world.rebindingAction = ''
       world.mobileLayoutEditOpen = true

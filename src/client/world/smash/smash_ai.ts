@@ -726,6 +726,50 @@ function findNextPlatformStep(
   return { nextIdx: firstNext[goalIdx], springX: firstSpring[goalIdx], totalCost: dist[goalIdx] }
 }
 
+function canReachKothOrSmashPoint(
+  world: MapleWorld,
+  fighter: SmashFighterState,
+  targetX: number,
+  rawY: number
+): { readonly reachable: boolean; readonly navY: number } {
+  const actor = fighter.actor!
+  const acx = actor.x + actor.w * 0.5
+  const aFoot = actor.y + actor.h
+  const platforms = world.currentMap.platforms
+  let targetFootY = rawY + 24
+
+  if (actor.grounded) {
+    const curIdx = findStandingPlatformIdx(platforms, acx, aFoot)
+    if (curIdx >= 0) {
+      const curPlat = platforms[curIdx]
+      if (rawY > curPlat.y + 4 && rawY < curPlat.y + 90 && curPlat.oneWay) {
+        // 道具球紧贴在当前单向板正下方时，将目标落脚点压低至穿板阈值以下，避免被判为同台不动
+        targetFootY = Math.max(targetFootY, curPlat.y + 60)
+      }
+      const goalIdx = findGoalPlatformIdx(platforms, targetX, targetFootY)
+      if (curIdx === goalIdx) {
+        if (rawY < aFoot - 165) {
+          return { reachable: false, navY: targetFootY }
+        }
+      } else {
+        const goalPlat = platforms[goalIdx]
+        if (goalPlat.y > curPlat.y && curPlat.oneWay) {
+          const ovMin = Math.max(curPlat.x + 18, goalPlat.x + 18)
+          const ovMax = Math.min(curPlat.x + curPlat.w - 18, goalPlat.x + goalPlat.w - 18)
+          if (ovMin <= ovMax) {
+            return { reachable: true, navY: targetFootY }
+          }
+        }
+        const step = findNextPlatformStep(world, curIdx, acx, goalIdx)
+        if (step === undefined) {
+          return { reachable: false, navY: targetFootY }
+        }
+      }
+    }
+  }
+  return { reachable: true, navY: targetFootY }
+}
+
 /** 计算多平台追击导航（Dijkstra 选路 + 弹簧垫 / 跨台二段跳登顶 / 单向板下穿） */
 function navigatePlatformsToward(
   world: MapleWorld,
@@ -823,6 +867,21 @@ function navigatePlatformsToward(
         fighter.dropPlatTimer = 0.4
         return
       }
+    }
+
+    // 同平台目标在上方空中时主动起跳追击
+    if (
+      curIdx === goalIdx &&
+      dy < -52 &&
+      dy >= -165 &&
+      Math.abs(targetX - acx) <= 130 &&
+      fighter.jumpCdTimer <= 0
+    ) {
+      if (targetX - acx > 16) input.right = true
+      else if (acx - targetX > 16) input.left = true
+      input.jumpPressed = true
+      fighter.jumpCdTimer = 0.28
+      return
     }
   } else if (dy < -6 && fighter.dropPlatTimer <= 0) {
     const hero = getHeroProto(actor.heroId)
@@ -993,8 +1052,29 @@ function computeSmashAiInput(
     target.cx <= kothObj.activeZone.x + kothObj.activeZone.w + 80
   const useKothNav =
     isKoth && kothObj !== undefined && (!inKothZone || kothSwitching || !targetNearZone)
+  const kothPatrolOffset =
+    inKothZone && !kothSwitching && !targetNearZone && kothObj !== undefined
+      ? Math.sin(world.worldTime * 1.55 + fighter.slot * 2.1) * (kothObj.activeZone.w * 0.26)
+      : 0
+  const kothGuardX =
+    useKothNav && kothObj !== undefined
+      ? inKothZone && !kothSwitching && !targetNearZone
+        ? target !== undefined &&
+          Math.abs(target.cx - kothObj.x) <= kothObj.activeZone.w * 0.5 + 180
+          ? clamp(
+              target.cx + kothPatrolOffset * 0.35,
+              kothObj.activeZone.x + 48,
+              kothObj.activeZone.x + kothObj.activeZone.w - 48
+            )
+          : clamp(
+              kothObj.x + kothPatrolOffset,
+              kothObj.activeZone.x + 52,
+              kothObj.activeZone.x + kothObj.activeZone.w - 52
+            )
+        : kothObj.x
+      : 0
   const navX = useKothNav
-    ? kothObj.x
+    ? kothGuardX
     : target !== undefined
       ? target.cx
       : SMASH_MAIN_ISLAND.CENTER_X
@@ -1022,7 +1102,7 @@ function computeSmashAiInput(
 
   if (actor.actionState === 'hurt') return input
 
-  // 3. 检测是否去抢道具球（悬崖与矿点均生效；仅当手头无道具时拾取）
+  // 3. 检测是否去抢道具球（悬崖与矿点均生效；仅当手头无道具且可达时拾取）
   if (fighter.heldOrb === '') {
     let chaseOrbX: number | undefined
     let chaseOrbY: number | undefined
@@ -1033,9 +1113,14 @@ function computeSmashAiInput(
         orb.kind === 'nectar' &&
         (fighter.knockPct >= 85 || actor.hp <= actor.maxHp * 0.6) &&
         od < 560
+      if (!urgentNectar && target !== undefined && absDx <= 115 && absDy <= 75) {
+        continue
+      }
       if (urgentNectar || od < 320) {
+        const reach = canReachKothOrSmashPoint(world, fighter, orb.x, orb.y)
+        if (!reach.reachable) continue
         chaseOrbX = orb.x
-        chaseOrbY = orb.y + 24
+        chaseOrbY = reach.navY
         break
       }
     }
@@ -1077,7 +1162,8 @@ function computeSmashAiInput(
     actor.heroId === 'tartaglia' &&
     (actor.heroRuntime as { readonly stance?: string }).stance !== 'melee'
   // 4. 平台走位接近目标/矿点（弓态公子里程稍远，其余近战贴身）
-  const prefDist = useKothNav ? 36 : isBowStance ? 185 : 64
+  const isKothPatrol = useKothNav && inKothZone && !kothSwitching && !targetNearZone
+  const prefDist = isKothPatrol ? 4 : useKothNav ? 36 : isBowStance ? 185 : 64
   if (navAbsDy > 52 || (!actor.grounded && navY < aFoot - 8) || navAbsDx > prefDist + 20) {
     navigatePlatformsToward(world, fighter, navX, navY, input, isKoth)
   } else if (isBowStance && absDx < 86) {

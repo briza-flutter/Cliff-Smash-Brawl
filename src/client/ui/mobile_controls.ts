@@ -131,8 +131,8 @@ const MOBILE_SKILL_SPECS: readonly MobileSkillSpec[] = [
     size: 136,
     hitPad: 8,
     iconId: HERO_HUD_ICON_IDS.SWORD,
-    iconSize: 56,
-    ringColor: [212, 226, 248, 220]
+    iconSize: 78,
+    ringColor: [212, 226, 248, 48]
   },
   {
     id: 'jump',
@@ -143,8 +143,8 @@ const MOBILE_SKILL_SPECS: readonly MobileSkillSpec[] = [
     size: 94,
     hitPad: 6,
     iconId: UI_REF_CONSTANTS.ICON_JUMP_UP_ID,
-    iconSize: 40,
-    ringColor: [132, 214, 255, 220]
+    iconSize: 54,
+    ringColor: [132, 214, 255, 48]
   },
   {
     id: 'dodge',
@@ -155,8 +155,8 @@ const MOBILE_SKILL_SPECS: readonly MobileSkillSpec[] = [
     size: 94,
     hitPad: 6,
     iconId: UI_REF_CONSTANTS.ICON_DASH_WING_ID,
-    iconSize: 40,
-    ringColor: [72, 212, 248, 232]
+    iconSize: 54,
+    ringColor: [72, 212, 248, 52]
   },
   {
     id: 'skill',
@@ -167,8 +167,8 @@ const MOBILE_SKILL_SPECS: readonly MobileSkillSpec[] = [
     size: 94,
     hitPad: 6,
     iconId: HERO_HUD_ICON_IDS.WAVE,
-    iconSize: 38,
-    ringColor: [92, 224, 248, 235]
+    iconSize: 56,
+    ringColor: [92, 224, 248, 52]
   },
   {
     id: 'ult',
@@ -179,8 +179,8 @@ const MOBILE_SKILL_SPECS: readonly MobileSkillSpec[] = [
     size: 96,
     hitPad: 6,
     iconId: HERO_HUD_ICON_IDS.ULT,
-    iconSize: 40,
-    ringColor: [255, 214, 72, 245]
+    iconSize: 60,
+    ringColor: [255, 214, 72, 64]
   }
 ]
 
@@ -922,25 +922,25 @@ export function createMobileControlsView(): MobileControlsView {
       const c = ui.colors
       cClear = c.clear
 
-      // 参照原神移动端通透暗玻璃正圆风格：无圆角矩形、无边框、轻薄半透明底盘 + 白色图标
-      cDiscIdle = lua.Color(28, 34, 44, 48)
-      cDiscActive = lua.Color(74, 174, 224, 88)
-      cDiscChain = lua.Color(214, 152, 54, 84)
-      cDiscMuted = lua.Color(22, 26, 36, 36)
-      cJoyDisc = lua.Color(24, 30, 40, 42)
-      cJoyRingIdle = lua.Color(224, 236, 252, 118)
-      cJoyRingActive = lua.Color(86, 226, 255, 212)
-      cJoyGlowActive = lua.Color(68, 212, 255, 78)
-      cTickIdle = lua.Color(220, 234, 250, 148)
-      cTickActive = lua.Color(92, 234, 255, 255)
-      const cJoyInnerRing = lua.Color(210, 228, 248, 46)
-      cJoyThumbIdle = lua.Color(235, 242, 255, 36)
-      cJoyThumbActive = lua.Color(235, 242, 255, 96)
-      cJoyThumbRingIdle = lua.Color(240, 246, 255, 96)
-      cJoyThumbRingActive = lua.Color(255, 255, 255, 186)
-      cRingReady = lua.Color(255, 220, 84, 255)
-      cRingChain = lua.Color(255, 176, 72, 248)
-      cRingMuted = lua.Color(112, 126, 152, 140)
+      // 参照原神移动端通透暗玻璃正圆风格：轻薄半透明底盘 + 极淡外环 + 大图标
+      cDiscIdle = lua.Color(24, 28, 38, 96)
+      cDiscActive = lua.Color(74, 174, 224, 118)
+      cDiscChain = lua.Color(214, 152, 54, 112)
+      cDiscMuted = lua.Color(18, 22, 30, 72)
+      cJoyDisc = lua.Color(24, 28, 38, 72)
+      cJoyRingIdle = lua.Color(224, 236, 252, 46)
+      cJoyRingActive = lua.Color(86, 226, 255, 96)
+      cJoyGlowActive = lua.Color(68, 212, 255, 72)
+      cTickIdle = lua.Color(220, 234, 250, 128)
+      cTickActive = lua.Color(92, 234, 255, 235)
+      const cJoyInnerRing = lua.Color(210, 228, 248, 28)
+      cJoyThumbIdle = lua.Color(235, 242, 255, 48)
+      cJoyThumbActive = lua.Color(235, 242, 255, 110)
+      cJoyThumbRingIdle = lua.Color(240, 246, 255, 48)
+      cJoyThumbRingActive = lua.Color(255, 255, 255, 96)
+      cRingReady = lua.Color(255, 224, 120, 76)
+      cRingChain = lua.Color(255, 186, 92, 76)
+      cRingMuted = lua.Color(160, 172, 196, 28)
       cGlowGold = lua.Color(255, 212, 76, 148)
       cGlowAmber = lua.Color(255, 158, 56, 138)
       cGlowCyan = lua.Color(78, 222, 255, 140)

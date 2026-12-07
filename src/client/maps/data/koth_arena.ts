@@ -2,7 +2,7 @@ import { THEME_CRYSTAL_MINE } from '../themes'
 import type { MapData } from '../types'
 
 /**
- * 晶簇矿坑·三台争夺（矿脉抢点 2v2 专属大图：2400 × 860）
+ * 晶簇矿坑·三台争夺（矿脉抢点 2v2 专属大图：2400 × 920）
  *
  * 地形设计：
  * - 完整底层通道，不设深渊秒杀；重点在三座错落矿点（A 左低台 / B 中高台 / C 右高台）的阵地拉扯
@@ -12,7 +12,7 @@ export const MAP_KOTH_ARENA: MapData = {
   id: 'koth_arena',
   name: '晶簇矿坑·三台争夺',
   width: 2400,
-  height: 860,
+  height: 920,
   isSafeZone: false,
   defaultSpawn: { x: 1200, groundY: 740 },
   theme: THEME_CRYSTAL_MINE,
@@ -35,7 +35,7 @@ export const MAP_KOTH_ARENA: MapData = {
   ],
   platforms: [
     // 底层矿坑主通道
-    { x: 0, y: 740, w: 2400, h: 120, oneWay: false },
+    { x: 0, y: 740, w: 2400, h: 180, oneWay: false },
     // 矿点 A（左低矿台，宽阔易拼正面）
     { x: 240, y: 580, w: 380, h: 24, oneWay: true },
     // A 点上方左翼架枪高台

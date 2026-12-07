@@ -56,11 +56,18 @@ import {
   type PxTag,
   type PxText
 } from './pixel_kit'
+import { createCharPanelView } from './char_panel_view'
 import { createPvpView } from './pvp_view'
 import { createSettingsView } from './settings_view'
 import { createSmashView } from './smash_view'
 import { createToastDialogView } from './toast_dialog'
-import { setBoxRect, type ClickableControl, type HoverController, type UiKit } from './ui_kit'
+import {
+  setBoxRect,
+  type ClickableControl,
+  type HoverController,
+  type IconHandle,
+  type UiKit
+} from './ui_kit'
 import {
   PX_FONT,
   PX_TEXT_SHADOW,
@@ -74,12 +81,28 @@ import {
 const MP_ROW_W = 226
 const MAX_PLAYER_STATUS_TILES = 12
 
-const HOTBAR_SLOT_SIZE = 50
-const HOTBAR_STEP = 56
-const HOTBAR_START_X = 988
-const HOTBAR_Y = 652
-const HOTBAR_SLOT_COUNT = 5
-const HOTBAR_RIGHT_X = HOTBAR_START_X + (HOTBAR_SLOT_COUNT - 1) * HOTBAR_STEP + HOTBAR_SLOT_SIZE
+const HOTBAR_RIGHT_X = 1247
+const HOTBAR_TOP_Y = 550
+
+interface HotbarCircleSpec {
+  readonly id: HotbarHoverSlot
+  readonly cx: number
+  readonly cy: number
+  readonly size: number
+  readonly iconSize: number
+}
+
+const HOTBAR_CIRCLE_SPECS: readonly HotbarCircleSpec[] = [
+  { id: 'skill', cx: 1098, cy: 612, size: 64, iconSize: 48 },
+  { id: 'ult', cx: 1200, cy: 598, size: 88, iconSize: 66 },
+  { id: 'item', cx: 1016, cy: 616, size: 54, iconSize: 38 }
+]
+
+const KEYCAP_WHITE_BG: Rgba = [248, 250, 252, 236]
+const KEYCAP_WHITE_MUTED: Rgba = [212, 216, 224, 165]
+const KEYCAP_RIM: Rgba = [24, 28, 36, 110]
+const KEYCAP_TXT_DARK: Rgba = [30, 34, 44, 255]
+const KEYCAP_TXT_MUTED: Rgba = [64, 70, 82, 210]
 
 // 高亮度前景文字色（用于深色 HUD 胶囊、血条、拾取/队伍暗底行，在城镇浅色主题下亦保持亮字描边）
 const BRIGHT_CYAN: Rgba = [168, 236, 255, 255]
@@ -240,7 +263,7 @@ export interface HudView {
   isPointerOverHud(this: void): boolean
 }
 
-type HotbarHoverSlot = 'attack' | 'skill' | 'ult' | 'dodge' | 'item'
+type HotbarHoverSlot = 'skill' | 'ult' | 'item'
 type StatusToneKey = 'gold' | 'cyan' | 'emerald' | 'red' | 'silver'
 
 interface PartyRowHandle {
@@ -265,15 +288,20 @@ interface StatusTileHandle {
 }
 
 interface HotbarSlotHandle {
-  readonly focus: PxRect
-  readonly frame: PxFrame
-  readonly icon: PxImage
+  readonly spec: HotbarCircleSpec
+  glow?: IconHandle
+  disc?: IconHandle
+  ring?: IconHandle
+  chargeRing?: IconHandle
+  icon?: IconHandle
   readonly keyOut: PxRect
   readonly keyFill: PxRect
   readonly keyText: PxText
   readonly cdText: PxText
   click?: ClickableControl
+  lastVisible: boolean
   lastSig: string
+  lastChargeRatio: number
   lastClickOn: boolean
 }
 
@@ -345,14 +373,11 @@ export function createHudView(): HudView {
     lastSig: ''
   }
 
-  // ---- 屏幕中下 HP/SP/EXP + PVP 耐力 + 状态图标 + 观战 ----
+  // ---- 屏幕中下 HP + 体力 + 状态图标 + 观战 ----
   const bottomUi: {
     frame?: PxFrame
     hpBar?: PxBar
     hpText?: PxText
-    spBar?: PxBar
-    spText?: PxText
-    expBar?: PxBar
     barsSig: string
     pvpGroup?: PxGroup
     pvpBar?: PxBar
@@ -389,7 +414,7 @@ export function createHudView(): HudView {
     spectateSig: ''
   }
 
-  // ---- 右下角 PC 快捷技能栏 + 悬停详情 ----
+  // ---- 右下角 PC 原神风圆形技能栏 + 悬停详情 ----
   const hotbarUi: {
     group?: PxGroup
     visible: boolean
@@ -402,6 +427,19 @@ export function createHudView(): HudView {
     popupDesc?: PxText
     popupVisible: boolean
     popupSig: string
+    cDiscReady?: ReturnType<ClientGlobals['Color']>
+    cDiscHighlight?: ReturnType<ClientGlobals['Color']>
+    cDiscMuted?: ReturnType<ClientGlobals['Color']>
+    cRingReady?: ReturnType<ClientGlobals['Color']>
+    cRingMuted?: ReturnType<ClientGlobals['Color']>
+    cRingHighlight?: ReturnType<ClientGlobals['Color']>
+    cRingActive?: ReturnType<ClientGlobals['Color']>
+    cChargeRing?: ReturnType<ClientGlobals['Color']>
+    cIconReady?: ReturnType<ClientGlobals['Color']>
+    cIconMuted?: ReturnType<ClientGlobals['Color']>
+    cIconActive?: ReturnType<ClientGlobals['Color']>
+    cGlowGold?: ReturnType<ClientGlobals['Color']>
+    cGlowCyan?: ReturnType<ClientGlobals['Color']>
   } = {
     visible: true,
     slots: [],
@@ -412,6 +450,7 @@ export function createHudView(): HudView {
 
   // ---- 子视图 ----
   const mobileControls = createMobileControlsView()
+  const charPanelView = createCharPanelView()
   const settingsView = createSettingsView()
   const smashView = createSmashView()
   const pvpView = createPvpView()
@@ -585,20 +624,14 @@ export function createHudView(): HudView {
         chatDockCoverClick.SetActive(true)
       }
 
-      // ---- 4. 屏幕中下：HP / SP / EXP 条 + PVP 耐力 + 状态图标 + 观战控制条 ----
+      // ---- 4. 屏幕中下：HP + 体力条 + 状态图标 + 观战控制条 ----
       const bc = layers.bottomCenter
       bottomUi.frame = pk.frame(bc, 'PxBottomHudFrame')
       bottomUi.hpBar = pk.bar(bc, 'PxHpBar')
       bottomUi.hpText = pk.text(bc, 'PxHpText', PX_FONT.BADGE, 'center', 'middle')
-      bottomUi.spBar = pk.bar(bc, 'PxSpBar')
-      bottomUi.spText = pk.text(bc, 'PxSpText', PX_FONT.BADGE, 'center', 'middle')
-      bottomUi.expBar = pk.bar(bc, 'PxExpBar')
       bottomUi.frame.setActive(true)
       bottomUi.hpBar.setActive(true)
       bottomUi.hpText.setActive(true)
-      bottomUi.spBar.setActive(true)
-      bottomUi.spText.setActive(true)
-      bottomUi.expBar.setActive(true)
 
       const pvpG = pk.group(bc, 'PxPvpStaminaRoot')
       const pp = pvpG.ctrl ?? bc
@@ -608,7 +641,7 @@ export function createHudView(): HudView {
       const tickRatios = [0.35, 0.7]
       for (let ti = 0; ti < tickRatios.length; ti++) {
         const tk = pk.rect(pp, `PxPvpTick_${ti}`)
-        tk.set(456 + Math.round(368 * tickRatios[ti]), 710, PX_U, 6, BAR_TRACK_DARK)
+        tk.set(456 + Math.round(368 * tickRatios[ti]), 693, PX_U, 6, BAR_TRACK_DARK)
         tk.setActive(true)
         bottomUi.pvpTicks.push(tk)
       }
@@ -722,28 +755,122 @@ export function createHudView(): HudView {
       bottomUi.spectateMenuBtn.layout(810, 583, 114, 36)
       spG.setActive(false)
 
-      // ---- 5. 右下角 PC 统一快捷栏 [1][2][3][4][Q] + 悬停详情 ----
+      // ---- 5. 右下角 PC 原神风圆形技能栏 [E][Q] (+ 乱斗道具) + 悬停详情 ----
       const br = layers.bottomRight
       const hbG = pk.group(br, 'PxHotbarRoot')
       const hbp = hbG.ctrl ?? br
       hotbarUi.group = hbG
-      const hoverIds: readonly HotbarHoverSlot[] = ['attack', 'skill', 'ult', 'dodge', 'item']
-      for (let hi = 0; hi < hoverIds.length; hi++) {
-        const hoverId = hoverIds[hi]
-        const sx = HOTBAR_START_X + hi * HOTBAR_STEP
-        const sy = HOTBAR_Y
-        const focus = pk.rect(hbp, `PxHbFocus_${hi}`)
-        const frame = pk.frame(hbp, `PxHbFrame_${hi}`)
-        const icon = pk.image(hbp, `PxHbIcon_${hi}`)
+      hotbarUi.cDiscReady = lua.Color(24, 28, 38, 108)
+      hotbarUi.cDiscHighlight = lua.Color(102, 74, 22, 168)
+      hotbarUi.cDiscMuted = lua.Color(18, 22, 30, 82)
+      hotbarUi.cRingReady = lua.Color(240, 244, 255, 42)
+      hotbarUi.cRingMuted = lua.Color(190, 198, 214, 24)
+      hotbarUi.cRingHighlight = lua.Color(255, 228, 108, 225)
+      hotbarUi.cRingActive = lua.Color(148, 236, 255, 165)
+      hotbarUi.cChargeRing = lua.Color(245, 248, 255, 140)
+      hotbarUi.cIconReady = lua.Color(255, 255, 255, 245)
+      hotbarUi.cIconMuted = lua.Color(215, 220, 230, 115)
+      hotbarUi.cIconActive = lua.Color(180, 242, 255, 250)
+      hotbarUi.cGlowGold = lua.Color(255, 214, 68, 178)
+      hotbarUi.cGlowCyan = lua.Color(140, 230, 255, 130)
+
+      for (let hi = 0; hi < HOTBAR_CIRCLE_SPECS.length; hi++) {
+        const spec = HOTBAR_CIRCLE_SPECS[hi]
+        const hoverId = spec.id
+        const sx = spec.cx - spec.size * 0.5
+        const sy = spec.cy - spec.size * 0.5
+
+        const glow = ui.createSpriteIcon(
+          hbp,
+          imagePrefabId,
+          boxPrefabId,
+          `PxHbGlow_${hi}`,
+          UI_REF_CONSTANTS.GLOW_SOFT_ID,
+          hotbarUi.cGlowGold,
+          ''
+        )
+        if (glow) {
+          const glowScale = hoverId === 'ult' ? 1.44 : 1.28
+          glow.SetCenterPose(spec.cx, spec.cy, spec.size * glowScale, spec.size * glowScale, 0, 1)
+          glow.SetActive(false)
+        }
+
+        const disc = ui.createSpriteIcon(
+          hbp,
+          imagePrefabId,
+          boxPrefabId,
+          `PxHbDisc_${hi}`,
+          UI_REF_CONSTANTS.SHAPE_CIRCLE_ID,
+          hotbarUi.cDiscReady,
+          ''
+        )
+        if (disc) {
+          disc.SetCenterPose(spec.cx, spec.cy, spec.size, spec.size, 0, 1)
+          disc.SetActive(hoverId !== 'item')
+        }
+
+        const ring =
+          hoverId !== 'skill'
+            ? ui.createSpriteIcon(
+                hbp,
+                imagePrefabId,
+                boxPrefabId,
+                `PxHbRing_${hi}`,
+                UI_REF_CONSTANTS.SHAPE_RING_ID,
+                hotbarUi.cRingReady,
+                ''
+              )
+            : undefined
+        if (ring) {
+          ring.SetCenterPose(spec.cx, spec.cy, spec.size, spec.size, 0, 1)
+          ring.SetActive(hoverId !== 'item')
+        }
+
+        let chargeRing: IconHandle | undefined
+        if (hoverId === 'ult') {
+          chargeRing = ui.createSpriteIcon(
+            hbp,
+            imagePrefabId,
+            boxPrefabId,
+            'PxHbUltChargeRing',
+            UI_REF_CONSTANTS.SHAPE_RING_ID,
+            hotbarUi.cChargeRing,
+            ''
+          )
+          if (chargeRing) {
+            chargeRing.SetCenterPose(spec.cx, spec.cy, spec.size + 4, spec.size + 4, 0, 1)
+            chargeRing.SetFillRadial360?.(0)
+            chargeRing.SetActive(false)
+          }
+        }
+
+        const icon = ui.createSpriteIcon(
+          hbp,
+          imagePrefabId,
+          boxPrefabId,
+          `PxHbIcon_${hi}`,
+          hoverId === 'ult' ? HERO_HUD_ICON_IDS.ULT : HERO_HUD_ICON_IDS.WAVE,
+          hotbarUi.cIconReady,
+          hoverId === 'ult' ? 'Q' : hoverId === 'skill' ? 'E' : 'F'
+        )
+        if (icon) {
+          icon.SetCenterPose(spec.cx, spec.cy, spec.iconSize, spec.iconSize, 0, 1)
+          icon.SetActive(hoverId !== 'item')
+        }
+
         const keyOut = pk.rect(hbp, `PxHbKeyO_${hi}`)
         const keyFill = pk.rect(hbp, `PxHbKeyF_${hi}`)
         const keyText = pk.text(hbp, `PxHbKeyT_${hi}`, PX_FONT.BADGE, 'center', 'middle')
-        const cdText = pk.text(hbp, `PxHbCd_${hi}`, PX_FONT.BADGE, 'center', 'middle')
-        focus.setActive(false)
-        frame.setActive(true)
-        keyOut.setActive(true)
-        keyFill.setActive(true)
-        keyText.setActive(true)
+        const cdText = pk.text(
+          hbp,
+          `PxHbCd_${hi}`,
+          hoverId === 'ult' ? PX_FONT.SUB : PX_FONT.BODY,
+          'center',
+          'middle'
+        )
+        keyOut.setActive(hoverId !== 'item')
+        keyFill.setActive(hoverId !== 'item')
+        keyText.setActive(hoverId !== 'item')
         cdText.setActive(false)
 
         const click = ui.findOrSpawnClickable(
@@ -752,23 +879,19 @@ export function createHudView(): HudView {
           `PxHbClick_${hi}`,
           sx,
           sy,
-          HOTBAR_SLOT_SIZE,
-          HOTBAR_SLOT_SIZE
+          spec.size,
+          spec.size
         )
         if (click) {
-          if (hoverId === 'attack') {
-            bindCursor(click, lua.Enum.CursorEventType.CursorDown, actions.onAttackDown)
-          } else if (hoverId === 'skill') {
+          if (hoverId === 'skill') {
             bindCursor(click, lua.Enum.CursorEventType.CursorDown, actions.onSkillDown)
             bindCursor(click, lua.Enum.CursorEventType.CursorUp, actions.onSkillUp)
           } else if (hoverId === 'ult') {
             bindCursor(click, lua.Enum.CursorEventType.CursorDown, actions.onUltDown)
-          } else if (hoverId === 'item') {
+          } else {
             bindCursor(click, lua.Enum.CursorEventType.CursorDown, () => {
               actions.onUseItemDown?.()
             })
-          } else {
-            bindCursor(click, lua.Enum.CursorEventType.CursorDown, actions.onDodgeDown)
           }
           bindCursor(click, lua.Enum.CursorEventType.CursorEnter, () => {
             hotbarUi.hoveredSlot = hoverId
@@ -776,18 +899,24 @@ export function createHudView(): HudView {
           bindCursor(click, lua.Enum.CursorEventType.CursorExit, () => {
             if (hotbarUi.hoveredSlot === hoverId) hotbarUi.hoveredSlot = ''
           })
+          if (hoverId === 'item') click.SetActive(false)
         }
         const slotHandle: HotbarSlotHandle = {
-          focus,
-          frame,
-          icon,
+          spec,
           keyOut,
           keyFill,
           keyText,
           cdText,
+          lastVisible: hoverId !== 'item',
           lastSig: '',
-          lastClickOn: click !== undefined
+          lastChargeRatio: -1,
+          lastClickOn: click !== undefined && hoverId !== 'item'
         }
+        if (glow !== undefined) slotHandle.glow = glow
+        if (disc !== undefined) slotHandle.disc = disc
+        if (ring !== undefined) slotHandle.ring = ring
+        if (chargeRing !== undefined) slotHandle.chargeRing = chargeRing
+        if (icon !== undefined) slotHandle.icon = icon
         if (click !== undefined) slotHandle.click = click
         hotbarUi.slots.push(slotHandle)
       }
@@ -832,6 +961,10 @@ export function createHudView(): HudView {
       )
 
       const modalRoot = layers.modal
+      charPanelView.init(pk, modalRoot, bindCursor, modalHover, {
+        onClose: () => actions.onToggleCharPanel()
+      })
+
       settingsView.init(pk, modalRoot, bindCursor, modalHover, {
         onClose: () => actions.onCloseSettingsPanel(),
         onToggleControlMode: () => actions.onToggleControlMode(),
@@ -1160,25 +1293,16 @@ export function createHudView(): HudView {
         }
       }
 
-      // 3. 屏幕中下：HP / SP / EXP 条
-      const frameY = 642
+      // 3. 屏幕中下：HP 血条 + 闪避体力条
+      const frameY = 660
       const hpRatio = p.maxHp > 0 ? Math.max(0, Math.min(1, p.hp / p.maxHp)) : 0
       const spRatio = p.maxSp > 0 ? Math.max(0, Math.min(1, p.sp / p.maxSp)) : 0
       const spReady = p.sp >= SP_CONFIG.ULT_COST
-      const expRatio =
-        p.level >= MAX_HERO_LEVEL
-          ? 1
-          : p.nextExp > 0
-            ? Math.max(0, Math.min(1, p.exp / p.nextExp))
-            : 0
-      const spFloor = Math.floor(p.sp)
       const qHpW = Math.round(hpRatio * 184)
-      const qSpW = Math.round(spRatio * 184)
-      const qExpW = Math.round(expRatio * 184)
-      const barsSig = `${t.id}|${frameY}|${p.hp}/${p.maxHp}|${qHpW}|${spFloor}/${p.maxSp}|${qSpW}|${spReady ? 1 : 0}|${qExpW}`
+      const barsSig = `${t.id}|${frameY}|${p.hp}/${p.maxHp}|${qHpW}`
       if (barsSig !== bottomUi.barsSig) {
         bottomUi.barsSig = barsSig
-        bottomUi.frame?.set(440, frameY, 400, 64, t)
+        bottomUi.frame?.set(440, frameY, 400, 48, t)
         const lowHp = hpRatio <= 0.3
         bottomUi.hpBar?.set(
           454,
@@ -1196,23 +1320,6 @@ export function createHudView(): HudView {
           bottomUi.hpText.setColor(PX_WHITE)
           bottomUi.hpText.setOutline(PX_TEXT_SHADOW)
         }
-        bottomUi.spBar?.set(
-          454,
-          frameY + 30,
-          372,
-          16,
-          spRatio,
-          t,
-          spReady ? SP_READY_FILL : SP_CHARGE_FILL,
-          spReady ? SP_READY_HI : SP_CHARGE_HI
-        )
-        if (bottomUi.spText) {
-          bottomUi.spText.setRect(454, frameY + 29, 372, 18)
-          bottomUi.spText.setText(`SP ${spFloor} / ${p.maxSp}`)
-          bottomUi.spText.setColor(PX_WHITE)
-          bottomUi.spText.setOutline(PX_TEXT_SHADOW)
-        }
-        bottomUi.expBar?.set(454, frameY + 49, 372, 6, expRatio, t, EXP_FILL, EXP_HI)
       }
 
       // 4b. 血条正下方：常驻体力条（规避无限闪避，满值 100 / 闪避耗 35）
@@ -1229,7 +1336,7 @@ export function createHudView(): HudView {
         bottomUi.pvpSig = pSig
         const fillCol = lowStamina ? PVP_WARN_FILL : PVP_DODGE_FILL
         const hiCol = lowStamina ? PVP_WARN_HI : PVP_DODGE_HI
-        bottomUi.pvpBar?.set(454, 708, 372, 10, stRatio, t, fillCol, hiCol)
+        bottomUi.pvpBar?.set(454, frameY + 31, 372, 10, stRatio, t, fillCol, hiCol)
       }
 
       // 4c. 血条上方状态图标栏
@@ -1558,11 +1665,15 @@ export function createHudView(): HudView {
 
       const safeHid: HeroId = isHeroId(p.heroId) ? p.heroId : 'tartaglia'
       const heroSkillCatalog = getHeroSkillCatalog(safeHid)
+      let skillCatalogEntry: HeroSkillCatalogEntry | undefined
       let ultCatalogEntry: HeroSkillCatalogEntry | undefined
       for (let ci = 0; ci < heroSkillCatalog.length; ci++) {
-        if (heroSkillCatalog[ci].keyPattern === 'ult') {
+        const kp = heroSkillCatalog[ci].keyPattern
+        if (skillCatalogEntry === undefined && (kp === 'skill' || kp === 'skill_hold')) {
+          skillCatalogEntry = heroSkillCatalog[ci]
+        }
+        if (ultCatalogEntry === undefined && kp === 'ult') {
           ultCatalogEntry = heroSkillCatalog[ci]
-          break
         }
       }
       const inUlt =
@@ -1583,12 +1694,34 @@ export function createHudView(): HudView {
       }
 
       if (showPcSkills) {
-        const slotActions: readonly HotbarHoverSlot[] = ['attack', 'skill', 'ult', 'dodge', 'item']
-        for (let hi = 0; hi < HOTBAR_SLOT_COUNT; hi++) {
+        const showItemSlot = localHeldOrb !== ''
+        for (let hi = 0; hi < hotbarUi.slots.length; hi++) {
           const sl = hotbarUi.slots[hi]
-          const actId = slotActions[hi]
-          const sx = HOTBAR_START_X + hi * HOTBAR_STEP
-          const sy = HOTBAR_Y
+          const spec = sl.spec
+          const actId = spec.id
+          const slotVisible = actId !== 'item' || showItemSlot
+          if (slotVisible !== sl.lastVisible) {
+            sl.lastVisible = slotVisible
+            sl.disc?.SetActive(slotVisible)
+            sl.ring?.SetActive(slotVisible)
+            sl.icon?.SetActive(slotVisible)
+            sl.keyOut.setActive(slotVisible)
+            sl.keyFill.setActive(slotVisible)
+            sl.keyText.setActive(slotVisible)
+            if (!slotVisible) {
+              sl.glow?.SetActive(false)
+              sl.chargeRing?.SetActive(false)
+              sl.cdText.setActive(false)
+              if (sl.click && sl.lastClickOn) {
+                sl.lastClickOn = false
+                sl.click.SetActive(false)
+              }
+              sl.lastSig = ''
+              sl.lastChargeRatio = -1
+            }
+          }
+          if (!slotVisible) continue
+
           const keyHint = getWorldActionHint(world, actId === 'item' ? 'interact' : actId)
           const canClick = !modalOpen
           if (sl.click && canClick !== sl.lastClickOn) {
@@ -1602,38 +1735,16 @@ export function createHudView(): HudView {
           let highlighted = false
           let muted = false
           let badge = ''
-          let iconTint: Rgba
           let badgeTint: Rgba = PX_WHITE
 
-          if (actId === 'attack') {
-            iconId =
-              p.heroId === 'tartaglia' && heroHud.skillBadge === '近战'
-                ? HERO_HUD_ICON_IDS.SWORD
-                : p.heroId === 'tartaglia'
-                  ? HERO_HUD_ICON_IDS.BOLT
-                  : HERO_HUD_ICON_IDS.SWORD
-            const firstChar = heroHud.attackTitle.slice(0, 1)
-            glyph = firstChar !== '' ? firstChar : '攻'
-            active = heroHud.inAttack
-            iconTint = active ? BRIGHT_CYAN : BRIGHT_GOLD
-          } else if (actId === 'skill') {
-            iconId = HERO_HUD_ICON_IDS.WAVE
-            glyph = 'E'
+          if (actId === 'skill') {
+            iconId = skillCatalogEntry?.iconId ?? HERO_HUD_ICON_IDS.WAVE
+            glyph = skillCatalogEntry?.glyph ?? 'E'
             active = heroHud.inSkill
             highlighted = heroHud.skillHighlighted === true
             muted = heroHud.skillCd > 0.05 && !active
-            iconTint = active
-              ? BRIGHT_CYAN
-              : highlighted
-                ? BRIGHT_GOLD
-                : muted
-                  ? BRIGHT_SILVER
-                  : PX_WHITE
             if (heroHud.skillCd > 0.05) {
-              badge = `${heroHud.skillCd.toFixed(1)}s`
-            } else if (heroHud.skillBadge !== undefined) {
-              badge = heroHud.skillBadge
-              badgeTint = BRIGHT_GOLD
+              badge = `${heroHud.skillCd.toFixed(1)}`
             }
           } else if (actId === 'ult') {
             iconId = ultCatalogEntry?.iconId ?? HERO_HUD_ICON_IDS.ULT
@@ -1641,18 +1752,18 @@ export function createHudView(): HudView {
             active = inUlt
             highlighted = !inUlt && spReady
             muted = !spReady && !inUlt
-            iconTint = active ? BRIGHT_CYAN : spReady ? BRIGHT_GOLD : BRIGHT_SILVER
-            if (!spReady && !inUlt) badge = `${spFloor}%`
-          } else if (actId === 'dodge') {
-            iconId = HERO_HUD_ICON_IDS.DASH
-            glyph = '闪'
-            active = heroHud.inDodge
-            muted = p.stamina < STAMINA_CONFIG.DODGE_COST || p.dodgeCd > 0.05
-            iconTint = active ? BRIGHT_CYAN : muted ? BRIGHT_SILVER : BRIGHT_MINT
-            if (p.dodgeCd > 0.05) badge = `${p.dodgeCd.toFixed(1)}s`
-            else if (p.stamina < STAMINA_CONFIG.DODGE_COST) {
-              badge = `${Math.floor(p.stamina)}`
-              badgeTint = BRIGHT_RED
+            if (sl.chargeRing) {
+              const wantCharge = !spReady && !inUlt && spRatio > 0.01
+              if (wantCharge) {
+                if (Math.abs(spRatio - sl.lastChargeRatio) > 0.008) {
+                  sl.lastChargeRatio = spRatio
+                  sl.chargeRing.SetFillRadial360?.(spRatio)
+                }
+                sl.chargeRing.SetActive(true)
+              } else if (sl.lastChargeRatio !== -1) {
+                sl.lastChargeRatio = -1
+                sl.chargeRing.SetActive(false)
+              }
             }
           } else {
             active = false
@@ -1673,69 +1784,75 @@ export function createHudView(): HudView {
                     : localHeldOrb === 'gale'
                       ? '风'
                       : '泉'
-              iconTint =
-                localHeldOrb === 'bomb'
-                  ? [255, 152, 86, 255]
-                  : localHeldOrb === 'lance'
-                    ? BRIGHT_CYAN
-                    : localHeldOrb === 'gale'
-                      ? BRIGHT_MINT
-                      : BRIGHT_GOLD
               badge = getSmashOrbShortVerb(localHeldOrb)
               badgeTint = BRIGHT_GOLD
-            } else if (inArenaBattle && localBuffSec > 0.1) {
+            } else {
               iconId = HERO_HUD_ICON_IDS.WAVE
               glyph = '效'
               active = true
               muted = false
-              iconTint = BRIGHT_MINT
-              badge = `${localBuffSec.toFixed(1)}s`
+              badge = `${localBuffSec.toFixed(1)}`
               badgeTint = BRIGHT_MINT
-            } else {
-              iconId = HERO_HUD_ICON_IDS.BOLT
-              glyph = inArenaBattle ? '道' : '互'
-              muted = true
-              iconTint = BRIGHT_SILVER
-              badge = inArenaBattle ? '待拾' : '交互'
             }
           }
 
-          const sig = `${t.id}|${actId}|${iconId}|${glyph}|${active ? 1 : 0}|${highlighted ? 1 : 0}|${muted ? 1 : 0}|${badge}|${keyHint}`
+          const sig = `${actId}|${iconId}|${glyph}|${active ? 1 : 0}|${highlighted ? 1 : 0}|${muted ? 1 : 0}|${badge}|${keyHint}`
           if (sig === sl.lastSig) continue
           sl.lastSig = sig
 
-          const keyW = Math.max(20, estimateTextWidth(keyHint, PX_FONT.BADGE) + 8)
-          sl.keyOut.set(sx + 2, sy - 6, keyW, 18, t.outline)
-          sl.keyFill.set(sx + 4, sy - 4, keyW - 4, 14, !muted ? t.trim : t.tabOff)
-          sl.keyText.setRect(sx + 2, sy - 7, keyW, 20)
+          const showGlow = active || highlighted
+          if (sl.glow) {
+            sl.glow.SetActive(showGlow)
+            if (showGlow) {
+              const gCol = active ? hotbarUi.cGlowCyan : hotbarUi.cGlowGold
+              if (gCol) sl.glow.SetTint(gCol)
+            }
+          }
+          if (sl.disc) {
+            const dCol =
+              actId === 'ult' && highlighted
+                ? hotbarUi.cDiscHighlight
+                : !muted
+                  ? hotbarUi.cDiscReady
+                  : hotbarUi.cDiscMuted
+            if (dCol) sl.disc.SetTint(dCol)
+          }
+          if (sl.ring) {
+            const rCol = active
+              ? hotbarUi.cRingActive
+              : highlighted
+                ? hotbarUi.cRingHighlight
+                : !muted
+                  ? hotbarUi.cRingReady
+                  : hotbarUi.cRingMuted
+            if (rCol) sl.ring.SetTint(rCol)
+          }
+          if (sl.icon) {
+            const iCol = active
+              ? hotbarUi.cIconActive
+              : !muted
+                ? hotbarUi.cIconReady
+                : hotbarUi.cIconMuted
+            if (iCol) {
+              sl.icon.SetSprite(iconId, iCol, glyph)
+              sl.icon.SetTint(iCol)
+            }
+          }
+
+          const keyW = Math.max(22, estimateTextWidth(keyHint, PX_FONT.BADGE) + 10)
+          const keyX = Math.round(spec.cx - keyW * 0.5)
+          const keyY = 650
+          sl.keyOut.set(keyX - 1, keyY - 1, keyW + 2, 18, KEYCAP_RIM)
+          sl.keyFill.set(keyX, keyY, keyW, 16, !muted ? KEYCAP_WHITE_BG : KEYCAP_WHITE_MUTED)
+          sl.keyText.setRect(keyX, keyY - 2, keyW, 20)
           sl.keyText.setText(keyHint)
-          sl.keyText.setColor(!muted ? KEYCAP_DARK : BRIGHT_SILVER)
+          sl.keyText.setColor(!muted ? KEYCAP_TXT_DARK : KEYCAP_TXT_MUTED)
           sl.keyText.setOutline(undefined)
 
-          const showFocus = highlighted || active
-          sl.focus.setActive(showFocus)
-          if (showFocus) {
-            sl.focus.set(
-              sx - PX_U,
-              sy - PX_U,
-              HOTBAR_SLOT_SIZE + 2 * PX_U,
-              HOTBAR_SLOT_SIZE + 2 * PX_U,
-              t.focus
-            )
-          }
-          const bgCol = highlighted
-            ? SLOT_CHAIN_BG
-            : active
-              ? SLOT_ACTIVE_BG
-              : !muted
-                ? SLOT_READY_BG
-                : SLOT_MUTED_BG
-          sl.frame.set(sx, sy, HOTBAR_SLOT_SIZE, HOTBAR_SLOT_SIZE, t, bgCol, t.outline)
-          sl.icon.setActive(true)
-          sl.icon.set(iconId, glyph, sx + 11, sy + 11, 28, iconTint)
           sl.cdText.setActive(badge !== '')
           if (badge !== '') {
-            sl.cdText.setRect(sx - 2, sy + 32, HOTBAR_SLOT_SIZE + 4, 20)
+            const cdY = spec.cy - 12
+            sl.cdText.setRect(spec.cx - spec.size * 0.5, cdY, spec.size, 24)
             sl.cdText.setText(badge)
             sl.cdText.setColor(badgeTint)
             sl.cdText.setOutline(PX_TEXT_SHADOW)
@@ -1755,7 +1872,7 @@ export function createHudView(): HudView {
           itemHoverActive = true
           hoverActionId = 'interact'
         } else {
-          const matchPattern = hs === 'attack' ? 'a3' : hs
+          const matchPattern = hs
           for (let ci = 0; ci < heroSkillCatalog.length; ci++) {
             const kp = heroSkillCatalog[ci].keyPattern
             if (kp === matchPattern || (hs === 'skill' && kp === 'skill_hold')) {
@@ -1821,7 +1938,7 @@ export function createHudView(): HudView {
           const metaYOff = titleYOff + titleH + 2
           const descYOff = metaYOff + metaH + 4
           const popupH = Math.ceil((descYOff + descH + 12) / 2) * 2
-          const popupY = HOTBAR_Y - popupH - 12
+          const popupY = HOTBAR_TOP_Y - popupH - 10
           const ol = themeTextOutline(t)
 
           hotbarUi.popupFrame?.set(popupX, popupY, popupW, popupH, t)
@@ -1850,6 +1967,7 @@ export function createHudView(): HudView {
 
       // 5.5 ~ 9 子视图刷新
       mobileControls.render(world, isMobile, modalOpen, heroHud, inUlt, spReady, spRatio)
+      charPanelView.render(world, isMobile, isController, isKb)
       settingsView.render(world, isMobile, isController, isKb)
       smashView.render(world)
       pvpView.render(world)
