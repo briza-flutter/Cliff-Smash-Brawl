@@ -495,15 +495,19 @@ const DILUC_HOOKS: HeroCombatHooks = {
       const dur = DILUC_MOVES.ult.duration
       if (dur > 0 && p.actionTime / dur >= 0.4) {
         rt.phoenixFired = true
+        const pw = 96
+        const ph = 76
+        const centerX = p.x + p.w * 0.5 + p.facing * 26
+        const centerY = p.y + p.h - 36
         ctx.spawnHeroProjectile({
           kind: 'dawn_phoenix',
-          x: p.x + p.w * 0.5 + p.facing * 26,
-          y: p.y + p.h - 34,
+          x: centerX - pw * 0.5,
+          y: centerY - ph * 0.5,
           vx: p.facing * 390,
           vy: 0,
           gravity: 0,
-          w: 96,
-          h: 96,
+          w: pw,
+          h: ph,
           facing: p.facing,
           maxAge: 1.5,
           mult: 0.95,

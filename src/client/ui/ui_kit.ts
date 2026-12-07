@@ -843,6 +843,8 @@ export function createUiKit(lua: ClientGlobals, root: ClientUIBaseControl): UiKi
     let curW = 10
     let curH = 10
     let curRot = 0
+    let curRotX = 0
+    let curRotY = 0
     let curR = -1
     let curG = -1
     let curB = -1
@@ -853,7 +855,15 @@ export function createUiKit(lua: ClientGlobals, root: ClientUIBaseControl): UiKi
         curActive = active
         rect.ctrl.SetActive(active)
       },
-      SetTransform(cx: number, cy: number, w: number, h: number, rotDeg: number) {
+      SetTransform(
+        cx: number,
+        cy: number,
+        w: number,
+        h: number,
+        rotDeg: number,
+        rotX = 0,
+        rotY = 0
+      ) {
         if (cx !== curX || cy !== curY) {
           curX = cx
           curY = cy
@@ -864,9 +874,11 @@ export function createUiKit(lua: ClientGlobals, root: ClientUIBaseControl): UiKi
           curH = h
           rect.ctrl.SetSizeDelta(w, h)
         }
-        if (rotDeg !== curRot) {
+        if (rotDeg !== curRot || rotX !== curRotX || rotY !== curRotY) {
           curRot = rotDeg
-          rect.ctrl.SetLocalRotation(0, 0, -rotDeg)
+          curRotX = rotX
+          curRotY = rotY
+          rect.ctrl.SetLocalRotation(rotX, rotY, -rotDeg)
         }
       },
       SetRgba(r: number, g: number, b: number, a: number) {
@@ -1029,6 +1041,8 @@ export function createUiKit(lua: ClientGlobals, root: ClientUIBaseControl): UiKi
       let curW = 10
       let curH = 10
       let curRot = 0
+      let curRotX = 0
+      let curRotY = 0
       let curR = -1
       let curG = -1
       let curB = -1
@@ -1044,7 +1058,15 @@ export function createUiKit(lua: ClientGlobals, root: ClientUIBaseControl): UiKi
           curShape = imageId
           img.SetImage(lua.Enum.ImageSource.StaticReference, imageId)
         },
-        SetTransform(cx: number, cy: number, w: number, h: number, rotDeg: number) {
+        SetTransform(
+          cx: number,
+          cy: number,
+          w: number,
+          h: number,
+          rotDeg: number,
+          rotX = 0,
+          rotY = 0
+        ) {
           if (cx !== curX || cy !== curY) {
             curX = cx
             curY = cy
@@ -1055,9 +1077,11 @@ export function createUiKit(lua: ClientGlobals, root: ClientUIBaseControl): UiKi
             curH = h
             rect.ctrl.SetSizeDelta(w, h)
           }
-          if (rotDeg !== curRot) {
+          if (rotDeg !== curRot || rotX !== curRotX || rotY !== curRotY) {
             curRot = rotDeg
-            rect.ctrl.SetLocalRotation(0, 0, -rotDeg)
+            curRotX = rotX
+            curRotY = rotY
+            rect.ctrl.SetLocalRotation(rotX, rotY, -rotDeg)
           }
         },
         SetRgba(r: number, g: number, b: number, a: number) {

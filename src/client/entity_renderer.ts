@@ -240,6 +240,7 @@ interface ShapeBox {
   w: number
   h: number
   rot: number
+  rotX: number
   r: number
   g: number
   b: number
@@ -259,7 +260,7 @@ function syncShapePool(
     const handle = pool[i]
     handle.SetActive(true)
     handle.SetShape(sb.img)
-    handle.SetTransform(sb.x, sb.y, sb.w, sb.h, sb.rot)
+    handle.SetTransform(sb.x, sb.y, sb.w, sb.h, sb.rot, sb.rotX, 0)
     handle.SetRgba(sb.r, sb.g, sb.b, sb.a)
   }
   const end = Math.min(prevUsed, pool.length)
@@ -1293,10 +1294,10 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
 function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWorld): void {
   let bossFxCount = 0
   let shapeFxCount = 0
-  const emitShape: ShapeEmit = (img, x, y, w, h, rot, r, g, b, a) => {
+  const emitShape: ShapeEmit = (img, x, y, w, h, rot, r, g, b, a, rotX = 0) => {
     if (shapeFxCount >= POOL.SHAPE_FX) return
     if (shapeFxCount >= s.shapeFxScratch.length) {
-      s.shapeFxScratch.push({ img, x, y, w, h, rot, r, g, b, a })
+      s.shapeFxScratch.push({ img, x, y, w, h, rot, rotX, r, g, b, a })
     } else {
       const slot = s.shapeFxScratch[shapeFxCount]
       slot.img = img
@@ -1305,6 +1306,7 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
       slot.w = w
       slot.h = h
       slot.rot = rot
+      slot.rotX = rotX
       slot.r = r
       slot.g = g
       slot.b = b
@@ -1548,34 +1550,130 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
     const cx = pr.x + pr.w * 0.5
     const cy = pr.y + pr.h * 0.5
     if (pr.kind === 'dawn_phoenix') {
-      const flap = Math.sin(world.worldTime * 22) * 10
-      emitShape(FX_IMG_CIRCLE, cx, cy, 88, 72, 0, 251, 146, 60, 115)
-      emitShape(FX_IMG_CIRCLE, cx + pr.facing * 8, cy, 48, 36, 0, 254, 240, 138, 225)
+      const f = pr.facing
+      const sc = 1.08
+      const flap = Math.sin(pr.age * 24) * 20
+      const fade = pr.age > pr.maxAge - 0.25 ? clamp01((pr.maxAge - pr.age) / 0.25) : 1
       emitShape(
-        FX_IMG_TRI,
-        cx - pr.facing * 12,
-        cy - 16 - flap * 0.5,
-        42,
-        26,
-        pr.facing * 60,
+        FX_IMG_CIRCLE,
+        cx - f * 4 * sc,
+        cy,
+        72 * sc,
+        46 * sc,
+        0,
         249,
         115,
         22,
-        235
+        Math.round(66 * fade)
       )
       emitShape(
-        FX_IMG_TRI,
-        cx - pr.facing * 12,
-        cy + 16 + flap * 0.5,
-        42,
-        26,
-        pr.facing * 120,
-        239,
-        68,
-        68,
-        235
+        FX_IMG_RECT,
+        cx - f * 8 * sc,
+        cy - 18 * sc,
+        42 * sc,
+        14 * sc,
+        f * (-26 + flap),
+        220,
+        38,
+        38,
+        Math.round(224 * fade)
       )
-      emitShape(FX_IMG_RECT, cx - pr.facing * 36, cy, 46, 12, 0, 253, 186, 116, 185)
+      emitShape(
+        FX_IMG_RECT,
+        cx - f * 6 * sc,
+        cy - 18 * sc,
+        34 * sc,
+        7.5 * sc,
+        f * (-26 + flap),
+        254,
+        240,
+        138,
+        Math.round(245 * fade)
+      )
+      emitShape(
+        FX_IMG_RECT,
+        cx - f * 8 * sc,
+        cy + 18 * sc,
+        42 * sc,
+        14 * sc,
+        f * (26 - flap),
+        220,
+        38,
+        38,
+        Math.round(224 * fade)
+      )
+      emitShape(
+        FX_IMG_RECT,
+        cx - f * 6 * sc,
+        cy + 18 * sc,
+        34 * sc,
+        7.5 * sc,
+        f * (26 - flap),
+        254,
+        240,
+        138,
+        Math.round(245 * fade)
+      )
+      emitShape(
+        FX_IMG_RECT,
+        cx + f * 4 * sc,
+        cy,
+        48 * sc,
+        18 * sc,
+        0,
+        249,
+        115,
+        22,
+        Math.round(235 * fade)
+      )
+      emitShape(
+        FX_IMG_RECT,
+        cx + f * 8 * sc,
+        cy,
+        36 * sc,
+        9 * sc,
+        0,
+        254,
+        240,
+        138,
+        Math.round(250 * fade)
+      )
+      emitShape(
+        FX_IMG_RECT,
+        cx + f * 28 * sc,
+        cy - 2 * sc,
+        12 * sc,
+        10 * sc,
+        f * 14,
+        254,
+        240,
+        138,
+        Math.round(250 * fade)
+      )
+      emitShape(
+        FX_IMG_RECT,
+        cx - f * 28 * sc,
+        cy - 5 * sc,
+        26 * sc,
+        6 * sc,
+        f * -10,
+        249,
+        115,
+        22,
+        Math.round(204 * fade)
+      )
+      emitShape(
+        FX_IMG_RECT,
+        cx - f * 28 * sc,
+        cy + 5 * sc,
+        26 * sc,
+        6 * sc,
+        f * 10,
+        220,
+        38,
+        38,
+        Math.round(204 * fade)
+      )
     } else {
       const isBurst = pr.kind === 'burst_arrow'
       const isRip = pr.kind === 'riptide_arrow'
@@ -1627,29 +1725,33 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
     const p = clamp01(f.age / Math.max(0.01, f.maxAge))
     const fade = 1 - p
     if (f.kind === 'dandelion_field') {
+      const d = f.radius * 2
+      emitShape(FX_IMG_CIRCLE, f.x, f.y - 4, d, d, 0, 52, 211, 153, Math.round(52 * fade), 68)
       emitShape(
-        FX_IMG_CIRCLE,
+        FX_IMG_RING,
         f.x,
-        f.y - 8,
-        f.radius * 2,
-        f.radius * 0.72,
-        0,
-        52,
-        211,
-        153,
-        Math.round(48 * fade)
+        f.y - 4,
+        d,
+        d,
+        (world.worldTime * 42) % 360,
+        167,
+        243,
+        208,
+        Math.round(185 * fade),
+        68
       )
       emitShape(
         FX_IMG_RING,
         f.x,
         f.y - 4,
-        f.radius * 2,
-        f.radius * 0.56,
-        0,
-        167,
-        243,
-        208,
-        Math.round(160 * fade)
+        d * 0.72,
+        d * 0.72,
+        (-world.worldTime * 56) % 360,
+        110,
+        231,
+        183,
+        Math.round(125 * fade),
+        68
       )
       for (let si = 0; si < 4; si++) {
         const a = world.worldTime * 2.1 + si * 1.57

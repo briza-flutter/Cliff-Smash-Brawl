@@ -27,7 +27,8 @@ export type ShapeEmit = (
   r: number,
   g: number,
   b: number,
-  a: number
+  a: number,
+  rotX?: number
 ) => void
 
 export type Rgb = readonly [number, number, number]

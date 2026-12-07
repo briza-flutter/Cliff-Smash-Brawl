@@ -20,7 +20,9 @@ export interface RotatedRectHandle {
     cy: number,
     w: number,
     h: number,
-    rotDeg: number
+    rotDeg: number,
+    rotX?: number,
+    rotY?: number
   ): void
   SetRgba(this: RotatedRectHandle, r: number, g: number, b: number, a: number): void
 }
