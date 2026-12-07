@@ -128,24 +128,38 @@ function expectedHitDamage(attacker, defender, mult, moveKey) {
   )
 }
 
+const TARTAGLIA_PROJECTILE_MOVES = {
+  b1: { mult: 0.82, hitstun: 0.16, category: 'attack' },
+  b2: { mult: 0.88, hitstun: 0.16, category: 'attack' },
+  b3: { mult: 1.1, hitstun: 0.24, category: 'attack' },
+  burst_bow: { mult: 1.95, hitstun: 0.36, category: 'ult' }
+}
+
 function moveMetrics(attacker, defender, moveKey) {
   const kit = getHeroKit(attacker.heroId)
   const move = kit.moves[moveKey]
-  if (!move || !move.hits || move.hits.length === 0) return null
+  if (!move) return null
+  const projOverride = attacker.heroId === 'tartaglia' ? TARTAGLIA_PROJECTILE_MOVES[moveKey] : undefined
+  const hits =
+    move.hits && move.hits.length > 0
+      ? move.hits
+      : projOverride
+        ? [{ mult: projOverride.mult, hitstun: projOverride.hitstun }]
+        : null
+  if (!hits || hits.length === 0) return null
   let totalMult = 0
   let totalDmg = 0
   let totalStun = 0
   let totalGuardDrain = 0
+  const category = projOverride ? projOverride.category : move.category
   const sourceKind =
-    moveKey === 'ult' || move.category === 'ult'
+    moveKey === 'ult' || category === 'ult'
       ? 'ult'
-      : moveKey === 'fury' || move.category === 'fury'
-        ? 'fury'
-        : move.category === 'heavy'
-          ? 'heavy'
-          : 'light'
-  for (let hi = 0; hi < move.hits.length; hi++) {
-    const h = move.hits[hi]
+      : category === 'skill'
+        ? 'skill'
+        : 'attack'
+  for (let hi = 0; hi < hits.length; hi++) {
+    const h = hits[hi]
     totalMult += h.mult
     totalDmg += expectedHitDamage(attacker, defender, h.mult, moveKey)
     totalStun += computePvpHitstun(attacker.heroId, moveKey, h.hitstun)
@@ -156,7 +170,7 @@ function moveMetrics(attacker, defender, moveKey) {
   return {
     key: moveKey,
     label: move.label || moveKey,
-    hits: move.hits.length,
+    hits: hits.length,
     totalMult,
     totalDmg,
     dur,
@@ -167,31 +181,36 @@ function moveMetrics(attacker, defender, moveKey) {
 }
 
 /**
- * 各职业实战主力循环（含真实位移/吟唱/收招节奏与命中率折算）
- * - 兰：近战高机动多段（l1 -> l2 -> l2r + 暴击衔接 fury；近战贴身窗口略低于远程）
- * - 菲：近战反击重击（l1 -> l2 -> l2r / l3r + 盾击/防反）
- * - 伊菲：中远距离消耗 + 吟唱爆发（l1 -> l2 -> l3 + 咏唱 cast1/cast2，远程易摸奖但飞行/吟唱有躲避空间）
+ * 各职业实战主力循环（含真实位移/蓄力/收招节奏与命中率折算）
+ * - 达达利亚：水弓远程消耗 + 切双刃贴身连斩爆发
+ * - 诺艾尔：重剑横扫 + E护心铠反击压制
+ * - 迪卢克：重剑三连 + 逆焰之刃三段突进挑飞压制
+ * - 琴：快剑三连挑飞衔接风压炮吹飞
  */
 const HERO_ROTATIONS = {
-  sacred_lann: {
-    // 一套完整标准连段：L1 -> L2 -> L2R（千针四连）+ 1次狂怒追击
-    burstCombo: ['l1', 'l2', 'l2r', 'fury'],
-    // 实战中性对抗有效输出循环（含接近/拉扯/受身重置间隙，单位：秒）
-    cycleMoves: ['l1', 'l2', 'l2r', 'fury', 'l1', 'l2', 'l3', 'l3r'],
-    neutralGapSec: 2.2,
-    rangeContactFactor: 0.86
-  },
-  fiona: {
-    burstCombo: ['l1', 'l2', 'l3', 'l3r'],
-    cycleMoves: ['l1', 'l2', 'l3', 'l3r', 'shield_bash', 'l1', 'l2', 'l2r'],
-    neutralGapSec: 2.1,
+  tartaglia: {
+    burstCombo: ['m1', 'm2', 'm3', 'stance_switch'],
+    cycleMoves: ['m1', 'm2', 'm3', 'stance_switch', 'b1', 'b2', 'b3'],
+    neutralGapSec: 1.8,
     rangeContactFactor: 0.88
   },
-  evie: {
-    burstCombo: ['l1', 'l2', 'cast1', 'cast2'],
-    cycleMoves: ['l1', 'l2', 'l3', 'cast1', 'l1', 'l2', 'cast2'],
-    neutralGapSec: 1.9,
-    rangeContactFactor: 0.92
+  noelle: {
+    burstCombo: ['a1', 'a2', 'a3', 'skill'],
+    cycleMoves: ['a1', 'a2', 'a3', 'skill', 'a1', 'a2', 'a3'],
+    neutralGapSec: 2.0,
+    rangeContactFactor: 0.82
+  },
+  diluc: {
+    burstCombo: ['e1', 'e2', 'e3'],
+    cycleMoves: ['a1', 'a2', 'a3', 'e1', 'e2', 'e3'],
+    neutralGapSec: 1.8,
+    rangeContactFactor: 0.84
+  },
+  jean: {
+    burstCombo: ['a1', 'a2', 'a3', 'skill_blast'],
+    cycleMoves: ['a1', 'a2', 'a3', 'skill_blast', 'a1', 'a2', 'a3'],
+    neutralGapSec: 1.8,
+    rangeContactFactor: 0.88
   }
 }
 
@@ -213,13 +232,14 @@ for (const hid of PLAYABLE_HERO_IDS) {
 }
 
 console.log('\n========================================================================')
-console.log('各职业核心招式对标准目标（兰模板）期望伤害 / DPS / 削盾')
+console.log('各职业核心招式对标准目标（迪卢克模板）期望伤害 / DPS / 削盾')
 console.log('========================================================================')
-const refDef = statsMap.sacred_lann
+const refDef = statsMap.diluc
 const INSPECT_MOVES = {
-  sacred_lann: ['l1', 'l2', 'l3', 'l1r', 'l2r', 'l3r', 'fury', 'ult', 'suppress'],
-  fiona: ['l1', 'l2', 'l3', 'l1r', 'l2r', 'l3r', 'shield_bash', 'counter_l', 'ult', 'suppress'],
-  evie: ['l1', 'l2', 'l3', 'cast1', 'cast2', 'cast3', 'ult', 'suppress']
+  tartaglia: ['b1', 'b2', 'b3', 'm1', 'm2', 'm3', 'stance_switch', 'burst_bow', 'burst_melee'],
+  noelle: ['a1', 'a2', 'a3', 'skill', 'ult'],
+  diluc: ['a1', 'a2', 'a3', 'e1', 'e2', 'e3', 'ult'],
+  jean: ['a1', 'a2', 'a3', 'skill_blast', 'ult']
 }
 for (const hid of PLAYABLE_HERO_IDS) {
   const s = statsMap[hid]
@@ -228,14 +248,14 @@ for (const hid of PLAYABLE_HERO_IDS) {
     const m = moveMetrics(s, refDef, mk)
     if (!m) continue
     console.log(
-      `  ${mk.padEnd(12)} ${m.label.padEnd(10)} | ${m.hits}段 | 总倍:${m.totalMult.toFixed(2).padStart(5)} | 期望伤:${m.totalDmg.toFixed(1).padStart(5)} | DPS:${m.dps.toFixed(1).padStart(5)} | 削盾:${m.totalGuardDrain.toFixed(0).padStart(3)}`
+      `  ${mk.padEnd(14)} ${m.label.padEnd(12)} | ${m.hits}段 | 总倍:${m.totalMult.toFixed(2).padStart(5)} | 期望伤:${m.totalDmg.toFixed(1).padStart(5)} | DPS:${m.dps.toFixed(1).padStart(5)} | 削盾:${m.totalGuardDrain.toFixed(0).padStart(3)}`
     )
   }
 }
 
 console.log('\n========================================================================')
 console.log(
-  `3×3 实战期望击杀时间 TTK 矩阵（秒，越接近越均衡） & 单套爆发占血比（连段保护线 ${Math.round(PVP_GLOBAL.COMBO_DMG_CAP_RATIO * 100)}%）`
+  `4×4 实战期望击杀时间 TTK 矩阵（秒，越接近越均衡） & 单套爆发占血比（连段保护线 ${Math.round(PVP_GLOBAL.COMBO_DMG_CAP_RATIO * 100)}%）`
 )
 console.log('========================================================================')
 const header =
@@ -279,9 +299,12 @@ for (const atkId of PLAYABLE_HERO_IDS) {
 
 console.log('\n--- 对位胜势差（TTK_B->A / TTK_A->B，1.00 = 完全持平，建议落在 0.90 ~ 1.12） ---')
 const pairs = [
-  ['sacred_lann', 'fiona'],
-  ['sacred_lann', 'evie'],
-  ['fiona', 'evie']
+  ['tartaglia', 'noelle'],
+  ['tartaglia', 'diluc'],
+  ['tartaglia', 'jean'],
+  ['noelle', 'diluc'],
+  ['noelle', 'jean'],
+  ['diluc', 'jean']
 ]
 let maxSkew = 0
 for (const [a, b] of pairs) {

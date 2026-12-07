@@ -42,9 +42,9 @@ export const NOELLE_PROTO: HeroProto = {
   portraitKind: 'noelle',
   w: 44,
   h: 70,
-  baseHp: 620,
-  baseAtk: 105,
-  baseDef: 36,
+  baseHp: 700,
+  baseAtk: 100,
+  baseDef: 42,
   baseCrit: 0.14,
   moveSpeed: 285,
   jumpVel: -505,
@@ -337,7 +337,7 @@ const NOELLE_HOOKS: HeroCombatHooks = {
       rt.weaponAlpha = 1
       rt.skillCd = SKILL_CD_SEC
       rt.shieldTimer = 4.5
-      rt.shieldHp = 180
+      rt.shieldHp = 220
     } else if (state === 'ult') {
       rt.weaponTimer = 6.0
       rt.weaponAlpha = 1

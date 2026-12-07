@@ -172,14 +172,15 @@ const NEUTRAL_HERO_TUNING: PvpHeroTuning = { dmgDealtMult: 1, dmgTakenMult: 1, h
 const NEUTRAL_MOVE_TUNING: PvpMoveTuning = {}
 
 /**
- * 第一轮职业平衡调参（基于 scripts/pvp-balance.mjs 3×3 击杀时间矩阵）：
- * - 利斯塔：高机动近战刺客，略微提高贴身输出与容错血量，补偿手短劣势
- * - 菲欧娜：重装防反盾剑，保留高防高暴抗与盾反特色，收敛基础血量与圣盾猛击/永芳踢单发爆发
- * - 伊菲：中远距离法师，收敛高段吟唱法术单发爆发与远程普攻硬直，保持脆皮远程定位
+ * 四位角色 PVP 平衡调参（基于 scripts/pvp-balance.mjs 4×4 击杀时间矩阵）：
+ * - 达达利亚：高机动水弓/双刃双形态与断流爆发，略降直伤倍率平衡高暴击与射程优势
+ * - 诺艾尔：重甲岩盾坦辅，高血高防配霸体护盾，略收输出系数保持坦克定位
+ * - 迪卢克：重剑火系爆发战士，无盾无奶但高攻重击，保持标准 1.0 输出基准
+ * - 琴：高移速控制与蒲公英领域续航，略微调整输出系数平衡全能风场压制力
  */
 export const PVP_HERO_TUNING: Record<HeroId, PvpHeroTuning> = {
-  tartaglia: { dmgDealtMult: 1.03, dmgTakenMult: 0.98, hpMult: 1.0 },
-  noelle: { dmgDealtMult: 0.94, dmgTakenMult: 0.96, hpMult: 1.04 },
+  tartaglia: { dmgDealtMult: 1.0, dmgTakenMult: 0.96, hpMult: 1.0 },
+  noelle: { dmgDealtMult: 0.96, dmgTakenMult: 0.98, hpMult: 1.0 },
   diluc: { dmgDealtMult: 1.0, dmgTakenMult: 1.0, hpMult: 1.0 },
   jean: { dmgDealtMult: 0.98, dmgTakenMult: 1.0, hpMult: 1.0 }
 }

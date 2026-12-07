@@ -19,6 +19,10 @@ export const UI_REF_CONSTANTS = {
   SHAPE_TRIANGLE_ID: 100003,
   SHAPE_SPARK_ID: 100004,
   SHAPE_RING_ID: 100006,
+  /** 纯正圆形底盘（plate-mono 106029，避免 100002 大尺寸九宫格变圆角方框） */
+  PURE_CIRCLE_DISC_ID: 106029,
+  /** 极细高清水印圆环（image_catalog -> plate-mono 106030） */
+  THIN_RING_ID: 106030,
   GLOW_SOFT_ID: 106057,
   /** 圆形按键/摇杆与技能图标资源 ID（image_catalog） */
   ICON_DASH_WING_ID: 102049,
@@ -167,13 +171,13 @@ export const CONFIG = {
     MONSTER_HITSTUN_SEC: 0.18,
     MAX_FLOATING_TEXTS: 20,
     /** 净攻击上限（ATK - DEF 超出此值当前 0 收益，预留 atkCapBonus） */
-    ATK_SURPLUS_CAP: 80,
+    ATK_SURPLUS_CAP: 220,
     /** 未破防时的最低有效攻击保底比例（避免 1 点刮痧） */
     ATK_FLOOR_RATIO: 0.25,
     /** PVP 暴击上下限与伤害缩放系数 */
     PVP_MIN_EFFECTIVE_CRIT: 0.05,
     PVP_MAX_EFFECTIVE_CRIT: 0.65,
-    PVP_DMG_SCALE: 0.35
+    PVP_DMG_SCALE: 0.48
   },
   SPAWN: {
     /** 切入对战地图时的保底进图无敌保护（秒） */

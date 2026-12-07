@@ -1210,7 +1210,7 @@ export function createMobileControlsView(): MobileControlsView {
           imagePrefabId,
           boxPrefabId,
           `MobSkillRing_${spec.name}`,
-          UI_REF_CONSTANTS.SHAPE_RING_ID,
+          UI_REF_CONSTANTS.THIN_RING_ID,
           idleRingColor,
           ''
         )
@@ -1227,7 +1227,7 @@ export function createMobileControlsView(): MobileControlsView {
             imagePrefabId,
             boxPrefabId,
             'MobSkillUltChargeRing',
-            UI_REF_CONSTANTS.SHAPE_RING_ID,
+            UI_REF_CONSTANTS.THIN_RING_ID,
             cRingReady,
             ''
           )

@@ -82,7 +82,7 @@ const MP_ROW_W = 226
 const MAX_PLAYER_STATUS_TILES = 12
 
 const HOTBAR_RIGHT_X = 1247
-const HOTBAR_TOP_Y = 550
+const HOTBAR_TOP_Y = 576
 
 interface HotbarCircleSpec {
   readonly id: HotbarHoverSlot
@@ -93,9 +93,9 @@ interface HotbarCircleSpec {
 }
 
 const HOTBAR_CIRCLE_SPECS: readonly HotbarCircleSpec[] = [
-  { id: 'skill', cx: 1098, cy: 612, size: 64, iconSize: 48 },
-  { id: 'ult', cx: 1200, cy: 598, size: 88, iconSize: 66 },
-  { id: 'item', cx: 1016, cy: 616, size: 54, iconSize: 38 }
+  { id: 'skill', cx: 1094, cy: 634, size: 64, iconSize: 44 },
+  { id: 'ult', cx: 1196, cy: 622, size: 88, iconSize: 62 },
+  { id: 'item', cx: 1014, cy: 634, size: 54, iconSize: 36 }
 ]
 
 const KEYCAP_WHITE_BG: Rgba = [248, 250, 252, 236]
@@ -800,7 +800,7 @@ export function createHudView(): HudView {
           imagePrefabId,
           boxPrefabId,
           `PxHbDisc_${hi}`,
-          UI_REF_CONSTANTS.SHAPE_CIRCLE_ID,
+          UI_REF_CONSTANTS.PURE_CIRCLE_DISC_ID,
           hotbarUi.cDiscReady,
           ''
         )
@@ -809,18 +809,15 @@ export function createHudView(): HudView {
           disc.SetActive(hoverId !== 'item')
         }
 
-        const ring =
-          hoverId !== 'skill'
-            ? ui.createSpriteIcon(
-                hbp,
-                imagePrefabId,
-                boxPrefabId,
-                `PxHbRing_${hi}`,
-                UI_REF_CONSTANTS.SHAPE_RING_ID,
-                hotbarUi.cRingReady,
-                ''
-              )
-            : undefined
+        const ring = ui.createSpriteIcon(
+          hbp,
+          imagePrefabId,
+          boxPrefabId,
+          `PxHbRing_${hi}`,
+          UI_REF_CONSTANTS.THIN_RING_ID,
+          hotbarUi.cRingReady,
+          ''
+        )
         if (ring) {
           ring.SetCenterPose(spec.cx, spec.cy, spec.size, spec.size, 0, 1)
           ring.SetActive(hoverId !== 'item')
@@ -833,12 +830,12 @@ export function createHudView(): HudView {
             imagePrefabId,
             boxPrefabId,
             'PxHbUltChargeRing',
-            UI_REF_CONSTANTS.SHAPE_RING_ID,
+            UI_REF_CONSTANTS.THIN_RING_ID,
             hotbarUi.cChargeRing,
             ''
           )
           if (chargeRing) {
-            chargeRing.SetCenterPose(spec.cx, spec.cy, spec.size + 4, spec.size + 4, 0, 1)
+            chargeRing.SetCenterPose(spec.cx, spec.cy, spec.size, spec.size, 0, 1)
             chargeRing.SetFillRadial360?.(0)
             chargeRing.SetActive(false)
           }
@@ -1729,9 +1726,9 @@ export function createHudView(): HudView {
             sl.click.SetActive(canClick)
           }
 
-          let iconId: number
-          let glyph: string
-          let active: boolean
+          let iconId = 0
+          let glyph = ''
+          let active = false
           let highlighted = false
           let muted = false
           let badge = ''
@@ -1839,9 +1836,9 @@ export function createHudView(): HudView {
             }
           }
 
-          const keyW = Math.max(22, estimateTextWidth(keyHint, PX_FONT.BADGE) + 10)
+          const keyW = Math.max(26, estimateTextWidth(keyHint, PX_FONT.BADGE) + 12)
           const keyX = Math.round(spec.cx - keyW * 0.5)
-          const keyY = 650
+          const keyY = Math.round(spec.cy + spec.size * 0.5 - 6)
           sl.keyOut.set(keyX - 1, keyY - 1, keyW + 2, 18, KEYCAP_RIM)
           sl.keyFill.set(keyX, keyY, keyW, 16, !muted ? KEYCAP_WHITE_BG : KEYCAP_WHITE_MUTED)
           sl.keyText.setRect(keyX, keyY - 2, keyW, 20)
