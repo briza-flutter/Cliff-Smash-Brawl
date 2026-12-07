@@ -22,7 +22,7 @@ import { CONFIG, getSafeInsets, UI_REF_CONSTANTS } from './config'
 import { createEntityRenderer } from './entity_renderer'
 import { buildPortalLockMask, createSceneRenderer, type SceneRendererHost } from './scene_renderer'
 import { createHudView, type HudRootLayers } from './ui/hud_view'
-import { bindMapleInput } from './ui/input_bindings'
+import { bindMapleInput, type MapleInputHandle } from './ui/input_bindings'
 import {
   createUiKit,
   MODAL_BACKDROP_OVERSCAN_X,
@@ -107,6 +107,8 @@ export default g.clientControlScript((lua) => {
   rootContainer.disableKeyEventPassthrough = false
   // 战斗期间隐藏常驻指针；当键鼠端打开弹窗时动态设为 true 以弹出鼠标点选（移动端/手柄保持 false）
   let lastShowCursor = false
+  let lastModalOpen = false
+  let inputHandle: MapleInputHandle | undefined
   rootContainer.showCursor = false
   const ui = createUiKit(lua, root)
   const sceneRenderer = createSceneRenderer()
@@ -222,6 +224,10 @@ export default g.clientControlScript((lua) => {
     if (wantShowCursor !== lastShowCursor) {
       lastShowCursor = wantShowCursor
       rootContainer.showCursor = wantShowCursor
+    }
+    if (modalOpen !== lastModalOpen) {
+      lastModalOpen = modalOpen
+      inputHandle?.resetHeldKeys()
     }
     if (modalOpen) {
       touchHold.left = false
@@ -523,7 +529,7 @@ export default g.clientControlScript((lua) => {
     }
   }
 
-  bindMapleInput(
+  inputHandle = bindMapleInput(
     lua.Enum.KeyEventType,
     (event, callback) => {
       lua.onKey(self, event, () => {

@@ -1033,11 +1033,12 @@ export function createHudView(): HudView {
       curModalOpen = modalOpen
 
       topLeftHover?.sync(world.worldTime, allowHover && !modalOpen)
+      topCenterHover?.sync(world.worldTime, allowHover && !modalOpen)
       topRightHover?.sync(world.worldTime, allowHover && !modalOpen)
       const spectateBarVisible =
         world.spectating && !world.dialog.open && world.pvp.phase !== 'match_end'
       bottomCenterHover?.sync(world.worldTime, allowHover && spectateBarVisible)
-      modalHover?.sync(world.worldTime, allowHover && !world.dialog.open)
+      modalHover?.sync(world.worldTime, allowHover && modalOpen && !world.dialog.open)
 
       // 1. 左上角：像素头像 + 角色入口 + 退出/设置 + 联机状态 + 4 人小队
       const avatarSig = `${t.id}|${heroProto.id}`

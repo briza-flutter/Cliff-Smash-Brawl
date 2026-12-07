@@ -28,6 +28,10 @@ export type KeyBinder = (
   callback: (this: void) => boolean | void
 ) => void
 
+export interface MapleInputHandle {
+  resetHeldKeys(this: void): void
+}
+
 /**
  * 绑定客户端严格隔离的双模式输入（键鼠 / 经典右手全键盘）到逻辑层状态与界面交互。
  */
@@ -37,7 +41,7 @@ export function bindMapleInput(
   input: InputSnapshot,
   world: MapleWorld,
   isPointerOverHud?: (this: void) => boolean
-): void {
+): MapleInputHandle {
   const bindEdgeAction = (
     downEvent: KeyEventType,
     upEvent: KeyEventType,
@@ -106,9 +110,12 @@ export function bindMapleInput(
     world.intro.phase === 'select' ||
     world.guidePanelOpen ||
     world.settingsPanelOpen ||
+    world.mobileLayoutEditOpen ||
     world.smash.hubOpen ||
     world.smash.rulesOpen ||
     world.smash.phase === 'lobby' ||
+    world.smash.phase === 'map_roll' ||
+    world.smash.phase === 'hero_pick' ||
     world.smash.phase === 'match_end'
 
   const confirmActiveModal = (): boolean => {
@@ -123,10 +130,13 @@ export function bindMapleInput(
     if (
       world.guidePanelOpen ||
       world.settingsPanelOpen ||
+      world.mobileLayoutEditOpen ||
       world.charPanelOpen ||
       world.smash.hubOpen ||
       world.smash.rulesOpen ||
       world.smash.phase === 'lobby' ||
+      world.smash.phase === 'map_roll' ||
+      world.smash.phase === 'hero_pick' ||
       world.smash.phase === 'match_end'
     ) {
       return true
@@ -351,4 +361,13 @@ export function bindMapleInput(
   bindKey(keyEnum.ControllerInteractKeyDown, onInteractDown)
   bindKey(keyEnum.ControllerMenuConfirmKeyDown, confirmActiveModal)
   bindKey(keyEnum.ControllerMenuBackKeyDown, closeActiveModal)
+
+  return {
+    resetHeldKeys(): void {
+      for (let i = 0; i < CANDIDATE_KEY_CODES.length; i++) {
+        heldByKey[CANDIDATE_KEY_CODES[i]] = false
+      }
+      input.skillHeld = false
+    }
+  }
 }

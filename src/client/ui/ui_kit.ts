@@ -1623,7 +1623,14 @@ export function createUiKit(lua: ClientGlobals, root: ClientUIBaseControl): UiKi
         },
 
         isHovering(): boolean {
-          return activeEntry !== undefined
+          if (!hoverAllowed || !activeEntry) return false
+          const c = activeEntry.clickCtrl
+          const t = activeEntry.targetCtrl
+          if (!c.alive || !t.alive || !c.activeInHierarchy || !t.activeInHierarchy) {
+            clearActive()
+            return false
+          }
+          return true
         },
 
         clear(): void {
