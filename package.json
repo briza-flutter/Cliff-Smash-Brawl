@@ -13,7 +13,8 @@
     "backup": "gsts open backup",
     "sim:save": "node scripts/export-simulator-save.mjs",
     "sim:preview": "node scripts/sim-preview.mjs",
-    "sim:watch": "node scripts/sim-preview.mjs --no-server"
+    "sim:watch": "node scripts/sim-preview.mjs --no-server",
+    "perf:4p": "node scripts/sim-test/perf-4p.mjs"
   },
   "dependencies": {
     "genshin-ts": "0.3.0"
