@@ -34,7 +34,7 @@ export const NOELLE_PROTO: HeroProto = {
     '闪避：骑士垫步（消耗体力，无敌帧取消后摇）'
   ],
   moveGuide: [
-    '普攻 A1→A2→A3：大范围重剑横扫→反手岩挑→过顶重砸（+14/+16/+18能量）',
+    '普攻 A1→A2→A3：大范围重剑横扫→反手岩挑→过顶重砸（+12/+14/+16能量）',
     '战技 E（CD 4.5s）：周身岩浪震退周围敌人，开启6秒黄金岩盾（抗击退 45%）',
     '爆发 Q（100能量）：360°大扫除清场并化出8秒黄金巨剑，普攻范围与击退大幅提升',
     '闪避：骑士垫步可随时取消重剑后摇，空中可水平突进返场'
@@ -127,7 +127,7 @@ export const NOELLE_MOVES: HeroKit['moves'] = {
       {
         at: 0.28,
         mult: 1.05,
-        sp: 14,
+        sp: 12,
         area: 'front',
         rangeW: 118,
         rangeH: 88,
@@ -152,7 +152,7 @@ export const NOELLE_MOVES: HeroKit['moves'] = {
       {
         at: 0.26,
         mult: 1.15,
-        sp: 16,
+        sp: 14,
         area: 'front',
         rangeW: 120,
         rangeH: 94,
@@ -179,7 +179,7 @@ export const NOELLE_MOVES: HeroKit['moves'] = {
       {
         at: 0.34,
         mult: 1.45,
-        sp: 18,
+        sp: 16,
         area: 'front',
         rangeW: 138,
         rangeH: 96,
@@ -205,7 +205,7 @@ export const NOELLE_MOVES: HeroKit['moves'] = {
       {
         at: 0.26,
         mult: 1.25,
-        sp: 22,
+        sp: 28,
         area: 'both',
         rangeW: 210,
         rangeH: 100,

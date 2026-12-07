@@ -36,7 +36,7 @@ export const JEAN_PROTO: HeroProto = {
     '闪避：疾风迅步（消耗体力，无敌帧取消后摇）'
   ],
   moveGuide: [
-    '普攻 A1→A2→A3：快斩→反手上撩→前刺风涡挑飞，极易衔接 E 吹飞（+12/+14/+16能量）',
+    '普攻 A1→A2→A3：快斩→反手上撩→前刺风涡挑飞，极易衔接 E 吹飞（+10/+12/+14能量）',
     '战技 E（CD 3.8s）：按住 E 持续吸附前方敌人，松开（或蓄满1.2s）放出强力风压炮（+22能量）',
     '爆发 Q（100能量）：高举风鹰剑震飞周围敌人，展开6s蒲公英领域弹退来敌并降低自身击飞值',
     '闪避：疾风迅步自带无敌帧，可空中水平冲刺返场'
@@ -129,7 +129,7 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
       {
         at: 0.24,
         mult: 0.9,
-        sp: 12,
+        sp: 10,
         area: 'front',
         rangeW: 112,
         rangeH: 86,
@@ -154,7 +154,7 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
       {
         at: 0.24,
         mult: 1.0,
-        sp: 14,
+        sp: 12,
         area: 'front',
         rangeW: 114,
         rangeH: 90,
@@ -181,7 +181,7 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
       {
         at: 0.3,
         mult: 1.28,
-        sp: 16,
+        sp: 14,
         area: 'front',
         rangeW: 132,
         rangeH: 100,
