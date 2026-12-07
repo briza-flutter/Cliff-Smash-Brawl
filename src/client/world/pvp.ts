@@ -513,6 +513,40 @@ export function landDummyDamage(
   return false
 }
 
+export function pvpTriggerRiptideOnAi(
+  ctx: WorldContext,
+  applyRiptide: boolean,
+  triggerRiptide: boolean,
+  consumeRiptide: boolean,
+  isUlt: boolean
+): number {
+  const { world } = ctx
+  if (world.pvp.phase !== 'training' || !world.pvp.ai.active) return 1
+  const actor = world.pvp.ai.actor
+  const hadRiptide = actor.riptideTimer > 0
+  if (applyRiptide) {
+    actor.riptideTimer = 10
+    addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 14, '断流', 'sp')
+  }
+  if (!triggerRiptide || !hadRiptide) return 1
+  if (consumeRiptide) {
+    actor.riptideTimer = 0
+  }
+  const cx = actor.x + actor.w * 0.5
+  const cy = actor.y + actor.h * 0.5
+  world.heroFields.push({
+    kind: 'riptide_burst',
+    x: cx,
+    y: cy,
+    radius: 56,
+    age: 0,
+    maxAge: 0.35,
+    ownerSlot: -1,
+    healAccum: 0
+  })
+  return isUlt ? 1.45 : 1.25
+}
+
 export function pvpDamageProxy(
   ctx: WorldContext,
   m: MonsterEntity,

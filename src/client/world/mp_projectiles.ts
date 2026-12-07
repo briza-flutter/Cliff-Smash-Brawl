@@ -13,7 +13,7 @@ import {
   syncRosterFromLocal,
   toNum
 } from './mp_core'
-import { SMASH_ARENA_MAP_ID } from './smash/smash_rules'
+import { isArenaBattleMapId } from './smash/smash_rules'
 import type { RemotePlayerState, WorldContext } from './types'
 import { clamp } from './utils'
 
@@ -50,7 +50,7 @@ export function mpSendWave(
   const { world } = ctx
   if (!hasSameMapPeers(world)) return
   const data = `${Math.round(wx)},${Math.round(wy)},${facing},${Math.round(mult * 100)},${Math.round(lifeSec * 100)}`
-  const urgent = world.currentMap.id === SMASH_ARENA_MAP_ID && world.smash.phase === 'fighting'
+  const urgent = isArenaBattleMapId(world.currentMap.id) && world.smash.phase === 'fighting'
   emitMp(ctx, 0, 'wv', data, urgent)
 }
 

@@ -14,6 +14,8 @@ import type {
 import { HERO_HUD_ICON_IDS, STAMINA_CONFIG, type HeroHudView } from '../characters/index'
 import { CONFIG, getSafeInsets, SAFE_AREA_CONFIG, UI_REF_CONSTANTS } from '../config'
 import type { MapleWorld } from '../world'
+import { getSmashOrbShortVerb, isArenaBattleMapId } from '../world/smash/smash_rules'
+import type { SmashOrbKind } from '../world/smash/smash_types'
 import {
   createDefaultMobileLayoutProfile,
   type MobileLayoutItemPose,
@@ -37,6 +39,8 @@ export interface MobileControlActions {
   onDodgeDown(this: void): void
   /** 按下元素爆发 Q */
   onUltDown(this: void): void
+  /** 点击触发道具发射 / 解放 */
+  onUseItemDown?(this: void): void
   /** 关闭移动端触控布局编辑模式 */
   onCloseLayoutEdit(this: void): void
   /** 保存当前英雄的移动端触控布局 */
@@ -279,6 +283,12 @@ export function createMobileControlsView(): MobileControlsView {
   const skillClicks: Array<ClickableControl | undefined> = []
   const skillIdleRingColors: Array<ReturnType<ClientGlobals['Color']> | undefined> = []
   const lastSkillLabels: string[] = []
+  let mobItemGlow: IconHandle | undefined
+  let mobItemDisc: IconHandle | undefined
+  let mobItemRing: IconHandle | undefined
+  let mobItemLabel: ClientUITextBoxControl | undefined
+  let mobItemClick: ClickableControl | undefined
+  let lastMobItemSig = ''
 
   // ---- 自由拖拽布局编辑模式控件（顶部工具条 + 选中高亮环） ----
   let editBarRim: ClientUITextBoxControl | undefined
@@ -1373,6 +1383,73 @@ export function createMobileControlsView(): MobileControlsView {
         lastSkillLabels.push(spec.defaultLabel)
       }
 
+      // ---- 2.5 移动端持握道具专属触发圆钮（仅持握道具时高亮浮现） ----
+      mobItemGlow = ui.createSpriteIcon(
+        bottomRightRoot,
+        imagePrefabId,
+        boxPrefabId,
+        'MobItemGlow',
+        UI_REF_CONSTANTS.SHAPE_CIRCLE_ID,
+        cGlowGold,
+        ''
+      )
+      mobItemGlow?.SetTint(cGlowGold)
+      mobItemGlow?.SetCenterPose(942, 476, 98, 98, 0, 1)
+      mobItemGlow?.SetActive(false)
+      mobItemDisc = ui.createSpriteIcon(
+        bottomRightRoot,
+        imagePrefabId,
+        boxPrefabId,
+        'MobItemDisc',
+        UI_REF_CONSTANTS.SHAPE_CIRCLE_ID,
+        cDiscChain,
+        ''
+      )
+      mobItemDisc?.SetTint(cDiscChain)
+      mobItemDisc?.SetCenterPose(942, 476, 78, 78, 0, 1)
+      mobItemDisc?.SetActive(false)
+      mobItemRing = ui.createSpriteIcon(
+        bottomRightRoot,
+        imagePrefabId,
+        boxPrefabId,
+        'MobItemRing',
+        UI_REF_CONSTANTS.SHAPE_RING_ID,
+        cRingChain,
+        ''
+      )
+      mobItemRing?.SetTint(cRingChain)
+      mobItemRing?.SetCenterPose(942, 476, 78, 78, 0, 1)
+      mobItemRing?.SetActive(false)
+      mobItemLabel = ui.findOrSpawnBox(bottomRightRoot, boxPrefabId, {
+        name: 'MobItemLabel',
+        x: 902,
+        y: 462,
+        w: 80,
+        h: 28,
+        bg: lua.Color(0, 0, 0, 0),
+        text: '道具',
+        fontSize: 18,
+        fontColor: lua.Color(255, 236, 150, 255),
+        hAlign: 'center',
+        vAlign: 'middle'
+      })
+      mobItemLabel?.SetActive(false)
+      mobItemClick = ui.findOrSpawnClickable(
+        bottomRightRoot,
+        btnPrefabId,
+        'MobItemClick',
+        900,
+        434,
+        84,
+        84
+      )
+      if (mobItemClick) {
+        bindCursor(mobItemClick, lua.Enum.CursorEventType.CursorDown, () => {
+          if (!editing) actionsRef?.onUseItemDown?.()
+        })
+        mobItemClick.SetActive(false)
+      }
+
       // ---- 3. 自由拖拽编辑模式：选中高亮环 + 顶部紧凑控制条 ----
       editSelectRingLeft = ui.createSpriteIcon(
         bottomLeftRoot,
@@ -1816,6 +1893,30 @@ export function createMobileControlsView(): MobileControlsView {
             }
             setSkillLabelText(i, ultReady ? heroHud.ultTitle : `${Math.floor(world.player.sp)}%`)
           }
+        }
+      }
+
+      let mobHeldOrb: SmashOrbKind | '' = ''
+      if (nextVisible && isArenaBattleMapId(world.currentMap.id)) {
+        for (let fi = 0; fi < world.smash.fighters.length; fi++) {
+          const f = world.smash.fighters[fi]
+          if (f.isPlayer && f.alive) {
+            mobHeldOrb = f.heldOrb
+            break
+          }
+        }
+      }
+      const nextItemSig = `${nextVisible ? 1 : 0}|${mobHeldOrb}`
+      if (nextItemSig !== lastMobItemSig) {
+        lastMobItemSig = nextItemSig
+        const showItemBtn = nextVisible && mobHeldOrb !== ''
+        mobItemGlow?.SetActive(showItemBtn)
+        mobItemDisc?.SetActive(showItemBtn)
+        mobItemRing?.SetActive(showItemBtn)
+        mobItemLabel?.SetActive(showItemBtn)
+        mobItemClick?.SetActive(showItemBtn)
+        if (showItemBtn && mobItemLabel !== undefined && mobHeldOrb !== '') {
+          mobItemLabel.text = getSmashOrbShortVerb(mobHeldOrb)
         }
       }
     }

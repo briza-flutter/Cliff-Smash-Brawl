@@ -8,20 +8,27 @@ import type { SmashOrbKind } from './smash_types'
 
 export const SMASH_PREP_MAP_ID = 'smash_prep'
 export const SMASH_ARENA_MAP_ID = 'smash_arena'
-export const SMASH_PREP_COUNTDOWN_SEC = 30
+export const KOTH_ARENA_MAP_ID = 'koth_arena'
+export const SMASH_PREP_COUNTDOWN_SEC = 15
+export const ARENA_MAP_ROLL_SEC = 2.6
+export const ARENA_HERO_PICK_SEC = 15.0
+
+export function isArenaBattleMapId(mapId: string): boolean {
+  return mapId === SMASH_ARENA_MAP_ID || mapId === KOTH_ARENA_MAP_ID
+}
 
 export const SMASH_BLAST = {
-  LEFT: 210,
-  RIGHT: 1710,
-  BOTTOM: 720,
-  TOP: -100
+  LEFT: 90,
+  RIGHT: 2470,
+  BOTTOM: 880,
+  TOP: -140
 } as const
 
 export const SMASH_MAIN_ISLAND = {
-  X0: 600,
-  X1: 1320,
-  Y: 560,
-  CENTER_X: 960
+  X0: 840,
+  X1: 1720,
+  Y: 630,
+  CENTER_X: 1280
 } as const
 
 export const SMASH_MATCH = {
@@ -30,20 +37,37 @@ export const SMASH_MATCH = {
   DURATION_SEC: 120,
   RESPAWN_DELAY_SEC: 1.2,
   RESPAWN_INVULN_SEC: 1.8,
-  RESPAWN_Y: 185,
+  RESPAWN_Y: 205,
   KO_CREDIT_WINDOW_SEC: 10.0,
+  HP_BREAK_BONUS_PCT: 40,
+  HP_BREAK_STUN_SEC: 1.2,
   SPRING_VY: -780,
   SPRING_CD_SEC: 3.5,
-  ORB_SPAWN_INTERVAL_SEC: 18.0,
-  MAX_ORBS: 2,
-  ORB_TTL_SEC: 16.0,
-  ORB_RADIUS: 22,
+  ORB_INITIAL_DELAY_SEC: 5.0,
+  ORB_SPAWN_INTERVAL_SEC: 10.5,
+  MAX_ORBS: 3,
+  ORB_TTL_SEC: 22.0,
+  ORB_RADIUS: 24,
   MAX_KNOCK_PCT: 300,
   GALE_DURATION_SEC: 10.0,
-  GALE_MULT: 1.45,
-  BOMB_RADIUS: 150,
-  BOMB_ADD_PCT: 28,
-  NECTAR_HEAL_PCT: 40,
+  GALE_MULT: 1.55,
+  GALE_DMG_MULT: 1.3,
+  GALE_HOLD_SPEED_MULT: 1.15,
+  GALE_BUFF_SPEED_MULT: 1.25,
+  BOMB_RADIUS: 195,
+  BOMB_ADD_PCT: 42,
+  BOMB_KOTH_DAMAGE: 360,
+  LANCE_ADD_PCT: 32,
+  LANCE_KOTH_DAMAGE: 280,
+  LANCE_SPEED: 1080,
+  LANCE_STUN_SEC: 0.9,
+  NECTAR_HEAL_PCT: 65,
+  NECTAR_HP_RATIO: 0.5,
+  NECTAR_KOTH_HEAL_RATIO: 0.45,
+  NECTAR_BUFF_SEC: 4.5,
+  NECTAR_DMG_REDUCE: 0.75,
+  NECTAR_AURA_RADIUS: 220,
+  NECTAR_SP_GAIN: 35,
   GUARD_MAX_STAMINA: 100,
   GUARD_REGEN_PER_SEC: 24,
   GUARD_REGEN_DELAY_SEC: 1.1,
@@ -54,10 +78,10 @@ export const SMASH_MATCH = {
 
 /** 职业体重抗击飞系数（越重越稳） */
 export const SMASH_HERO_WEIGHT: Record<HeroId, number> = {
-  noelle: 0.84,
+  noelle: 0.88,
   diluc: 0.94,
   jean: 1.0,
-  tartaglia: 1.04
+  tartaglia: 0.98
 }
 
 export function getSmashHeroWeight(heroId: string | undefined): number {
@@ -157,9 +181,30 @@ export function formatSmashStocks(stocks: number, maxStocks: number): string {
 }
 
 export function getSmashOrbLabel(kind: SmashOrbKind): string {
-  if (kind === 'gale') return '★ 狂风神力'
-  if (kind === 'bomb') return '✦ 冲击爆弹'
-  return '◈ 圣泉甘露'
+  if (kind === 'bomb') return '✦ 高爆炎弹'
+  if (kind === 'lance') return '◈ 雷晶飞矛'
+  if (kind === 'gale') return '★ 狂风战魂'
+  return '◆ 圣泉宝瓶'
+}
+
+export function getSmashOrbShortVerb(kind: SmashOrbKind): string {
+  if (kind === 'bomb') return '投掷'
+  if (kind === 'lance') return '发射'
+  if (kind === 'gale') return '解放'
+  return '饮用'
+}
+
+export function getSmashOrbDetailDesc(kind: SmashOrbKind): string {
+  if (kind === 'bomb') {
+    return '按[F]/道具钮向前抛投烈焰爆弹，命中或落地触发195px大爆炸，高伤+强击飞震退周围敌人！'
+  }
+  if (kind === 'lance') {
+    return '按[F]/道具钮直线超高速发射雷晶飞矛，贯穿远距狙击敌人，造成强力击飞与0.9s麻痹硬直！'
+  }
+  if (kind === 'gale') {
+    return '持握即+15%移速；按[F]/道具钮释放狂风震波进入10s超载：击飞×1.55、伤害×1.30、移速+25%！'
+  }
+  return '持握每秒+4能量；按[F]/道具钮饮用展开220px圣泉光环：清65%击飞值/大幅回血(矿坑奶队友)+4.5s减伤25%！'
 }
 
 export interface SmashRuleSection {
@@ -170,10 +215,10 @@ export interface SmashRuleSection {
 /** 玩法与击飞规则页签文本（仅使用白名单 BMP 符号） */
 export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
   {
-    title: '● 胜负与 KO 规则',
+    title: '● 胜负与双轨击溃规则（方案 A）',
     lines: [
-      '1. 血条不会致死，受击只累积「击飞值 %」（最高 300%）。',
-      '2. 击飞值越高，挨打飞得越远；跌出左/右/下/上四向边界才算 KO。',
+      '1. 受击会同时扣减「血量 HP」并累积「击飞值 %」（最高 300%）；跌出四向深渊边界算 KO。',
+      '2. 若血量率先被打空，触发【破防击溃】：眩晕 1.2s、立即暴增 +40% 击飞值，随后血量回满！',
       '3. 默认每人 3 命，120 秒内最后存活者胜出；超时按 剩余命数 > KO数 > 低击飞值 判定。'
     ]
   },
@@ -186,19 +231,19 @@ export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
     ]
   },
   {
-    title: '● 地图机关与道具球',
+    title: '● 战略大图机关与主动道具（按 F 使用）',
     lines: [
-      '· 主岛左右内侧各设 1 个苍风弹簧垫，踩踏直接高跃上台（CD 3.5s）。',
-      '· 每 18 秒随机刷新道具球：★狂风神力(10s 击飞×1.45)、✦冲击爆弹(范围+28%炸飞)、◈圣泉甘露(减40%击飞值)。'
+      '· 2560px 大图设 4 个苍风弹簧垫；每 10.5 秒最多刷新 3 个道具球，拾取后自带周身特效，按 F 或点道具槽发射/触发！',
+      '· ✦高爆炎弹(抛投大爆破) · ◈雷晶飞矛(超高速远程狙击麻痹) · ★狂风战魂(风压震退+10s超载) · ◆圣泉宝瓶(清65%击飞+群奶减伤)。'
     ]
   },
   {
-    title: '● 四位原神参战角色',
+    title: '● 四位参战角色定位（已平衡调优）',
     lines: [
-      '· 达达利亚(体重1.04)：E切换水弓/双刃，断流印记引爆水爆；弓Q返能、近战Q清场。',
-      '· 诺艾尔(体重0.84)：最稳重甲！E护心铠6s抗击退岩盾，Q大扫除8s超长黄金巨剑。',
-      '· 迪卢克(体重0.94)：E逆焰之刃3连突进挑飞爆推，Q黎明全图不死鸟+6s火附魔。',
-      '· 琴(体重1.00)：E风压剑长按吸人一炮吹飞，Q蒲公英之风6s领域弹退敌方并降击飞值。'
+      '· 达达利亚(体重0.98)：远距水弓风筝+近战双刃，断流引爆兼具高血伤与强击飞！',
+      '· 诺艾尔(体重0.88)：E护心铠4.5s岩盾(有180点耐久可击碎，CD 8.5s)，Q大扫除6s黄金巨剑。',
+      '· 迪卢克(体重0.94)：E逆焰3连突进挑飞，Q黎明不死鸟中远距火凤压制+6s火附魔。',
+      '· 琴(体重1.00)：E风压剑蓄力吸人吹飞(受击打断)，Q蒲公英领域持续回血/降击飞并弹退敌人。'
     ]
   }
 ]

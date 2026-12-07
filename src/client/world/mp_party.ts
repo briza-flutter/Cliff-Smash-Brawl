@@ -23,7 +23,7 @@ import {
   type MpPacketHandlers
 } from './mp_core'
 import { PVP_ARENA_MAP_ID } from './pvp_rules'
-import { SMASH_ARENA_MAP_ID } from './smash/smash_rules'
+import { isArenaBattleMapId } from './smash/smash_rules'
 import type {
   MapleWorld,
   PvpMatchType,
@@ -253,7 +253,7 @@ function executeTargetTagSwitch(
     }
     return
   }
-  if (mapId === SMASH_ARENA_MAP_ID) {
+  if (isArenaBattleMapId(mapId)) {
     const inviterPid = segs.length >= 2 ? Math.max(0, Math.round(toNum(segs[1], 0))) : 0
     if (handlers?.switchToSmashLobby !== undefined) {
       handlers.switchToSmashLobby(inviterPid, instanceId > 0 ? instanceId : undefined)
@@ -327,7 +327,7 @@ function preSyncGatheringRemotes(
     mapDef === undefined ||
     mapDef.isSafeZone ||
     mapId === PVP_ARENA_MAP_ID ||
-    mapId === SMASH_ARENA_MAP_ID
+    isArenaBattleMapId(mapId)
   )
     return
   const remotes = world.mp.remotes

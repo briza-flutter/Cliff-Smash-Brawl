@@ -29,7 +29,13 @@ import { type MapleWorld } from '../world'
 import { buildHeroHudView } from '../world/hero_hook_ctx'
 import { getAliveSameMapPeers, getExitVoteTallies } from '../world/multiplayer'
 import { PVP_MATCH } from '../world/pvp_rules'
-import type { SmashPanelAction } from '../world/smash/smash_types'
+import {
+  getSmashOrbDetailDesc,
+  getSmashOrbLabel,
+  getSmashOrbShortVerb,
+  isArenaBattleMapId
+} from '../world/smash/smash_rules'
+import type { SmashOrbKind, SmashPanelAction } from '../world/smash/smash_types'
 import { fitWrappedText, truncateDisplayName } from '../world/utils'
 import { getWorldActionHint, type BindableActionId } from './keybindings'
 import { createMobileControlsView } from './mobile_controls'
@@ -70,9 +76,9 @@ const MAX_PLAYER_STATUS_TILES = 12
 
 const HOTBAR_SLOT_SIZE = 50
 const HOTBAR_STEP = 56
-const HOTBAR_START_X = 1044
+const HOTBAR_START_X = 988
 const HOTBAR_Y = 652
-const HOTBAR_SLOT_COUNT = 4
+const HOTBAR_SLOT_COUNT = 5
 const HOTBAR_RIGHT_X = HOTBAR_START_X + (HOTBAR_SLOT_COUNT - 1) * HOTBAR_STEP + HOTBAR_SLOT_SIZE
 
 // 高亮度前景文字色（用于深色 HUD 胶囊、血条、拾取/队伍暗底行，在城镇浅色主题下亦保持亮字描边）
@@ -154,6 +160,8 @@ export interface HudActionCallbacks {
   onDodgeDown(this: void): void
   /** 点击元素爆发 Q */
   onUltDown(this: void): void
+  /** 点击道具 / 交互槽 */
+  onUseItemDown?(this: void): void
   /** 移动端虚拟摇杆：同步左移/右移/下穿三向按住状态 */
   onTouchMoveState(this: void, left: boolean, right: boolean, down: boolean): void
   /** 移动端虚拟按键：跳跃按下 */
@@ -232,7 +240,7 @@ export interface HudView {
   isPointerOverHud(this: void): boolean
 }
 
-type HotbarHoverSlot = 'attack' | 'skill' | 'ult' | 'dodge'
+type HotbarHoverSlot = 'attack' | 'skill' | 'ult' | 'dodge' | 'item'
 type StatusToneKey = 'gold' | 'cyan' | 'emerald' | 'red' | 'silver'
 
 interface PartyRowHandle {
@@ -719,7 +727,7 @@ export function createHudView(): HudView {
       const hbG = pk.group(br, 'PxHotbarRoot')
       const hbp = hbG.ctrl ?? br
       hotbarUi.group = hbG
-      const hoverIds: readonly HotbarHoverSlot[] = ['attack', 'skill', 'ult', 'dodge']
+      const hoverIds: readonly HotbarHoverSlot[] = ['attack', 'skill', 'ult', 'dodge', 'item']
       for (let hi = 0; hi < hoverIds.length; hi++) {
         const hoverId = hoverIds[hi]
         const sx = HOTBAR_START_X + hi * HOTBAR_STEP
@@ -755,6 +763,10 @@ export function createHudView(): HudView {
             bindCursor(click, lua.Enum.CursorEventType.CursorUp, actions.onSkillUp)
           } else if (hoverId === 'ult') {
             bindCursor(click, lua.Enum.CursorEventType.CursorDown, actions.onUltDown)
+          } else if (hoverId === 'item') {
+            bindCursor(click, lua.Enum.CursorEventType.CursorDown, () => {
+              actions.onUseItemDown?.()
+            })
           } else {
             bindCursor(click, lua.Enum.CursorEventType.CursorDown, actions.onDodgeDown)
           }
@@ -812,6 +824,7 @@ export function createHudView(): HudView {
           onSkillUp: actions.onSkillUp,
           onDodgeDown: actions.onDodgeDown,
           onUltDown: actions.onUltDown,
+          onUseItemDown: () => actions.onUseItemDown?.(),
           onCloseLayoutEdit: actions.onCloseMobileLayoutEdit,
           onSaveLayout: actions.onSaveMobileLayout,
           onLayoutToast: actions.onMobileLayoutToast
@@ -872,6 +885,8 @@ export function createHudView(): HudView {
         world.smash.hubOpen ||
         world.smash.rulesOpen ||
         world.smash.phase === 'lobby' ||
+        world.smash.phase === 'map_roll' ||
+        world.smash.phase === 'hero_pick' ||
         world.smash.phase === 'match_end'
       const introScripted = world.intro.phase !== 'done' && world.intro.phase !== 'tutorial'
       const modalOpen =
@@ -1553,14 +1568,28 @@ export function createHudView(): HudView {
       const inUlt =
         p.actionState === 'ult' || p.actionState === 'burst_bow' || p.actionState === 'burst_melee'
 
+      let localHeldOrb: SmashOrbKind | '' = ''
+      let localBuffSec = 0
+      const inArenaBattle = isArenaBattleMapId(world.currentMap.id)
+      if (inArenaBattle) {
+        for (let si = 0; si < world.smash.fighters.length; si++) {
+          const sf = world.smash.fighters[si]
+          if (sf.isPlayer && sf.alive) {
+            localHeldOrb = sf.heldOrb
+            localBuffSec = Math.max(sf.galeBuffTimer, sf.nectarBuffTimer)
+            break
+          }
+        }
+      }
+
       if (showPcSkills) {
-        const slotActions: readonly BindableActionId[] = ['attack', 'skill', 'ult', 'dodge']
+        const slotActions: readonly HotbarHoverSlot[] = ['attack', 'skill', 'ult', 'dodge', 'item']
         for (let hi = 0; hi < HOTBAR_SLOT_COUNT; hi++) {
           const sl = hotbarUi.slots[hi]
           const actId = slotActions[hi]
           const sx = HOTBAR_START_X + hi * HOTBAR_STEP
           const sy = HOTBAR_Y
-          const keyHint = getWorldActionHint(world, actId)
+          const keyHint = getWorldActionHint(world, actId === 'item' ? 'interact' : actId)
           const canClick = !modalOpen
           if (sl.click && canClick !== sl.lastClickOn) {
             sl.lastClickOn = canClick
@@ -1614,7 +1643,7 @@ export function createHudView(): HudView {
             muted = !spReady && !inUlt
             iconTint = active ? BRIGHT_CYAN : spReady ? BRIGHT_GOLD : BRIGHT_SILVER
             if (!spReady && !inUlt) badge = `${spFloor}%`
-          } else {
+          } else if (actId === 'dodge') {
             iconId = HERO_HUD_ICON_IDS.DASH
             glyph = '闪'
             active = heroHud.inDodge
@@ -1624,6 +1653,50 @@ export function createHudView(): HudView {
             else if (p.stamina < STAMINA_CONFIG.DODGE_COST) {
               badge = `${Math.floor(p.stamina)}`
               badgeTint = BRIGHT_RED
+            }
+          } else {
+            active = false
+            if (localHeldOrb !== '') {
+              highlighted = true
+              muted = false
+              iconId =
+                localHeldOrb === 'gale'
+                  ? HERO_HUD_ICON_IDS.WAVE
+                  : localHeldOrb === 'nectar'
+                    ? HERO_HUD_ICON_IDS.SHIELD
+                    : HERO_HUD_ICON_IDS.BOLT
+              glyph =
+                localHeldOrb === 'bomb'
+                  ? '弹'
+                  : localHeldOrb === 'lance'
+                    ? '矛'
+                    : localHeldOrb === 'gale'
+                      ? '风'
+                      : '泉'
+              iconTint =
+                localHeldOrb === 'bomb'
+                  ? [255, 152, 86, 255]
+                  : localHeldOrb === 'lance'
+                    ? BRIGHT_CYAN
+                    : localHeldOrb === 'gale'
+                      ? BRIGHT_MINT
+                      : BRIGHT_GOLD
+              badge = getSmashOrbShortVerb(localHeldOrb)
+              badgeTint = BRIGHT_GOLD
+            } else if (inArenaBattle && localBuffSec > 0.1) {
+              iconId = HERO_HUD_ICON_IDS.WAVE
+              glyph = '效'
+              active = true
+              muted = false
+              iconTint = BRIGHT_MINT
+              badge = `${localBuffSec.toFixed(1)}s`
+              badgeTint = BRIGHT_MINT
+            } else {
+              iconId = HERO_HUD_ICON_IDS.BOLT
+              glyph = inArenaBattle ? '道' : '互'
+              muted = true
+              iconTint = BRIGHT_SILVER
+              badge = inArenaBattle ? '待拾' : '交互'
             }
           }
 
@@ -1673,38 +1746,58 @@ export function createHudView(): HudView {
       // 5.3 右下角技能悬停详情 Popup
       let hoverEntry: HeroSkillCatalogEntry | undefined
       let hoverActionId: BindableActionId = 'ult'
+      let itemHoverActive = false
       if (!showPcSkills || modalOpen || isController) {
         hotbarUi.hoveredSlot = ''
       } else if (hotbarUi.hoveredSlot !== '') {
         const hs = hotbarUi.hoveredSlot
-        const matchPattern = hs === 'attack' ? 'a3' : hs
-        for (let ci = 0; ci < heroSkillCatalog.length; ci++) {
-          const kp = heroSkillCatalog[ci].keyPattern
-          if (kp === matchPattern || (hs === 'skill' && kp === 'skill_hold')) {
-            hoverEntry = heroSkillCatalog[ci]
-            break
+        if (hs === 'item') {
+          itemHoverActive = true
+          hoverActionId = 'interact'
+        } else {
+          const matchPattern = hs === 'attack' ? 'a3' : hs
+          for (let ci = 0; ci < heroSkillCatalog.length; ci++) {
+            const kp = heroSkillCatalog[ci].keyPattern
+            if (kp === matchPattern || (hs === 'skill' && kp === 'skill_hold')) {
+              hoverEntry = heroSkillCatalog[ci]
+              break
+            }
           }
+          hoverActionId = hs
         }
-        hoverActionId = hs
       }
 
-      const showPopup = hoverEntry !== undefined
+      const showPopup = hoverEntry !== undefined || itemHoverActive
       if (showPopup !== hotbarUi.popupVisible) {
         hotbarUi.popupVisible = showPopup
         hotbarUi.popupGroup?.setActive(showPopup)
         if (!showPopup) hotbarUi.popupSig = ''
       }
-      if (hoverEntry !== undefined) {
+      if (showPopup) {
         const keyHint = getWorldActionHint(world, hoverActionId)
-        const pSig = `${t.id}|${safeHid}|${hoverEntry.id}|${keyHint}`
+        const titleTxt = itemHoverActive
+          ? localHeldOrb !== ''
+            ? `${getSmashOrbLabel(localHeldOrb)}  [${keyHint}]`
+            : `主动道具 / 交互  [${keyHint}]`
+          : `${hoverEntry!.name}  [${keyHint}]`
+        const metaRaw = itemHoverActive
+          ? localHeldOrb !== ''
+            ? '已拾取并激活随身特效 · 点击或按键释放'
+            : '战场主动道具槽 · 拾取炎弹/雷矛/狂风/圣泉后可用'
+          : formatSkillMultiplier(safeHid, hoverEntry!).detailMult
+        const descRaw = itemHoverActive
+          ? localHeldOrb !== ''
+            ? getSmashOrbDetailDesc(localHeldOrb)
+            : '在乱斗/抢点地图中拾取刷新道具球，按 F 或点此槽可抛投炎弹、射雷矛、解放狂风或饮圣泉！'
+          : hoverEntry!.detail
+        const pSig = `${t.id}|${safeHid}|${itemHoverActive ? `item_${localHeldOrb}` : hoverEntry!.id}|${keyHint}`
         if (pSig !== hotbarUi.popupSig) {
           hotbarUi.popupSig = pSig
           const popupW = 380
           const popupInnerW = popupW - 28
           const popupX = HOTBAR_RIGHT_X - popupW
-          const multInfo = formatSkillMultiplier(safeHid, hoverEntry)
           const metaFit = fitWrappedText(
-            multInfo.detailMult,
+            metaRaw,
             popupInnerW,
             52,
             PX_FONT.CAPTION,
@@ -1714,7 +1807,7 @@ export function createHudView(): HudView {
           const metaLines = metaFit.text.split('\n').length
           const metaH = Math.max(24, metaLines * Math.ceil(metaFit.fontSize * 1.38) + 6)
           const descFit = fitWrappedText(
-            hoverEntry.detail,
+            descRaw,
             popupInnerW,
             140,
             PX_FONT.CAPTION,
@@ -1734,7 +1827,7 @@ export function createHudView(): HudView {
           hotbarUi.popupFrame?.set(popupX, popupY, popupW, popupH, t)
           if (hotbarUi.popupTitle) {
             hotbarUi.popupTitle.setRect(popupX + 14, popupY + titleYOff, popupInnerW, titleH)
-            hotbarUi.popupTitle.setText(`${hoverEntry.name}  [${keyHint}]`)
+            hotbarUi.popupTitle.setText(titleTxt)
             hotbarUi.popupTitle.setColor(t.text)
             hotbarUi.popupTitle.setOutline(ol)
           }

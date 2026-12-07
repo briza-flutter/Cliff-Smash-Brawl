@@ -48,7 +48,14 @@ import type {
   WorldContext
 } from '../types'
 import { addFloatingText, clamp, findLandingPlatform } from '../utils'
-import { SMASH_ARENA_MAP_ID, SMASH_BLAST, SMASH_MAIN_ISLAND, SMASH_MATCH } from './smash_rules'
+import { getKothAiObjectivePoint, isBoxInsideKothZone } from './koth_logic'
+import {
+  KOTH_ARENA_MAP_ID,
+  SMASH_ARENA_MAP_ID,
+  SMASH_BLAST,
+  SMASH_MAIN_ISLAND,
+  SMASH_MATCH
+} from './smash_rules'
 import type { SmashFighterState, SmashState } from './smash_types'
 
 const AI_BUFFER_TTL_SEC = 0.22
@@ -449,18 +456,30 @@ function pickSmashTarget(
     if (fa === undefined) continue
     const cx = fa.x + fa.w * 0.5
     const footY = fa.y + fa.h
-    // 尽量少追已经飞出主岛太远等待 KO 的目标，防止自己跟着跳海
-    if (!fa.grounded && (cx < SMASH_MAIN_ISLAND.X0 - 210 || cx > SMASH_MAIN_ISLAND.X1 + 210)) {
-      continue
+    if (smash.arenaMode === 'smash') {
+      if (!fa.grounded && (cx < SMASH_MAIN_ISLAND.X0 - 460 || cx > SMASH_MAIN_ISLAND.X1 + 460)) {
+        continue
+      }
     }
     const dist = Math.abs(cx - scx) + Math.abs(footY - (selfActor.y + selfActor.h)) * 0.7
-    const edgeDist = Math.min(
-      Math.abs(cx - SMASH_MAIN_ISLAND.X0),
-      Math.abs(SMASH_MAIN_ISLAND.X1 - cx)
-    )
-    const edgeBonus = edgeDist < 180 ? (180 - edgeDist) * 0.45 : 0
-    const score =
-      f.knockPct * 1.25 + edgeBonus - dist * 0.25 + (f.slot === self.targetSlot ? 24 : 0)
+    let score: number
+    if (smash.arenaMode === 'koth') {
+      const fActor = f.isPlayer ? world.player : f.actor
+      const hpRatio = fActor !== undefined && fActor.maxHp > 0 ? fActor.hp / fActor.maxHp : 1
+      const inZone = isBoxInsideKothZone(fa, getKothAiObjectivePoint(smash, self).activeZone)
+      score =
+        (1 - hpRatio) * 140 +
+        (inZone ? 95 : 0) -
+        dist * 0.22 +
+        (f.slot === self.targetSlot ? 24 : 0)
+    } else {
+      const edgeDist = Math.min(
+        Math.abs(cx - SMASH_MAIN_ISLAND.X0),
+        Math.abs(SMASH_MAIN_ISLAND.X1 - cx)
+      )
+      const edgeBonus = edgeDist < 180 ? (180 - edgeDist) * 0.45 : 0
+      score = f.knockPct * 1.25 + edgeBonus - dist * 0.22 + (f.slot === self.targetSlot ? 24 : 0)
+    }
     if (score > bestScore) {
       bestScore = score
       bestTarget = { slot: f.slot, cx, footY, knockPct: f.knockPct, grounded: fa.grounded }
@@ -529,128 +548,370 @@ function computeCliffRecoveryInput(
   return true
 }
 
-function findStandingPlatform(
+function findStandingPlatformIdx(
   platforms: readonly PlatformDef[],
   acx: number,
   aFoot: number
-): PlatformDef | undefined {
+): number {
   for (let i = 0; i < platforms.length; i++) {
     const pl = platforms[i]
-    if (Math.abs(pl.y - aFoot) <= 8 && acx >= pl.x - 14 && acx <= pl.x + pl.w + 14) {
-      return pl
+    if (Math.abs(pl.y - aFoot) <= 8 && acx > pl.x - 22 && acx < pl.x + pl.w + 22) {
+      return i
     }
   }
-  return undefined
+  return -1
 }
 
-/** 计算多平台追击导航（跳高台 / 跨台二段跳登顶 / 单向板下穿） */
+function getPlatEdgeGap(a: PlatformDef, b: PlatformDef): number {
+  return Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w))
+}
+
+function findGoalPlatformIdx(
+  platforms: readonly PlatformDef[],
+  targetX: number,
+  targetFootY: number
+): number {
+  let bestExact = -1
+  let bestExactDy = 1e9
+  for (let i = 0; i < platforms.length; i++) {
+    const pl = platforms[i]
+    const dy = Math.abs(pl.y - targetFootY)
+    if (dy <= 18 && targetX >= pl.x - 24 && targetX <= pl.x + pl.w + 24 && dy < bestExactDy) {
+      bestExactDy = dy
+      bestExact = i
+    }
+  }
+  if (bestExact >= 0) return bestExact
+  let bestIdx = 0
+  let bestScore = 1e9
+  for (let i = 0; i < platforms.length; i++) {
+    const pl = platforms[i]
+    const hDist = Math.max(0, pl.x - targetX, targetX - (pl.x + pl.w))
+    const sc = Math.abs(pl.y - targetFootY) * 2.0 + hDist
+    if (sc < bestScore) {
+      bestScore = sc
+      bestIdx = i
+    }
+  }
+  return bestIdx
+}
+
+function computePlatEdgeCost(
+  u: PlatformDef,
+  v: PlatformDef,
+  entryX: number,
+  world: MapleWorld,
+  allowSprings: boolean
+): { readonly cost: number; readonly springX: number; readonly landX: number } | undefined {
+  const rise = u.y - v.y
+  const hGap = getPlatEdgeGap(u, v)
+  let bestCost = 1e9
+  let bestSpringX = -1
+  let bestLandX = v.x + v.w * 0.5
+
+  if (allowSprings && rise > 0 && rise <= 285) {
+    const springs = world.smash.springs
+    for (let si = 0; si < springs.length; si++) {
+      const sp = springs[si]
+      if (sp.cdTimer > 0 || Math.abs(sp.y - u.y) > 12 || sp.x < u.x || sp.x > u.x + u.w) continue
+      const spHGap = Math.max(0, v.x - sp.x, sp.x - (v.x + v.w))
+      if (spHGap <= 210) {
+        const c = Math.abs(sp.x - entryX) + 80 + spHGap * 0.5
+        if (c < bestCost) {
+          bestCost = c
+          bestSpringX = sp.x
+          bestLandX = clamp(sp.x, v.x + 24, v.x + v.w - 24)
+        }
+      }
+    }
+  }
+
+  if (rise > 0) {
+    if (rise <= 166 && ((rise <= 145 && hGap <= 160) || hGap <= 45)) {
+      const takeoffX =
+        hGap === 0
+          ? clamp(entryX, Math.max(u.x + 24, v.x + 24), Math.min(u.x + u.w - 24, v.x + v.w - 24))
+          : u.x + u.w <= v.x
+            ? u.x + u.w - 24
+            : u.x + 24
+      const c = Math.abs(takeoffX - entryX) + hGap + 180
+      if (c < bestCost) {
+        bestCost = c
+        bestSpringX = -1
+        bestLandX = hGap === 0 ? takeoffX : u.x + u.w <= v.x ? v.x + 24 : v.x + v.w - 24
+      }
+    }
+  } else if (rise === 0) {
+    if (hGap <= 160) {
+      const takeoffX = u.x + u.w <= v.x ? u.x + u.w - 24 : u.x + 24
+      const c = Math.abs(takeoffX - entryX) + hGap + 160
+      if (c < bestCost) {
+        bestCost = c
+        bestSpringX = -1
+        bestLandX = u.x + u.w <= v.x ? v.x + 24 : v.x + v.w - 24
+      }
+    }
+  } else {
+    const overlap = Math.min(u.x + u.w, v.x + v.w) - Math.max(u.x, v.x)
+    if ((u.oneWay && overlap > 30) || hGap <= 180) {
+      const dropX =
+        overlap > 30
+          ? clamp(entryX, Math.max(u.x, v.x) + 24, Math.min(u.x + u.w, v.x + v.w) - 24)
+          : u.x + u.w <= v.x
+            ? u.x + u.w - 20
+            : u.x + 20
+      const c = Math.abs(dropX - entryX) + hGap + 140
+      if (c < bestCost) {
+        bestCost = c
+        bestSpringX = -1
+        bestLandX = overlap > 30 ? dropX : u.x + u.w <= v.x ? v.x + 24 : v.x + v.w - 24
+      }
+    }
+  }
+
+  return bestCost < 1e8 ? { cost: bestCost, springX: bestSpringX, landX: bestLandX } : undefined
+}
+
+function findNextPlatformStep(
+  world: MapleWorld,
+  startIdx: number,
+  acx: number,
+  goalIdx: number
+): { readonly nextIdx: number; readonly springX: number; readonly totalCost: number } | undefined {
+  const platforms = world.currentMap.platforms
+  const n = platforms.length
+  const dist: number[] = []
+  const landAt: number[] = []
+  const used: boolean[] = []
+  const firstNext: number[] = []
+  const firstSpring: number[] = []
+  for (let i = 0; i < n; i++) {
+    dist.push(i === startIdx ? 0 : 1e9)
+    landAt.push(acx)
+    used.push(false)
+    firstNext.push(-1)
+    firstSpring.push(-1)
+  }
+
+  for (let step = 0; step < n; step++) {
+    let u = -1
+    let uDist = 1e9
+    for (let i = 0; i < n; i++) {
+      if (!used[i] && dist[i] < uDist) {
+        uDist = dist[i]
+        u = i
+      }
+    }
+    if (u < 0 || u === goalIdx) break
+    used[u] = true
+
+    const uPlat = platforms[u]
+    const entryX = landAt[u]
+    for (let v = 0; v < n; v++) {
+      if (v === u || used[v]) continue
+      const edge = computePlatEdgeCost(uPlat, platforms[v], entryX, world, u === startIdx)
+      if (edge === undefined) continue
+      const nd = uDist + edge.cost
+      if (nd < dist[v]) {
+        dist[v] = nd
+        landAt[v] = edge.landX
+        firstNext[v] = u === startIdx ? v : firstNext[u]
+        firstSpring[v] = u === startIdx ? edge.springX : firstSpring[u]
+      }
+    }
+  }
+
+  if (firstNext[goalIdx] < 0) return undefined
+  return { nextIdx: firstNext[goalIdx], springX: firstSpring[goalIdx], totalCost: dist[goalIdx] }
+}
+
+/** 计算多平台追击导航（Dijkstra 选路 + 弹簧垫 / 跨台二段跳登顶 / 单向板下穿） */
 function navigatePlatformsToward(
   world: MapleWorld,
   fighter: SmashFighterState,
   targetX: number,
   targetFootY: number,
-  input: InputSnapshot
+  input: InputSnapshot,
+  isKoth = false
 ): void {
   const actor = fighter.actor!
   const acx = actor.x + actor.w * 0.5
   const aFoot = actor.y + actor.h
   const dy = targetFootY - aFoot
   const platforms = world.currentMap.platforms
+  const goalIdx = findGoalPlatformIdx(platforms, targetX, targetFootY)
+  const goalPlat = platforms[goalIdx]
 
-  // 目标明显在下方且脚下为单向台 -> 穿板下落（确保落点有平台接住）
-  if (dy > 52 && actor.grounded && actor.standingOneWay && fighter.dropPlatTimer <= 0) {
-    if (acx >= SMASH_MAIN_ISLAND.X0 + 25 && acx <= SMASH_MAIN_ISLAND.X1 - 25) {
-      input.down = true
-      input.jumpPressed = true
-      fighter.dropPlatTimer = 0.4
-      return
-    }
-  }
-
-  // 目标在高台 -> 寻找高度差合适的踏板起跳（空中继续用二段跳够到 3 层顶部高台）
-  const shouldClimb = actor.grounded ? dy < -55 : dy < -6
-  if (shouldClimb && fighter.dropPlatTimer <= 0) {
-    const minAbove = actor.grounded ? 22 : 4
-    const maxRise = actor.grounded ? 195 : 165
-    let bestPlat: PlatformDef | undefined
-    let bestScore = 1e9
-    for (let i = 1; i < platforms.length; i++) {
-      const pl = platforms[i]
-      if (pl.y >= aFoot - minAbove) continue
-      const rise = aFoot - pl.y
-      if (rise > maxRise) continue
-      const midX = pl.x + pl.w * 0.5
-      const sc =
-        Math.abs(pl.y - targetFootY) * 2.0 +
-        Math.abs(midX - targetX) * 0.4 +
-        Math.abs(midX - acx) * 0.3 +
-        rise * 0.2
-      if (sc < bestScore) {
-        bestScore = sc
-        bestPlat = pl
-      }
-    }
-    if (bestPlat !== undefined) {
-      const landX = clamp(targetX, bestPlat.x + 32, bestPlat.x + bestPlat.w - 32)
-      if (actor.grounded) {
-        const curPlat = findStandingPlatform(platforms, acx, aFoot)
-        const targetMinX = bestPlat.x + 28
-        const targetMaxX = bestPlat.x + bestPlat.w - 28
-        const overlapMin = curPlat !== undefined ? Math.max(curPlat.x + 24, targetMinX) : targetMinX
-        const overlapMax =
-          curPlat !== undefined ? Math.min(curPlat.x + curPlat.w - 24, targetMaxX) : targetMaxX
-        if (curPlat !== undefined && overlapMin > overlapMax) {
-          // 跨平台斜跳（如从 2 层中翼台跳向 3 层顶部王座台）：先走到靠内侧边缘起跳，再空中二段跳跨越间隙
-          if (curPlat.x + curPlat.w <= targetMinX) {
-            const takeoffX = curPlat.x + curPlat.w - 22
-            if (takeoffX - acx > 10) input.right = true
-            else if (acx - takeoffX > 18) input.left = true
-            if (acx >= curPlat.x + curPlat.w - 58 && fighter.jumpCdTimer <= 0) {
-              input.right = true
-              input.left = false
-              input.jumpPressed = true
-              fighter.jumpCdTimer = 0.28
-            }
-          } else {
-            const takeoffX = curPlat.x + 22
-            if (acx - takeoffX > 10) input.left = true
-            else if (takeoffX - acx > 18) input.right = true
-            if (acx <= curPlat.x + 58 && fighter.jumpCdTimer <= 0) {
-              input.left = true
-              input.right = false
-              input.jumpPressed = true
-              fighter.jumpCdTimer = 0.28
+  if (actor.grounded) {
+    const curIdx = findStandingPlatformIdx(platforms, acx, aFoot)
+    if (curIdx >= 0 && curIdx !== goalIdx) {
+      const curPlat = platforms[curIdx]
+      const step = findNextPlatformStep(world, curIdx, acx, goalIdx)
+      if (step !== undefined) {
+        if (step.springX >= 0) {
+          if (step.springX - acx > 10) input.right = true
+          else if (acx - step.springX > 10) input.left = true
+          return
+        }
+        const nextPlat = platforms[step.nextIdx]
+        if (nextPlat.y > curPlat.y) {
+          const ovMin = Math.max(curPlat.x + 18, nextPlat.x + 18)
+          const ovMax = Math.min(curPlat.x + curPlat.w - 18, nextPlat.x + nextPlat.w - 18)
+          if (curPlat.oneWay && ovMin <= ovMax && fighter.dropPlatTimer <= 0) {
+            if (isKoth || (acx >= SMASH_MAIN_ISLAND.X0 + 25 && acx <= SMASH_MAIN_ISLAND.X1 - 25)) {
+              if (acx < ovMin) input.right = true
+              else if (acx > ovMax) input.left = true
+              else {
+                input.down = true
+                input.jumpPressed = true
+                fighter.dropPlatTimer = 0.4
+              }
+              return
             }
           }
         } else {
-          const takeoffX = curPlat !== undefined ? clamp(landX, overlapMin, overlapMax) : landX
-          const dxTakeoff = takeoffX - acx
-          if (dxTakeoff > 16) input.right = true
-          else if (dxTakeoff < -16) input.left = true
-          if (Math.abs(dxTakeoff) <= 85 && fighter.jumpCdTimer <= 0) {
-            input.jumpPressed = true
-            fighter.jumpCdTimer = 0.28
+          const landX = clamp(targetX, nextPlat.x + 32, nextPlat.x + nextPlat.w - 32)
+          const targetMinX = nextPlat.x + 28
+          const targetMaxX = nextPlat.x + nextPlat.w - 28
+          const overlapMin = Math.max(curPlat.x + 24, targetMinX)
+          const overlapMax = Math.min(curPlat.x + curPlat.w - 24, targetMaxX)
+          if (overlapMin > overlapMax) {
+            if (curPlat.x + curPlat.w <= targetMinX) {
+              const takeoffX = curPlat.x + curPlat.w - 24
+              if (acx < curPlat.x + curPlat.w - 48) input.right = true
+              else if (fighter.jumpCdTimer <= 0) {
+                input.right = true
+                input.left = false
+                input.jumpPressed = true
+                fighter.jumpCdTimer = 0.28
+              } else if (acx > takeoffX) {
+                input.left = true
+              }
+            } else {
+              const takeoffX = curPlat.x + 24
+              if (acx > curPlat.x + 48) input.left = true
+              else if (fighter.jumpCdTimer <= 0) {
+                input.left = true
+                input.right = false
+                input.jumpPressed = true
+                fighter.jumpCdTimer = 0.28
+              } else if (acx < takeoffX) {
+                input.right = true
+              }
+            }
+          } else {
+            const takeoffX = clamp(landX, overlapMin, overlapMax)
+            const dxTakeoff = takeoffX - acx
+            if (dxTakeoff > 16) input.right = true
+            else if (dxTakeoff < -16) input.left = true
+            if (Math.abs(dxTakeoff) <= 85 && fighter.jumpCdTimer <= 0) {
+              input.jumpPressed = true
+              fighter.jumpCdTimer = 0.28
+            }
+          }
+          return
+        }
+      }
+    }
+
+    // 同平台或兜底穿板下落
+    if (dy > 52 && actor.standingOneWay && fighter.dropPlatTimer <= 0) {
+      if (isKoth || (acx >= SMASH_MAIN_ISLAND.X0 + 25 && acx <= SMASH_MAIN_ISLAND.X1 - 25)) {
+        input.down = true
+        input.jumpPressed = true
+        fighter.dropPlatTimer = 0.4
+        return
+      }
+    }
+  } else if (dy < -6 && fighter.dropPlatTimer <= 0) {
+    const hero = getHeroProto(actor.heroId)
+    const velRise = actor.vy < 0 ? (actor.vy * actor.vy) / (2 * CONFIG.PLAYER.GRAVITY) : 0
+    const airJumpRise =
+      actor.jumpsLeft > 0
+        ? (hero.doubleJumpVel * hero.doubleJumpVel) / (2 * CONFIG.PLAYER.GRAVITY)
+        : 0
+    const maxRise = velRise + airJumpRise + 4
+    let airPlat: PlatformDef | undefined
+    const goalRise = aFoot - goalPlat.y
+    const goalHGap = Math.max(0, goalPlat.x - acx, acx - (goalPlat.x + goalPlat.w))
+    if (goalRise > 2 && goalRise <= maxRise && goalHGap <= 230) {
+      airPlat = goalPlat
+    } else {
+      let bestScore = 1e9
+      for (let i = 1; i < platforms.length; i++) {
+        const pl = platforms[i]
+        const rise = aFoot - pl.y
+        if (rise <= 4 || rise > maxRise) continue
+        const hGap = Math.max(0, pl.x - acx, acx - (pl.x + pl.w))
+        if (hGap > 220) continue
+        let pathCost = 0
+        if (i !== goalIdx) {
+          const sub = findNextPlatformStep(
+            world,
+            i,
+            clamp(acx, pl.x + 24, pl.x + pl.w - 24),
+            goalIdx
+          )
+          if (sub === undefined) continue
+          pathCost = sub.totalCost * 0.5
+        }
+        const sc = hGap * 1.4 + Math.abs(pl.y - targetFootY) * 1.2 + pathCost
+        if (sc < bestScore) {
+          bestScore = sc
+          airPlat = pl
+        }
+      }
+      if (airPlat === undefined) {
+        let catchScore = 1e9
+        for (let i = 1; i < platforms.length; i++) {
+          const pl = platforms[i]
+          if (pl.y < aFoot - 10 || pl.y > aFoot + 95) continue
+          const hGap = Math.max(0, pl.x - acx, acx - (pl.x + pl.w))
+          if (hGap > 95) continue
+          if (i !== goalIdx) {
+            const sub = findNextPlatformStep(
+              world,
+              i,
+              clamp(acx, pl.x + 24, pl.x + pl.w - 24),
+              goalIdx
+            )
+            if (sub === undefined || platforms[sub.nextIdx].y > pl.y) continue
+          }
+          const sc = pl.y + hGap * 2.0
+          if (sc < catchScore) {
+            catchScore = sc
+            airPlat = pl
           }
         }
-      } else {
-        const dxLand = landX - acx
-        if (dxLand > 14) input.right = true
-        else if (dxLand < -14) input.left = true
-        if (
-          actor.jumpsLeft > 0 &&
-          actor.vy >= -60 &&
-          aFoot > bestPlat.y + 2 &&
-          Math.abs(dxLand) <= 240
-        ) {
-          input.jumpPressed = true
-        }
+      }
+    }
+    if (airPlat !== undefined) {
+      const landX = clamp(targetX, airPlat.x + 32, airPlat.x + airPlat.w - 32)
+      const dxLand = landX - acx
+      if (dxLand > 14) input.right = true
+      else if (dxLand < -14) input.left = true
+      const nearestPlatX = clamp(acx, airPlat.x + 20, airPlat.x + airPlat.w - 20)
+      if (
+        actor.jumpsLeft > 0 &&
+        actor.vy >= -60 &&
+        aFoot > airPlat.y + 2 &&
+        Math.abs(nearestPlatX - acx) <= 230
+      ) {
+        input.jumpPressed = true
+        fighter.jumpCdTimer = 0.18
       }
       return
     }
   }
 
-  // 平时走位：注意不要盲目冲出悬崖，目标如果也在主岛或救命台上再水平靠近
-  const safeTargetX = clamp(targetX, SMASH_MAIN_ISLAND.X0 + 36, SMASH_MAIN_ISLAND.X1 - 36)
+  // 平时走位（含起跳越过目标高度后的空中微调落点）
+  const steerX =
+    !actor.grounded && dy >= -6 && dy <= 52
+      ? clamp(targetX, goalPlat.x + 24, goalPlat.x + goalPlat.w - 24)
+      : targetX
+  const safeTargetX = isKoth
+    ? clamp(steerX, 60, world.currentMap.width - 60)
+    : clamp(steerX, SMASH_MAIN_ISLAND.X0 + 36, SMASH_MAIN_ISLAND.X1 - 36)
   if (Math.abs(safeTargetX - acx) > 16) {
     if (safeTargetX > acx) input.right = true
     else input.left = true
@@ -705,8 +966,9 @@ function computeSmashAiInput(
   fighter.dropPlatTimer = Math.max(0, fighter.dropPlatTimer - dt)
   fighter.evadeCdTimer = Math.max(0, fighter.evadeCdTimer - dt)
 
-  // 1. 最高优先级：悬崖回场保护
-  if (computeCliffRecoveryInput(world, fighter, smash.difficulty, input)) {
+  const isKoth = smash.arenaMode === 'koth'
+  // 1. 最高优先级：悬崖回场保护（仅悬崖模式）
+  if (!isKoth && computeCliffRecoveryInput(world, fighter, smash.difficulty, input)) {
     return input
   }
 
@@ -716,11 +978,33 @@ function computeSmashAiInput(
   }
   const acx = actor.x + actor.w * 0.5
   const aFoot = actor.y + actor.h
-  const tx = target !== undefined ? target.cx : SMASH_MAIN_ISLAND.CENTER_X
-  const ty = target !== undefined ? target.footY : SMASH_MAIN_ISLAND.Y
-  const dx = tx - acx
+  const kothObj = isKoth ? getKothAiObjectivePoint(smash, fighter) : undefined
+  const inKothZone =
+    kothObj !== undefined && actor.grounded && isBoxInsideKothZone(actor, kothObj.activeZone)
+  const kothSwitching =
+    kothObj !== undefined &&
+    Math.abs(kothObj.x - (kothObj.activeZone.x + kothObj.activeZone.w * 0.5)) > 10
+  const targetNearZone =
+    kothObj !== undefined &&
+    target !== undefined &&
+    Math.abs(target.footY - (kothObj.activeZone.y + kothObj.activeZone.h)) <= 85 &&
+    target.cx >= kothObj.activeZone.x - 80 &&
+    target.cx <= kothObj.activeZone.x + kothObj.activeZone.w + 80
+  const useKothNav =
+    isKoth && kothObj !== undefined && (!inKothZone || kothSwitching || !targetNearZone)
+  const navX = useKothNav
+    ? kothObj.x
+    : target !== undefined
+      ? target.cx
+      : SMASH_MAIN_ISLAND.CENTER_X
+  const navY = useKothNav ? kothObj.y : target !== undefined ? target.footY : SMASH_MAIN_ISLAND.Y
+  const navAbsDx = Math.abs(navX - acx)
+  const navAbsDy = Math.abs(navY - aFoot)
+  const combatX = target !== undefined ? target.cx : navX
+  const combatY = target !== undefined ? target.footY : navY
+  const dx = combatX - acx
   const absDx = Math.abs(dx)
-  const absDy = Math.abs(ty - aFoot)
+  const absDy = Math.abs(combatY - aFoot)
   const dirToTarget: 1 | -1 = dx >= 0 ? 1 : -1
 
   // 2. 维持琴长按风压剑蓄力
@@ -737,35 +1021,70 @@ function computeSmashAiInput(
 
   if (actor.actionState === 'hurt') return input
 
-  // 3. 检测是否去抢道具球（高击飞值急需圣泉甘露，或近处有球）
-  let chaseOrbX: number | undefined
-  let chaseOrbY: number | undefined
-  for (let oi = 0; oi < smash.orbs.length; oi++) {
-    const orb = smash.orbs[oi]
-    const od = Math.abs(orb.x - acx) + Math.abs(orb.y - (aFoot - actor.h * 0.5))
-    const urgentNectar = orb.kind === 'nectar' && fighter.knockPct >= 95 && od < 560
-    if (urgentNectar || od < 260) {
-      chaseOrbX = orb.x
-      chaseOrbY = orb.y + 24
-      break
+  // 3. 检测是否去抢道具球（悬崖与矿点均生效；仅当手头无道具时拾取）
+  if (fighter.heldOrb === '') {
+    let chaseOrbX: number | undefined
+    let chaseOrbY: number | undefined
+    for (let oi = 0; oi < smash.orbs.length; oi++) {
+      const orb = smash.orbs[oi]
+      const od = Math.abs(orb.x - acx) + Math.abs(orb.y - (aFoot - actor.h * 0.5))
+      const urgentNectar =
+        orb.kind === 'nectar' &&
+        (fighter.knockPct >= 85 || actor.hp <= actor.maxHp * 0.6) &&
+        od < 560
+      if (urgentNectar || od < 320) {
+        chaseOrbX = orb.x
+        chaseOrbY = orb.y + 24
+        break
+      }
+    }
+    if (chaseOrbX !== undefined && chaseOrbY !== undefined) {
+      navigatePlatformsToward(world, fighter, chaseOrbX, chaseOrbY, input, isKoth)
+      return input
     }
   }
-  if (chaseOrbX !== undefined && chaseOrbY !== undefined) {
-    navigatePlatformsToward(world, fighter, chaseOrbX, chaseOrbY, input)
-    return input
+
+  // 3.5 若持有道具：寻找合适战机主动发射或解放使用
+  if (fighter.heldOrb !== '') {
+    const ho = fighter.heldOrb
+    if (ho === 'nectar') {
+      if (
+        (!isKoth && fighter.knockPct >= 65) ||
+        actor.hp <= actor.maxHp * 0.65 ||
+        (isKoth && absDx <= 190)
+      ) {
+        input.interactPressed = true
+      }
+    } else if (ho === 'gale') {
+      if (absDx <= 320 && absDy <= 140) {
+        input.interactPressed = true
+      }
+    } else if (ho === 'bomb') {
+      if (absDx >= 50 && absDx <= 420 && absDy <= 130) {
+        actor.facing = dirToTarget
+        input.interactPressed = true
+      }
+    } else if (ho === 'lance') {
+      if (absDx >= 40 && absDx <= 720 && absDy <= 68) {
+        actor.facing = dirToTarget
+        input.interactPressed = true
+      }
+    }
   }
 
   const isBowStance =
     actor.heroId === 'tartaglia' &&
     (actor.heroRuntime as { readonly stance?: string }).stance !== 'melee'
-  // 4. 平台走位接近目标（弓态公子里程稍远，其余近战贴身）
-  const prefDist = isBowStance ? 165 : 64
-  if (absDy > 52 || (!actor.grounded && ty < aFoot - 8) || absDx > prefDist + 20) {
-    navigatePlatformsToward(world, fighter, tx, ty, input)
-  } else if (isBowStance && absDx < 78) {
+  // 4. 平台走位接近目标/矿点（弓态公子里程稍远，其余近战贴身）
+  const prefDist = useKothNav ? 36 : isBowStance ? 185 : 64
+  if (navAbsDy > 52 || (!actor.grounded && navY < aFoot - 8) || navAbsDx > prefDist + 20) {
+    navigatePlatformsToward(world, fighter, navX, navY, input, isKoth)
+  } else if (isBowStance && absDx < 86) {
     const retreatDir = -dirToTarget
     const edgeGuardX = acx + retreatDir * 50
-    if (edgeGuardX >= SMASH_MAIN_ISLAND.X0 + 48 && edgeGuardX <= SMASH_MAIN_ISLAND.X1 - 48) {
+    const minSafeX = isKoth ? 60 : SMASH_MAIN_ISLAND.X0 + 48
+    const maxSafeX = isKoth ? world.currentMap.width - 60 : SMASH_MAIN_ISLAND.X1 - 48
+    if (edgeGuardX >= minSafeX && edgeGuardX <= maxSafeX) {
       if (retreatDir > 0) input.right = true
       else input.left = true
     }
@@ -773,7 +1092,7 @@ function computeSmashAiInput(
 
   // 5. 体力限制闪避反应
   const isMaster = smash.difficulty === 'master'
-  const nearEdge = acx < SMASH_MAIN_ISLAND.X0 + 80 || acx > SMASH_MAIN_ISLAND.X1 - 80
+  const nearEdge = !isKoth && (acx < SMASH_MAIN_ISLAND.X0 + 80 || acx > SMASH_MAIN_ISLAND.X1 - 80)
   if (
     fighter.evadeCdTimer <= 0 &&
     actor.dodgeCd <= 0 &&
@@ -817,7 +1136,8 @@ function computeSmashAiInput(
     if (dirToTarget > 0) input.right = true
     else input.left = true
     fighter.atkCdTimer = isMaster ? 0.34 : 0.68
-    const safeForDash = acx >= SMASH_MAIN_ISLAND.X0 + 95 && acx <= SMASH_MAIN_ISLAND.X1 - 95
+    const safeForDash =
+      isKoth || (acx >= SMASH_MAIN_ISLAND.X0 + 95 && acx <= SMASH_MAIN_ISLAND.X1 - 95)
 
     if (
       actor.sp >= SP_CONFIG.ULT_COST &&
@@ -895,7 +1215,8 @@ export function stepSmashAiFighter(
   smash: SmashState,
   fighter: SmashFighterState,
   dt: number,
-  onMeleeHit: SmashMeleeHitCallback
+  onMeleeHit: SmashMeleeHitCallback,
+  onUseHeldOrb?: (this: void, fighter: SmashFighterState) => void
 ): void {
   const { world } = ctx
   const actor = fighter.actor
@@ -955,6 +1276,9 @@ export function stepSmashAiFighter(
   tagSpawnedSmashEntities(world, fighter.slot, prevWavesHook, prevPrHook, prevFHook)
 
   if (fighter.alive) {
+    if (input.interactPressed && fighter.heldOrb !== '') {
+      onUseHeldOrb?.(fighter)
+    }
     if (input.ultPressed) dispatchSmashAiInput(ctx, fighter, 'Q', input)
     if (input.dodgePressed) dispatchSmashAiInput(ctx, fighter, 'D', input)
     if (input.skillPressed) dispatchSmashAiInput(ctx, fighter, 'E', input)
@@ -971,6 +1295,8 @@ export function stepSmashAiFighter(
     actor.trailSamples.length = 0
     return
   }
+
+  const aiMapId = smash.arenaMode === 'koth' ? KOTH_ARENA_MAP_ID : SMASH_ARENA_MAP_ID
 
   if (isCombatBusy(actor.actionState)) {
     const actionDt = lockActionTime
@@ -1017,7 +1343,7 @@ export function stepSmashAiFighter(
 
     if (stepRes !== 'ended_early') {
       const smashAiHurtHold = shouldHoldFighterHurtPose(
-        SMASH_ARENA_MAP_ID,
+        aiMapId,
         false,
         actor.actionState,
         actor.grounded,
@@ -1025,7 +1351,7 @@ export function stepSmashAiFighter(
         false
       )
       const aiGroundHurtDone = isFighterGroundHurtDone(
-        SMASH_ARENA_MAP_ID,
+        aiMapId,
         false,
         actor.actionState,
         actor.grounded,
@@ -1075,8 +1401,14 @@ export function stepSmashAiFighter(
   }
 
   // 水平速度（受击击飞期间保留空中动量，落地后按统一阻尼衰减）
+  const aiSpdMult =
+    fighter.galeBuffTimer > 0
+      ? SMASH_MATCH.GALE_BUFF_SPEED_MULT
+      : fighter.heldOrb === 'gale'
+        ? SMASH_MATCH.GALE_HOLD_SPEED_MULT
+        : 1
   if (actor.knockbackTimer > 0 || st === 'hurt' || (lockActionTime && !actor.grounded)) {
-    const drag = getFighterHurtDrag(SMASH_ARENA_MAP_ID, actor.grounded)
+    const drag = getFighterHurtDrag(aiMapId, actor.grounded)
     actor.vx *= Math.max(0, 1 - dt * drag)
   } else if (kit.hooks.onStepVelocity?.(hookCtx, moveDir, u) === true) {
     // 由英雄专属钩子控制
@@ -1086,11 +1418,11 @@ export function stepSmashAiFighter(
     const factor = actor.grounded
       ? moveDef.moveControl.groundedFactor
       : moveDef.moveControl.airFactor
-    actor.vx = moveDir * actor.moveSpeed * factor
+    actor.vx = moveDir * actor.moveSpeed * aiSpdMult * factor
   } else if (isCombatBusy(st)) {
     actor.vx = 0
   } else {
-    actor.vx = moveDir * actor.moveSpeed
+    actor.vx = moveDir * actor.moveSpeed * aiSpdMult
     if (moveDir !== 0) actor.facing = moveDir > 0 ? 1 : -1
   }
 
@@ -1130,8 +1462,12 @@ export function stepSmashAiFighter(
     actor.vy = Math.min(actor.vy + CONFIG.PLAYER.GRAVITY * dt, CONFIG.PLAYER.MAX_FALL_SPEED)
   }
 
-  // 注意：大乱斗模式不夹紧左右墙，允许直接飞出悬崖触发 KO
-  actor.x += actor.vx * dt
+  // 悬崖模式不夹紧左右墙；矿脉模式限制在地图边界内
+  if (smash.arenaMode === 'koth') {
+    actor.x = clamp(actor.x + actor.vx * dt, 0, world.currentMap.width - actor.w)
+  } else {
+    actor.x += actor.vx * dt
+  }
   actor.y += actor.vy * dt
   const currBottom = actor.y + actor.h
 

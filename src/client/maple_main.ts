@@ -212,6 +212,8 @@ export default g.clientControlScript((lua) => {
       world.smash.hubOpen ||
       world.smash.rulesOpen ||
       world.smash.phase === 'lobby' ||
+      world.smash.phase === 'map_roll' ||
+      world.smash.phase === 'hero_pick' ||
       world.smash.phase === 'match_end'
     // 序章字幕与篝火围炉选角期间键鼠端也弹出鼠标，方便点击英雄/按钮/跳过
     const wantShowCursor =
@@ -248,6 +250,8 @@ export default g.clientControlScript((lua) => {
       world.smash.hubOpen ||
       world.smash.rulesOpen ||
       world.smash.phase === 'lobby' ||
+      world.smash.phase === 'map_roll' ||
+      world.smash.phase === 'hero_pick' ||
       world.smash.phase === 'match_end'
     ) {
       stickHold.left = false
@@ -362,6 +366,9 @@ export default g.clientControlScript((lua) => {
         },
         onUltDown() {
           keyInput.ultPressed = true
+        },
+        onUseItemDown() {
+          keyInput.interactPressed = true
         },
         onTouchMoveState(left: boolean, right: boolean, down: boolean) {
           touchHold.left = left

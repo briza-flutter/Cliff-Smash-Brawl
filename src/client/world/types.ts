@@ -496,7 +496,8 @@ export interface ArcaneOrbEntity {
   smashOwnerSlot?: number
 }
 
-export type HeroProjectileKind = 'hydro_arrow' | 'riptide_arrow' | 'burst_arrow' | 'dawn_phoenix'
+export type HeroProjectileKind =
+  'hydro_arrow' | 'riptide_arrow' | 'burst_arrow' | 'dawn_phoenix' | 'item_bomb' | 'item_lance'
 
 export interface HeroProjectileEntity {
   kind: HeroProjectileKind
@@ -526,7 +527,8 @@ export interface HeroProjectileEntity {
   pvpAiOwned?: boolean
 }
 
-export type HeroFieldKind = 'dandelion_field' | 'riptide_burst'
+export type HeroFieldKind =
+  'dandelion_field' | 'riptide_burst' | 'item_bomb_blast' | 'item_gale_burst' | 'item_nectar_aura'
 
 export interface HeroFieldEntity {
   kind: HeroFieldKind

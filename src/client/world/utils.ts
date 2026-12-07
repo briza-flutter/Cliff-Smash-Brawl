@@ -402,13 +402,16 @@ export function updateCamera(world: MapleWorld, dt?: number): void {
         : focusX < stageCenterX - innerHalf
           ? focusX - (stageCenterX - innerHalf)
           : 0
-    const maxDriftX = Math.min(200, Math.max(0, (m.width - world.viewW) * 0.5))
+    const maxDriftX = Math.max(0, (m.width - world.viewW) * 0.5)
     const smashDesiredX = clamp(
-      centerCamX + clamp(excessX * 0.42, -maxDriftX, maxDriftX),
+      centerCamX + clamp(excessX * 0.85, -maxDriftX, maxDriftX),
       minCamX,
       maxCamX
     )
-    const smashDesiredY = focusY > 590 ? clamp((focusY - 590) * 0.3, 0, Math.min(36, maxCamY)) : 0
+    const smashDesiredY =
+      focusY > 620
+        ? clamp((focusY - 620) * 0.55, 0, maxCamY)
+        : clamp((focusY - 380) * 0.25, 0, maxCamY)
     if (hardSnap) {
       world.camBaseX = smashDesiredX
       world.camBaseY = smashDesiredY

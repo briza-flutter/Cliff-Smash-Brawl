@@ -22,6 +22,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2))
   const frames = Number(args.frames ?? 360)
   const canvasId = String(args.canvas ?? DEFAULT_CANVAS)
+  const seed = Number(args.seed ?? 0x2f6e2b1)
   const savePath = resolve(ROOT_DIR, 'dist/cliff_brawl_pvp.save.json')
 
   if (!existsSync(savePath)) {
@@ -29,7 +30,7 @@ async function main() {
   }
 
   const simRoot = resolveSimRoot()
-  const session = await createSession({ simRoot, savePath, canvasId, seed: 0x2f6e2b1 })
+  const session = await createSession({ simRoot, savePath, canvasId, seed })
   session.start()
 
   const bootStart = performance.now()
@@ -43,19 +44,23 @@ async function main() {
     )
     if (!hit) return false
     // PxButton 的文本控件以 _T 结尾，可点击控件以 _Click 结尾
-    const targetName = hit.name.endsWith('_T')
-      ? `${hit.name.slice(0, -2)}_Click`
-      : hit.name
+    const targetName = hit.name.endsWith('_T') ? `${hit.name.slice(0, -2)}_Click` : hit.name
     const target = all.find((c) => c.name === targetName) ?? hit
     session.click(target.name)
     return true
   }
 
-  const picked4p = clickByText('4人混战')
+  const picked4p = clickByText('4人随机匹配')
   session.advance(5)
-  const started = clickByText('立即开战')
-  session.advance(5)
-  console.log(`[perf-4p] 选4人=${picked4p} 点击开战=${started} 当前地图=${session.findControl('PxMapText')?.text ?? ''}`)
+  const rolled = clickByText('随机抽图开战')
+  session.advance(6)
+  const enteredPick = clickByText('立即进入选角')
+  session.advance(6)
+  const lockedHero = clickByText('锁定出战')
+  session.advance(6)
+  console.log(
+    `[perf-4p] 选4人=${picked4p} 抽图=${rolled} 进选角=${enteredPick} 锁定=${lockedHero} 当前地图=${session.findControl('PxMapText')?.text ?? ''}`
+  )
 
   // 跳过 3s 倒计时进入正式混战
   session.advance(200)

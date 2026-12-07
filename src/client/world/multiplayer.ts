@@ -36,7 +36,7 @@ import { handleMpPartyItem, stepExitVote, stepPartyGather } from './mp_party'
 import { handleMpProjectileItem } from './mp_projectiles'
 import { handleRemotePlayerPacket } from './mp_remotes'
 import { PVP_ARENA_MAP_ID } from './pvp_rules'
-import { SMASH_ARENA_MAP_ID } from './smash/smash_rules'
+import { isArenaBattleMapId } from './smash/smash_rules'
 import type { MpRosterMember, RemotePlayerState, WorldContext } from './types'
 import { addFloatingText, sanitizeDisplayName } from './utils'
 
@@ -155,9 +155,12 @@ function handleBundle(ctx: WorldContext, handlers: MpPacketHandlers, data: strin
           kind === 'sm_dmg' ||
           kind === 'sm_ko' ||
           kind === 'sm_cfg' ||
+          kind === 'sm_flow' ||
           kind === 'sm_slot' ||
           kind === 'sm_st' ||
           kind === 'sm_ret' ||
+          kind === 'sm_orb' ||
+          kind === 'sm_use' ||
           kind === 'wv' ||
           kind === 'ao' ||
           kind === 'es'
@@ -177,16 +180,18 @@ function handleBundle(ctx: WorldContext, handlers: MpPacketHandlers, data: strin
         kind === 'sm_dmg' ||
         kind === 'sm_ko' ||
         kind === 'sm_cfg' ||
+        kind === 'sm_flow' ||
         kind === 'sm_slot' ||
         kind === 'sm_st' ||
         kind === 'sm_ret' ||
+        kind === 'sm_orb' ||
+        kind === 'sm_use' ||
         kind === 'wv' ||
         kind === 'ao' ||
         kind === 'es' ||
         (kind === 'p' &&
           ((ctx.world.currentMap.id === PVP_ARENA_MAP_ID && ctx.world.pvp.phase === 'fighting') ||
-            (ctx.world.currentMap.id === SMASH_ARENA_MAP_ID &&
-              ctx.world.smash.phase === 'fighting')))
+            (isArenaBattleMapId(ctx.world.currentMap.id) && ctx.world.smash.phase === 'fighting')))
       ) {
         mp.urgentFlush = true
       }
@@ -423,7 +428,7 @@ export function stepMultiplayer(ctx: WorldContext, dt: number, handlers?: MpPack
 
   const inPvpFighting =
     (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'fighting') ||
-    (world.currentMap.id === SMASH_ARENA_MAP_ID && world.smash.phase === 'fighting')
+    (isArenaBattleMapId(world.currentMap.id) && world.smash.phase === 'fighting')
   const activePeriod = inPvpFighting
     ? mp.roster.length <= 2
       ? MP_PVP_DUEL_PERIOD_SEC

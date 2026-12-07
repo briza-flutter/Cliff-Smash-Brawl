@@ -57,7 +57,7 @@ import {
 } from './world/pvp'
 import { createPvpAiHooks } from './world/pvp_ai'
 import { PVP_ARENA_MAP_ID } from './world/pvp_rules'
-import { SMASH_ARENA_MAP_ID, SMASH_PREP_MAP_ID } from './world/smash/smash_rules'
+import { isArenaBattleMapId, SMASH_ARENA_MAP_ID, SMASH_PREP_MAP_ID } from './world/smash/smash_rules'
 import {
   createInitialSmashState,
   handleIncomingSmashPacket,
@@ -556,7 +556,7 @@ export function createMapleWorld(
       }
 
       let simDt = safeDt
-      if (world.currentMap.id === SMASH_ARENA_MAP_ID && world.smash.rulesOpen) {
+      if (isArenaBattleMapId(world.currentMap.id) && world.smash.rulesOpen) {
         player.invulnTimer = Math.max(player.invulnTimer, 0.25)
         simDt = 0
       } else if (world.hitstopTimer > 0) {

@@ -35,11 +35,12 @@ import { type MapleWorld } from './world'
 import { getPlayerAttackDebugRect } from './world/combat'
 import { isSameInstancePeer } from './world/multiplayer'
 import { PVP_GLOBAL, PVP_MATCH } from './world/pvp_rules'
+import { KOTH_MATCH, KOTH_ZONES } from './world/smash/koth_rules'
 import {
   getSmashKnockTier,
-  SMASH_ARENA_MAP_ID,
-  SMASH_BLAST,
-  SMASH_MATCH
+  isArenaBattleMapId,
+  KOTH_ARENA_MAP_ID,
+  SMASH_BLAST
 } from './world/smash/smash_rules'
 import type { DebugHitboxRect, PlayerState } from './world/types'
 import { clamp, measureTextDisplayUnits, truncateDisplayName } from './world/utils'
@@ -712,7 +713,9 @@ function renderLocalPlayer(
 
     const heroProto = getHeroProto(p.heroId)
     let smashPlayer: (typeof world.smash.fighters)[number] | undefined
-    if (world.currentMap.id === SMASH_ARENA_MAP_ID) {
+    const inArenaBattle = isArenaBattleMapId(world.currentMap.id)
+    const inKothMap = world.currentMap.id === KOTH_ARENA_MAP_ID
+    if (inArenaBattle) {
       for (let fi = 0; fi < world.smash.fighters.length; fi++) {
         if (world.smash.fighters[fi].isPlayer) {
           smashPlayer = world.smash.fighters[fi]
@@ -721,14 +724,16 @@ function renderLocalPlayer(
       }
     }
     const smashPlayerTeamTag =
-      smashPlayer !== undefined && world.smash.matchType === 'team'
+      smashPlayer !== undefined && (world.smash.matchType === 'team' || inKothMap)
         ? smashPlayer.team === 'red'
           ? '[红] '
           : '[蓝] '
         : ''
     const playerText =
       smashPlayer !== undefined
-        ? `${smashPlayerTeamTag}${heroProto.name} ${Math.round(smashPlayer.knockPct)}%`
+        ? inKothMap
+          ? `${smashPlayerTeamTag}${heroProto.name}`
+          : `${smashPlayerTeamTag}${heroProto.name} ${Math.round(smashPlayer.knockPct)}%`
         : heroProto.name
     const playerLabelW =
       smashPlayer !== undefined
@@ -749,16 +754,26 @@ function renderLocalPlayer(
     }
     const isDebugInvuln = CONFIG.DEBUG.COMBAT_HITBOX && p.invulnTimer > 0
     const smashTier =
-      smashPlayer !== undefined ? getSmashKnockTier(smashPlayer.knockPct) : undefined
+      smashPlayer !== undefined && !inKothMap ? getSmashKnockTier(smashPlayer.knockPct) : undefined
+    const kothColorKey =
+      smashPlayer !== undefined && inKothMap
+        ? smashPlayer.team === 'red'
+          ? 'red'
+          : 'cyan'
+        : undefined
     const colorKey = isDebugInvuln
       ? 'debug'
-      : smashTier !== undefined
-        ? `smash:${smashTier}`
-        : 'cyan'
+      : kothColorKey !== undefined
+        ? kothColorKey
+        : smashTier !== undefined
+          ? `smash:${smashTier}`
+          : 'cyan'
     if (colorKey !== cache.colorKey) {
       cache.colorKey = colorKey
       if (isDebugInvuln) {
         playerCtrl.fontColor = c.gold
+      } else if (kothColorKey !== undefined) {
+        playerCtrl.fontColor = kothColorKey === 'red' ? c.red : c.cyan
       } else if (smashTier !== undefined) {
         playerCtrl.fontColor =
           smashTier === 'lethal'
@@ -792,7 +807,8 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
   let remoteRigCount = 0
   let remoteSlot = 0
 
-  const inSmashArena = world.currentMap.id === SMASH_ARENA_MAP_ID
+  const inSmashArena = isArenaBattleMapId(world.currentMap.id)
+  const inKothArena = world.currentMap.id === KOTH_ARENA_MAP_ID
   const remotes = world.mp.remotes
   for (let i = 0; i < remotes.length && remoteSlot < POOL.REMOTE_PLAYERS; i++) {
     const r = remotes[i]
@@ -883,6 +899,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       inSmashArena &&
       smashRemote !== undefined &&
       (world.smash.phase === 'countdown' || world.smash.phase === 'fighting')
+    const inSmashOnlyMatch = inSmashMatch && !inKothArena
     if (nameCtrl) {
       const rawName = r.name !== '' ? r.name : `P${r.pid}`
       if (inSmashMatch && smashRemote !== undefined) {
@@ -890,18 +907,28 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
         const pctVal = Math.round(smashRemote.knockPct)
         const tier = getSmashKnockTier(pctVal)
         const smashTeamTag =
-          world.smash.matchType === 'team' ? (smashRemote.team === 'red' ? '[红] ' : '[蓝] ') : ''
-        const labelText = `${smashTeamTag}${shortName} ${pctVal}%`
+          world.smash.matchType === 'team' || inKothArena
+            ? smashRemote.team === 'red'
+              ? '[红] '
+              : '[蓝] '
+            : ''
+        const labelText = inKothArena
+          ? `${smashTeamTag}${shortName}`
+          : `${smashTeamTag}${shortName} ${pctVal}%`
         const cKey =
           smashRemote.respawnInvulnTimer > 0
             ? 'cyan'
-            : tier === 'lethal'
-              ? 'red'
-              : tier === 'danger'
-                ? 'orange'
-                : tier === 'warn'
-                  ? 'gold'
-                  : 'white'
+            : inKothArena
+              ? smashRemote.team === 'red'
+                ? 'red'
+                : 'cyan'
+              : tier === 'lethal'
+                ? 'red'
+                : tier === 'danger'
+                  ? 'orange'
+                  : tier === 'warn'
+                    ? 'gold'
+                    : 'white'
         const cVal =
           cKey === 'cyan'
             ? c.cyan
@@ -999,9 +1026,9 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
     const barW = inSmashMatch ? 54 : 46
     const barH = 5
     const smashPctVal =
-      inSmashMatch && smashRemote !== undefined ? Math.round(smashRemote.knockPct) : 0
-    const smashTier = inSmashMatch ? getSmashKnockTier(smashPctVal) : 'safe'
-    const ratio = inSmashMatch
+      inSmashOnlyMatch && smashRemote !== undefined ? Math.round(smashRemote.knockPct) : 0
+    const smashTier = inSmashOnlyMatch ? getSmashKnockTier(smashPctVal) : 'safe'
+    const ratio = inSmashOnlyMatch
       ? clamp(smashPctVal / 200, 0, 1)
       : r.maxHp > 0
         ? Math.max(0, Math.min(1, r.hp / r.maxHp))
@@ -1016,7 +1043,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       hpFill.SetActive(ratio > 0)
       hpFill.SetAnchoredPosition(rcx - barW * 0.5 + 1, -(r.y - 11))
       hpFill.SetSizeDelta(Math.max(inSmashMatch ? 2 : 1, (barW - 2) * ratio), barH - 2)
-      const hpColor = inSmashMatch
+      const hpColor = inSmashOnlyMatch
         ? smashTier === 'lethal'
           ? C_SMASH_LETHAL
           : smashTier === 'danger'
@@ -1024,17 +1051,35 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
             : smashTier === 'warn'
               ? C_SMASH_WARN
               : C_SMASH_SAFE
-        : r.dead || (inPvpMatch && pvpSlot === 'red')
-          ? C_MP_HP_DEAD
-          : inPvpMatch && pvpSlot === 'blue'
-            ? C_MP_BLUE
-            : isHostPeer
-              ? C_MP_HP_HOST
-              : C_MP_HP_ALIVE
+        : inKothArena && smashRemote !== undefined
+          ? smashRemote.team === 'red'
+            ? C_MP_HP_DEAD
+            : C_MP_BLUE
+          : r.dead || (inPvpMatch && pvpSlot === 'red')
+            ? C_MP_HP_DEAD
+            : inPvpMatch && pvpSlot === 'blue'
+              ? C_MP_BLUE
+              : isHostPeer
+                ? C_MP_HP_HOST
+                : C_MP_HP_ALIVE
       hpFill.setFillColor(hpColor)
     }
-    s.remoteStaminaBgPool[remoteSlot]?.SetActive(false)
-    s.remoteStaminaFillPool[remoteSlot]?.SetActive(false)
+    const rHpRatio = r.maxHp > 0 ? clamp(r.hp / r.maxHp, 0, 1) : 0
+    const stBgR = s.remoteStaminaBgPool[remoteSlot]
+    const stFillR = s.remoteStaminaFillPool[remoteSlot]
+    if (inSmashOnlyMatch) {
+      stBgR?.SetActive(true)
+      stBgR?.SetAnchoredPosition(rcx - barW * 0.5, -(r.y - 6))
+      stBgR?.SetSizeDelta(barW, 3)
+      stBgR?.setFillColor(C_PVP_STAMINA_BG)
+      stFillR?.SetActive(rHpRatio > 0)
+      stFillR?.SetAnchoredPosition(rcx - barW * 0.5 + 1, -(r.y - 5))
+      stFillR?.SetSizeDelta(Math.max(1, (barW - 2) * rHpRatio), 2)
+      stFillR?.setFillColor(rHpRatio <= 0.3 ? C_PVP_BROKEN_FILL : C_MP_HP_ALIVE)
+    } else {
+      stBgR?.SetActive(false)
+      stFillR?.SetActive(false)
+    }
     remoteSlot += 1
   }
   const remoteRigCountBeforeAi = remoteRigCount
@@ -1144,8 +1189,8 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
     remoteSlot += 1
   }
 
-  // 悬崖击飞大乱斗：复用 REMOTE_PLAYERS 槽位渲染最多 3 名 AI 参战者与头顶击飞值
-  if (world.currentMap.id === SMASH_ARENA_MAP_ID) {
+  // 悬崖击飞大乱斗 / 矿脉抢点：复用 REMOTE_PLAYERS 槽位渲染最多 3 名 AI 参战者
+  if (inSmashArena) {
     for (let fi = 0; fi < world.smash.fighters.length && remoteSlot < POOL.REMOTE_PLAYERS; fi++) {
       const f = world.smash.fighters[fi]
       const aiActor = f.actor
@@ -1172,18 +1217,26 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       const nameCtrl = s.remoteNameCtrls[remoteSlot]
       if (nameCtrl) {
         const aiTeamTag =
-          world.smash.matchType === 'team' ? (f.team === 'red' ? '[红] ' : '[蓝] ') : ''
-        const labelText = `${aiTeamTag}${aiTag} ${pctVal}%`
+          world.smash.matchType === 'team' || inKothArena
+            ? f.team === 'red'
+              ? '[红] '
+              : '[蓝] '
+            : ''
+        const labelText = inKothArena ? `${aiTeamTag}${aiTag}` : `${aiTeamTag}${aiTag} ${pctVal}%`
         const cKey =
           f.respawnInvulnTimer > 0
             ? 'cyan'
-            : tier === 'lethal'
-              ? 'red'
-              : tier === 'danger'
-                ? 'orange'
-                : tier === 'warn'
-                  ? 'gold'
-                  : 'white'
+            : inKothArena
+              ? f.team === 'red'
+                ? 'red'
+                : 'cyan'
+              : tier === 'lethal'
+                ? 'red'
+                : tier === 'danger'
+                  ? 'orange'
+                  : tier === 'warn'
+                    ? 'gold'
+                    : 'white'
         const cVal =
           cKey === 'cyan'
             ? c.cyan
@@ -1210,7 +1263,8 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       }
       const barW = 54
       const barH = 5
-      const pctRatio = clamp(pctVal / 200, 0, 1)
+      const aiHpRatio = aiActor.maxHp > 0 ? clamp(aiActor.hp / aiActor.maxHp, 0, 1) : 0
+      const primaryRatio = inKothArena ? aiHpRatio : clamp(pctVal / 200, 0, 1)
       const hpBg = s.remoteHpBgPool[remoteSlot]
       const hpFill = s.remoteHpFillPool[remoteSlot]
       if (hpBg !== undefined) {
@@ -1220,36 +1274,41 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
         hpBg.setFillColor(C_MP_HP_BG)
       }
       if (hpFill !== undefined) {
-        hpFill.SetActive(pctRatio > 0)
+        hpFill.SetActive(primaryRatio > 0)
         hpFill.SetAnchoredPosition(acx - barW * 0.5 + 1, -(aiActor.y - 11))
-        hpFill.SetSizeDelta(Math.max(2, (barW - 2) * pctRatio), barH - 2)
+        hpFill.SetSizeDelta(Math.max(2, (barW - 2) * primaryRatio), barH - 2)
         hpFill.setFillColor(
-          tier === 'lethal'
-            ? C_SMASH_LETHAL
-            : tier === 'danger'
-              ? C_SMASH_DANGER
-              : tier === 'warn'
-                ? C_SMASH_WARN
-                : C_SMASH_SAFE
+          inKothArena
+            ? f.team === 'red'
+              ? C_MP_HP_DEAD
+              : C_MP_BLUE
+            : tier === 'lethal'
+              ? C_SMASH_LETHAL
+              : tier === 'danger'
+                ? C_SMASH_DANGER
+                : tier === 'warn'
+                  ? C_SMASH_WARN
+                  : C_SMASH_SAFE
         )
       }
       const stBg = s.remoteStaminaBgPool[remoteSlot]
       const stFill = s.remoteStaminaFillPool[remoteSlot]
-      const aiBroken = f.guardBrokenTimer > 0
-      const stRatio = aiBroken
-        ? clamp(f.guardBrokenTimer / SMASH_MATCH.GUARD_BREAK_STUN_SEC, 0, 1)
-        : clamp(f.guardStamina / SMASH_MATCH.GUARD_MAX_STAMINA, 0, 1)
-      if (stBg !== undefined) {
-        stBg.SetActive(true)
-        stBg.SetAnchoredPosition(acx - barW * 0.5, -(aiActor.y - 6))
-        stBg.SetSizeDelta(barW, 3)
-        stBg.setFillColor(C_PVP_STAMINA_BG)
-      }
-      if (stFill !== undefined) {
-        stFill.SetActive(stRatio > 0)
-        stFill.SetAnchoredPosition(acx - barW * 0.5 + 1, -(aiActor.y - 5))
-        stFill.SetSizeDelta(Math.max(1, (barW - 2) * stRatio), 2)
-        stFill.setFillColor(aiBroken ? C_PVP_BROKEN_FILL : C_PVP_DODGE_FILL)
+      if (!inKothArena) {
+        if (stBg !== undefined) {
+          stBg.SetActive(true)
+          stBg.SetAnchoredPosition(acx - barW * 0.5, -(aiActor.y - 6))
+          stBg.SetSizeDelta(barW, 3)
+          stBg.setFillColor(C_PVP_STAMINA_BG)
+        }
+        if (stFill !== undefined) {
+          stFill.SetActive(aiHpRatio > 0)
+          stFill.SetAnchoredPosition(acx - barW * 0.5 + 1, -(aiActor.y - 5))
+          stFill.SetSizeDelta(Math.max(1, (barW - 2) * aiHpRatio), 2)
+          stFill.setFillColor(aiHpRatio <= 0.3 ? C_PVP_BROKEN_FILL : C_MP_HP_ALIVE)
+        }
+      } else {
+        stBg?.SetActive(false)
+        stFill?.SetActive(false)
       }
       remoteSlot += 1
     }
@@ -1392,9 +1451,10 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
     emitFxBox(mapW - inset + 2, mapH * 0.5, 4, mapH, 0, 255, 110, 96, 210)
   }
 
-  if (world.currentMap.id === SMASH_ARENA_MAP_ID) {
+  if (isArenaBattleMapId(world.currentMap.id)) {
     const smash = world.smash
     const smNow = world.worldTime
+    const isKothFx = world.currentMap.id === KOTH_ARENA_MAP_ID
     // 1. 苍风弹簧垫：金属底座 + 发光风能条 + 交错上升双风标
     for (let si = 0; si < smash.springs.length; si++) {
       const sp = smash.springs[si]
@@ -1431,23 +1491,31 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
         )
       }
     }
-    // 2. 乱斗道具（分类型清晰像素剪影：狂风晶石 / 冲击爆弹 / 圣泉药瓶）
+    // 2. 乱斗道具（分类型清晰像素剪影：高爆炎弹 / 雷晶飞矛 / 狂风战魂 / 圣泉宝瓶）
     for (let oi = 0; oi < smash.orbs.length; oi++) {
       const orb = smash.orbs[oi]
       const oy = orb.y + Math.sin(orb.bobPhase) * 5
-      const col = orb.kind === 'gale' ? FXC.GOLD : orb.kind === 'bomb' ? FXC.BLOOD : FXC.EMERALD
+      const col =
+        orb.kind === 'gale'
+          ? FXC.GOLD
+          : orb.kind === 'bomb'
+            ? FXC.BLOOD
+            : orb.kind === 'lance'
+              ? FXC.ARCANE
+              : FXC.EMERALD
       const core =
         orb.kind === 'gale'
           ? FXC.GALE_LIGHT
           : orb.kind === 'bomb'
             ? FXC.FIRE_LIGHT
-            : FXC.BASTION_LIGHT
+            : orb.kind === 'lance'
+              ? [168, 132, 255]
+              : FXC.BASTION_LIGHT
       // 地面柔光柱 + 外圈微光，提高辨识度
-      emitShape(FX_IMG_CIRCLE, orb.x, oy, 46, 46, 0, col[0], col[1], col[2], 64)
-      emitShape(FX_IMG_RING, orb.x, oy, 38, 38, (smNow * 80) % 360, core[0], core[1], core[2], 145)
+      emitShape(FX_IMG_CIRCLE, orb.x, oy, 50, 50, 0, col[0], col[1], col[2], 74)
+      emitShape(FX_IMG_RING, orb.x, oy, 42, 42, (smNow * 80) % 360, core[0], core[1], core[2], 165)
 
       if (orb.kind === 'gale') {
-        // 狂风神力：黑边金青棱晶 + 双旋翼风矢
         emitFxBox(orb.x, oy, 22, 22, 45, 22, 24, 34, 245)
         emitFxBox(orb.x, oy, 18, 18, 45, 250, 204, 21, 255)
         emitFxBox(orb.x, oy, 10, 10, 45, 190, 250, 240, 255)
@@ -1466,8 +1534,24 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
             235
           )
         }
+      } else if (orb.kind === 'lance') {
+        // 雷晶飞矛：菱形枪身 + 青紫电芒枪尖 + 脉冲星芒
+        emitShape(FX_IMG_RECT, orb.x - 2, oy, 30, 7, -28, 30, 34, 68, 255)
+        emitShape(FX_IMG_RECT, orb.x - 2, oy, 26, 4, -28, 148, 198, 255, 255)
+        emitShape(FX_IMG_TRI, orb.x + 11, oy - 7, 13, 13, 62, 216, 180, 255, 255)
+        emitShape(
+          FX_IMG_STAR5,
+          orb.x + 12,
+          oy - 8,
+          12 + 3 * Math.sin(smNow * 18),
+          12 + 3 * Math.sin(smNow * 18),
+          (smNow * 220) % 360,
+          196,
+          244,
+          255,
+          245
+        )
       } else if (orb.kind === 'bomb') {
-        // 冲击爆弹：暗铁圆弹体 + 金属高光 + 斜插引信 + 闪烁火星
         emitShape(FX_IMG_CIRCLE, orb.x, oy + 2, 28, 28, 0, 18, 20, 28, 255)
         emitShape(FX_IMG_CIRCLE, orb.x, oy + 2, 22, 22, 0, 56, 62, 78, 255)
         emitShape(FX_IMG_CIRCLE, orb.x - 5, oy - 3, 6, 6, 0, 186, 198, 220, 230)
@@ -1486,7 +1570,6 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
           255
         )
       } else {
-        // 圣泉甘露：木塞瓶口 + 翠绿药瓶 + 亮薄荷液芯 + 气泡
         emitFxBox(orb.x, oy - 12, 10, 8, 0, 22, 32, 28, 255)
         emitFxBox(orb.x, oy - 14, 7, 4, 0, 182, 132, 74, 255)
         emitShape(FX_IMG_CIRCLE, orb.x, oy + 3, 26, 24, 0, 16, 48, 34, 255)
@@ -1495,16 +1578,157 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
         emitShape(FX_IMG_CIRCLE, orb.x - 4, oy - 1, 4, 4, 0, 255, 255, 255, 235)
       }
     }
-    // 3. 击飞失控头顶晕眩星标 + 边界红色警戒环
+    // 3. 持有道具随身光环/漂浮物 + 狂风/圣泉主动状态特效 + 击飞晕眩星标 + 边界红色警戒环
     if (smash.phase === 'fighting') {
       for (let fi = 0; fi < smash.fighters.length; fi++) {
         const f = smash.fighters[fi]
         if (!f.alive) continue
-        const fa = f.isPlayer ? world.player : f.actor
-        if (fa === undefined) continue
-        if (fa.actionState === 'hurt' && fa.knockbackTimer > 0.12) {
-          const fcx = fa.x + fa.w * 0.5
-          const fy = fa.y - 12
+        let fBox:
+          { x: number; y: number; w: number; h: number; facing: number; hurt: boolean } | undefined
+        if (f.isPlayer) {
+          fBox = {
+            x: world.player.x,
+            y: world.player.y,
+            w: world.player.w,
+            h: world.player.h,
+            facing: world.player.facing,
+            hurt: world.player.actionState === 'hurt' && world.player.knockbackTimer > 0.12
+          }
+        } else if (f.isRemote && f.pid !== undefined) {
+          for (let ri = 0; ri < world.mp.remotes.length; ri++) {
+            const rm = world.mp.remotes[ri]
+            if (rm.pid === f.pid && !rm.dead) {
+              fBox = {
+                x: rm.x,
+                y: rm.y,
+                w: rm.w,
+                h: rm.h,
+                facing: rm.facing,
+                hurt: rm.actionState === 'hurt'
+              }
+              break
+            }
+          }
+        } else if (f.actor !== undefined) {
+          fBox = {
+            x: f.actor.x,
+            y: f.actor.y,
+            w: f.actor.w,
+            h: f.actor.h,
+            facing: f.actor.facing,
+            hurt: f.actor.actionState === 'hurt' && f.actor.knockbackTimer > 0.12
+          }
+        }
+        if (fBox === undefined) continue
+        const fcx = fBox.x + fBox.w * 0.5
+        const fcy = fBox.y + fBox.h * 0.5
+
+        // 3.1 持握道具随身可见光环 + 绕身道具投影
+        if (f.heldOrb !== '') {
+          const ho = f.heldOrb
+          const orbitX = fcx + Math.cos(smNow * 3.6 + fi) * 28
+          const orbitY = fBox.y - 6 + Math.sin(smNow * 5.2 + fi) * 5
+          if (ho === 'bomb') {
+            emitShape(FX_IMG_RING, fcx, fBox.y + fBox.h - 2, 54, 18, 0, 249, 115, 22, 165)
+            emitShape(FX_IMG_CIRCLE, orbitX, orbitY, 17, 17, 0, 28, 30, 40, 245)
+            emitShape(
+              FX_IMG_STAR5,
+              orbitX + 4,
+              orbitY - 7,
+              9,
+              9,
+              (smNow * 240) % 360,
+              255,
+              130,
+              48,
+              255
+            )
+          } else if (ho === 'lance') {
+            emitShape(FX_IMG_RING, fcx, fBox.y + fBox.h - 2, 54, 18, 0, 125, 211, 252, 165)
+            const spX = fcx - fBox.facing * 20
+            emitShape(FX_IMG_RECT, spX, fcy - 6, 26, 5, fBox.facing * -22, 148, 198, 255, 245)
+            emitShape(
+              FX_IMG_TRI,
+              spX + fBox.facing * 11,
+              fcy - 10,
+              10,
+              10,
+              fBox.facing > 0 ? 68 : -68,
+              216,
+              180,
+              255,
+              255
+            )
+          } else if (ho === 'gale') {
+            emitShape(
+              FX_IMG_RING,
+              fcx,
+              fBox.y + fBox.h - 2,
+              58,
+              20,
+              (smNow * 140) % 360,
+              110,
+              231,
+              183,
+              195
+            )
+            emitFxBox(orbitX, orbitY, 12, 12, 45, 250, 204, 21, 245)
+            emitFxBox(orbitX, orbitY, 7, 7, 45, 167, 243, 208, 255)
+          } else {
+            emitShape(
+              FX_IMG_RING,
+              fcx,
+              fBox.y + fBox.h - 2,
+              58,
+              20,
+              (-smNow * 110) % 360,
+              52,
+              211,
+              153,
+              195
+            )
+            emitShape(FX_IMG_CIRCLE, orbitX, orbitY, 15, 15, 0, 52, 211, 153, 245)
+            emitShape(FX_IMG_STAR5, orbitX, orbitY, 9, 9, (smNow * 180) % 360, 254, 240, 138, 245)
+          }
+        }
+
+        // 3.2 解放后强效状态：狂风超载翼 / 圣泉减伤光环
+        if (f.galeBuffTimer > 0) {
+          emitShape(FX_IMG_RING, fcx, fcy, 74, 74, (smNow * 220) % 360, 110, 231, 183, 175)
+          emitShape(FX_IMG_RING, fcx, fcy, 58, 58, (-smNow * 260) % 360, 250, 204, 21, 155)
+          const wFlap = Math.sin(smNow * 18) * 10
+          emitShape(
+            FX_IMG_RECT,
+            fcx - fBox.facing * 20,
+            fcy - 10,
+            28,
+            8,
+            fBox.facing * (-32 + wFlap),
+            167,
+            243,
+            208,
+            215
+          )
+          emitShape(
+            FX_IMG_RECT,
+            fcx - fBox.facing * 20,
+            fcy + 6,
+            24,
+            7,
+            fBox.facing * (28 - wFlap),
+            250,
+            204,
+            21,
+            200
+          )
+        }
+        if (f.nectarBuffTimer > 0) {
+          emitShape(FX_IMG_CIRCLE, fcx, fcy, 62, 62, 0, 52, 211, 153, 44)
+          emitShape(FX_IMG_RING, fcx, fcy, 66, 66, (smNow * 120) % 360, 253, 224, 71, 175)
+        }
+
+        if (fBox.hurt) {
+          const fy = fBox.y - 12
           for (let di = 0; di < 2; di++) {
             const ang = smNow * 7.5 + di * Math.PI
             emitShape(
@@ -1525,13 +1749,65 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
       const pcx = world.player.x + world.player.w * 0.5
       const pcy = world.player.y + world.player.h * 0.5
       if (
-        pcx < SMASH_BLAST.LEFT + 95 ||
-        pcx > SMASH_BLAST.RIGHT - 95 ||
-        world.player.y + world.player.h > SMASH_BLAST.BOTTOM - 95 ||
-        pcy < SMASH_BLAST.TOP + 95
+        !isKothFx &&
+        (pcx < SMASH_BLAST.LEFT + 95 ||
+          pcx > SMASH_BLAST.RIGHT - 95 ||
+          world.player.y + world.player.h > SMASH_BLAST.BOTTOM - 95 ||
+          pcy < SMASH_BLAST.TOP + 95)
       ) {
         const warnA = Math.round(140 + 90 * Math.sin(smNow * 16))
         emitShape(FX_IMG_RING, pcx, pcy, 76, 76, (smNow * 180) % 360, 248, 82, 82, warnA)
+      }
+    }
+    // 4. 矿脉抢点：当前激活矿区光圈 + 切换前 5 秒下一个矿点预告框
+    if (isKothFx && (smash.phase === 'countdown' || smash.phase === 'fighting')) {
+      const k = smash.koth
+      const az = KOTH_ZONES[k.activeZoneIdx]
+      const zPulse = 0.72 + 0.28 * Math.sin(smNow * 5.2)
+      const zCol =
+        k.zoneState === 'red'
+          ? [239, 68, 68]
+          : k.zoneState === 'blue'
+            ? [56, 189, 248]
+            : k.zoneState === 'contested'
+              ? [250, 204, 21]
+              : [94, 234, 212]
+      const azCx = az.x + az.w * 0.5
+      const azBottom = az.y + az.h
+      emitFxBox(
+        azCx,
+        azBottom - az.h * 0.5,
+        az.w,
+        az.h,
+        0,
+        zCol[0],
+        zCol[1],
+        zCol[2],
+        Math.round(32 * zPulse)
+      )
+      emitFxBox(azCx, azBottom - 4, az.w, 6, 0, zCol[0], zCol[1], zCol[2], 230)
+      emitFxBox(az.x + 3, azBottom - az.h * 0.5, 5, az.h, 0, zCol[0], zCol[1], zCol[2], 210)
+      emitFxBox(az.x + az.w - 3, azBottom - az.h * 0.5, 5, az.h, 0, zCol[0], zCol[1], zCol[2], 210)
+      emitShape(
+        FX_IMG_STAR5,
+        azCx,
+        az.y - 16,
+        18,
+        18,
+        (smNow * 90) % 360,
+        zCol[0],
+        zCol[1],
+        zCol[2],
+        240
+      )
+      if (k.zoneTimer <= KOTH_MATCH.ZONE_PREVIEW_SEC) {
+        const nz = KOTH_ZONES[k.nextZoneIdx]
+        const preA = Math.round(80 + 70 * Math.sin(smNow * 10))
+        const nzCx = nz.x + nz.w * 0.5
+        const nzBottom = nz.y + nz.h
+        emitFxBox(nzCx, nzBottom - 3, nz.w, 4, 0, 253, 224, 71, preA)
+        emitFxBox(nz.x + 2, nzBottom - 48, 3, 96, 0, 253, 224, 71, preA)
+        emitFxBox(nz.x + nz.w - 2, nzBottom - 48, 3, 96, 0, 253, 224, 71, preA)
       }
     }
   }
@@ -1665,6 +1941,18 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
         38,
         Math.round(204 * fade)
       )
+    } else if (pr.kind === 'item_bomb') {
+      const spin = (pr.age * 420) % 360
+      emitShape(FX_IMG_CIRCLE, cx, cy, 40, 40, 0, 249, 115, 22, 95)
+      emitShape(FX_IMG_CIRCLE, cx, cy, 26, 26, 0, 24, 26, 36, 255)
+      emitShape(FX_IMG_CIRCLE, cx, cy, 18, 18, 0, 249, 115, 22, 235)
+      emitShape(FX_IMG_STAR5, cx - pr.facing * 12, cy - 6, 15, 15, spin, 254, 240, 138, 250)
+    } else if (pr.kind === 'item_lance') {
+      const pf = pr.facing
+      emitShape(FX_IMG_CIRCLE, cx, cy, 46, 28, 0, 125, 211, 252, 130)
+      emitShape(FX_IMG_RECT, cx - pf * 14, cy, 56, 10, 0, 168, 132, 255, 225)
+      emitShape(FX_IMG_RECT, cx - pf * 6, cy, 48, 5, 0, 224, 248, 255, 255)
+      emitShape(FX_IMG_TRI, cx + pf * 22, cy, 18, 18, pf > 0 ? 90 : -90, 255, 255, 255, 255)
     } else {
       const isBurst = pr.kind === 'burst_arrow'
       const isRip = pr.kind === 'riptide_arrow'
@@ -1761,6 +2049,85 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
           Math.round(210 * fade)
         )
       }
+    } else if (f.kind === 'item_bomb_blast') {
+      const sz = f.radius * 2 * (0.35 + 0.72 * p)
+      emitShape(
+        FX_IMG_CIRCLE,
+        f.x,
+        f.y,
+        sz * 0.9,
+        sz * 0.9,
+        0,
+        249,
+        115,
+        22,
+        Math.round(135 * fade)
+      )
+      emitShape(
+        FX_IMG_RING,
+        f.x,
+        f.y,
+        sz,
+        sz,
+        (p * 240) % 360,
+        254,
+        215,
+        102,
+        Math.round(240 * fade)
+      )
+      emitShape(
+        FX_IMG_STAR5,
+        f.x,
+        f.y,
+        sz * 0.72,
+        sz * 0.72,
+        (p * 180) % 360,
+        255,
+        120,
+        60,
+        Math.round(245 * fade)
+      )
+    } else if (f.kind === 'item_gale_burst' || f.kind === 'item_nectar_aura') {
+      const isGale = f.kind === 'item_gale_burst'
+      const sz = f.radius * 2 * (0.38 + 0.68 * p)
+      const col = isGale ? FXC.GALE_LIGHT : [52, 211, 153]
+      const rim = isGale ? [250, 204, 21] : [254, 240, 138]
+      emitShape(
+        FX_IMG_CIRCLE,
+        f.x,
+        f.y,
+        sz * 0.85,
+        sz * 0.85,
+        0,
+        col[0],
+        col[1],
+        col[2],
+        Math.round(95 * fade)
+      )
+      emitShape(
+        FX_IMG_RING,
+        f.x,
+        f.y,
+        sz,
+        sz,
+        (p * 200) % 360,
+        rim[0],
+        rim[1],
+        rim[2],
+        Math.round(225 * fade)
+      )
+      emitShape(
+        FX_IMG_STAR5,
+        f.x,
+        f.y,
+        sz * 0.52,
+        sz * 0.52,
+        (-p * 160) % 360,
+        255,
+        255,
+        255,
+        Math.round(220 * fade)
+      )
     } else {
       const sz = f.radius * 2 * (0.45 + 0.75 * p)
       emitShape(
@@ -1811,6 +2178,21 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
     const rcy = fa.y + fa.h * 0.42
     emitShape(FX_IMG_RING, rcx, rcy, 34, 34, (world.worldTime * 150) % 360, 56, 189, 248, 175)
     emitShape(FX_IMG_STAR5, rcx, rcy, 22, 22, (world.worldTime * 210) % 360, 186, 242, 255, 235)
+  }
+  if (world.pvp.phase === 'training' && world.pvp.ai.active) {
+    const aiActor = world.pvp.ai.actor
+    if (aiActor.riptideTimer > 0) {
+      const rcx = aiActor.x + aiActor.w * 0.5
+      const rcy = aiActor.y + aiActor.h * 0.42
+      emitShape(FX_IMG_RING, rcx, rcy, 34, 34, (world.worldTime * 150) % 360, 56, 189, 248, 175)
+      emitShape(FX_IMG_STAR5, rcx, rcy, 22, 22, (world.worldTime * 210) % 360, 186, 242, 255, 235)
+    }
+    if (world.player.riptideTimer > 0) {
+      const rcx = world.player.x + world.player.w * 0.5
+      const rcy = world.player.y + world.player.h * 0.42
+      emitShape(FX_IMG_RING, rcx, rcy, 34, 34, (world.worldTime * 150) % 360, 56, 189, 248, 175)
+      emitShape(FX_IMG_STAR5, rcx, rcy, 22, 22, (world.worldTime * 210) % 360, 186, 242, 255, 235)
+    }
   }
 
   s.used.bossFx = syncRotatedRigPool(s.bossFxPool, s.bossFxScratch, bossFxCount, s.used.bossFx)

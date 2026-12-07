@@ -71,11 +71,28 @@ import type {
   WorldContext
 } from '../types'
 import { aabbOverlap, addFloatingText, clamp, truncateDisplayName } from '../utils'
+import {
+  getKothSpawnPos,
+  resolveKothHitOnActor,
+  respawnKothFighter,
+  stepKothZonesAndScore
+} from './koth_logic'
+import {
+  createInitialKothState,
+  KOTH_MATCH,
+  KOTH_ORB_SPAWN_POINTS,
+  KOTH_SPRINGS
+} from './koth_rules'
 import { stepSmashAiFighter } from './smash_ai'
 import {
+  ARENA_HERO_PICK_SEC,
+  ARENA_MAP_ROLL_SEC,
   computeSmashKnockDelta,
   computeSmashLaunchVelocity,
   getSmashOrbLabel,
+  getSmashOrbShortVerb,
+  isArenaBattleMapId,
+  KOTH_ARENA_MAP_ID,
   SMASH_ARENA_MAP_ID,
   SMASH_BLAST,
   SMASH_MAIN_ISLAND,
@@ -84,6 +101,7 @@ import {
   SMASH_PREP_MAP_ID
 } from './smash_rules'
 import type {
+  ArenaMode,
   SmashDifficulty,
   SmashFighterState,
   SmashLobbyMember,
@@ -107,25 +125,38 @@ const SMASH_SPAWN_POSITIONS: readonly {
   readonly y: number
   readonly facing: 1 | -1
 }[] = [
-  { x: 760, y: 560, facing: 1 },
-  { x: 1160, y: 560, facing: -1 },
-  { x: 715, y: 410, facing: 1 },
-  { x: 1205, y: 410, facing: -1 }
+  { x: 1020, y: 630, facing: 1 },
+  { x: 1540, y: 630, facing: -1 },
+  { x: 1000, y: 465, facing: 1 },
+  { x: 1560, y: 465, facing: -1 }
 ]
 
 const ORB_SPAWN_POINTS: readonly { readonly x: number; readonly y: number }[] = [
-  { x: 960, y: 245 },
-  { x: 960, y: 525 },
-  { x: 715, y: 378 },
-  { x: 1205, y: 378 }
+  { x: 1280, y: 210 },
+  { x: 1280, y: 595 },
+  { x: 1000, y: 432 },
+  { x: 1560, y: 432 },
+  { x: 560, y: 515 },
+  { x: 2000, y: 515 }
 ]
 
 let claimedOrbIds: Record<number, boolean> = {}
 
-function createDefaultSprings(): SmashSpringPadState[] {
+function createDefaultSprings(arenaMode: ArenaMode = 'smash'): SmashSpringPadState[] {
+  if (arenaMode === 'koth') {
+    return KOTH_SPRINGS.map((sp) => ({
+      x: sp.x,
+      y: sp.y,
+      w: sp.w,
+      cdTimer: 0,
+      flashTimer: 0
+    }))
+  }
   return [
-    { x: 660, y: SMASH_MAIN_ISLAND.Y, w: 68, cdTimer: 0, flashTimer: 0 },
-    { x: 1260, y: SMASH_MAIN_ISLAND.Y, w: 68, cdTimer: 0, flashTimer: 0 }
+    { x: 890, y: SMASH_MAIN_ISLAND.Y, w: 68, cdTimer: 0, flashTimer: 0 },
+    { x: 1670, y: SMASH_MAIN_ISLAND.Y, w: 68, cdTimer: 0, flashTimer: 0 },
+    { x: 560, y: 550, w: 64, cdTimer: 0, flashTimer: 0 },
+    { x: 2000, y: 550, w: 64, cdTimer: 0, flashTimer: 0 }
   ]
 }
 
@@ -134,7 +165,11 @@ export function createInitialSmashState(): SmashState {
     hubOpen: false,
     onlineMode: false,
     inviterPid: 0,
+    arenaMode: 'smash',
+    selectedMapId: SMASH_ARENA_MAP_ID,
+    lastArenaMapId: '',
     phase: 'none',
+    flowTimer: 0,
     lobbyTab: 'config',
     rulesOpen: false,
     aiCount: 3,
@@ -148,12 +183,13 @@ export function createInitialSmashState(): SmashState {
     returnGroundY: 600,
     countdownTimer: 0,
     matchTimer: SMASH_MATCH.DURATION_SEC,
-    orbSpawnTimer: 10,
+    orbSpawnTimer: SMASH_MATCH.ORB_INITIAL_DELAY_SEC,
     nextOrbId: 1,
     nextElimOrder: 1,
     fighters: [],
     orbs: [],
-    springs: createDefaultSprings(),
+    springs: createDefaultSprings('smash'),
+    koth: createInitialKothState(),
     winnerSlot: -1,
     winnerTeam: '',
     koBannerText: '',
@@ -189,7 +225,7 @@ export function getSmashStartBlockReason(world: MapleWorld): string {
 
 function syncSmashLobbyMembers(world: MapleWorld): boolean {
   if (!world.smash.onlineMode || !isMultiplayerActive(world)) return false
-  if (world.currentMap.id !== SMASH_ARENA_MAP_ID && world.currentMap.id !== SMASH_PREP_MAP_ID) {
+  if (!isArenaBattleMapId(world.currentMap.id) && world.currentMap.id !== SMASH_PREP_MAP_ID) {
     return false
   }
   return syncArenaLobbyRoster(
@@ -244,7 +280,7 @@ function syncSmashPrepFighters(ctx: WorldContext): void {
 function sendLocalSmashSlot(ctx: WorldContext): void {
   const { world } = ctx
   if (!world.smash.onlineMode || !isMultiplayerActive(world)) return
-  if (world.currentMap.id !== SMASH_ARENA_MAP_ID && world.currentMap.id !== SMASH_PREP_MAP_ID) {
+  if (!isArenaBattleMapId(world.currentMap.id) && world.currentMap.id !== SMASH_PREP_MAP_ID) {
     return
   }
   const m = getLocalSmashLobbyMember(world)
@@ -262,24 +298,28 @@ export function isSmashFriendly(
 }
 
 function getSmashSpawnByRole(
+  arenaMode: ArenaMode,
   matchType: PvpMatchType,
   totalSlots: number,
   slot: number,
   team: SmashTeam,
   teamOrderIdx: number
 ): { readonly x: number; readonly y: number; readonly facing: 1 | -1 } {
+  if (arenaMode === 'koth') {
+    return getKothSpawnPos(team, teamOrderIdx)
+  }
   if (matchType === 'team') {
     if (team === 'red') {
       const sp = teamOrderIdx % 2 === 0 ? SMASH_SPAWN_POSITIONS[0] : SMASH_SPAWN_POSITIONS[2]
-      return { x: totalSlots === 2 && teamOrderIdx === 0 ? 740 : sp.x, y: sp.y, facing: 1 }
+      return { x: totalSlots === 2 && teamOrderIdx === 0 ? 1020 : sp.x, y: sp.y, facing: 1 }
     }
     if (team === 'blue') {
       const sp = teamOrderIdx % 2 === 0 ? SMASH_SPAWN_POSITIONS[1] : SMASH_SPAWN_POSITIONS[3]
-      return { x: totalSlots === 2 && teamOrderIdx === 0 ? 1180 : sp.x, y: sp.y, facing: -1 }
+      return { x: totalSlots === 2 && teamOrderIdx === 0 ? 1540 : sp.x, y: sp.y, facing: -1 }
     }
   }
   const sp = SMASH_SPAWN_POSITIONS[slot % SMASH_SPAWN_POSITIONS.length]
-  return { x: totalSlots === 2 && slot === 0 ? 740 : sp.x, y: sp.y, facing: sp.facing }
+  return { x: totalSlots === 2 && slot === 0 ? 1020 : sp.x, y: sp.y, facing: sp.facing }
 }
 
 export function getEffectiveSmashControllerPid(world: MapleWorld): number {
@@ -594,11 +634,15 @@ function createFighterEntry(
     knockPct: 0,
     maxKnockPct: 0,
     kos: 0,
+    kills: 0,
     deaths: 0,
+    capPoints: 0,
     alive: true,
     respawnTimer: 0,
     respawnInvulnTimer: 0,
     galeBuffTimer: 0,
+    heldOrb: '',
+    nectarBuffTimer: 0,
     lastAttackerSlot: -1,
     lastHitTime: -100,
     guardStamina: SMASH_MATCH.GUARD_MAX_STAMINA,
@@ -831,6 +875,21 @@ function broadcastSmashConfig(ctx: WorldContext): void {
   )
 }
 
+function broadcastSmashFlow(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (!smash.onlineMode || !isMultiplayerActive(world) || !isSmashController(world)) return
+  const mParts: string[] = []
+  for (let i = 0; i < smash.lobbyMembers.length; i++) {
+    const m = smash.lobbyMembers[i]
+    mParts.push(`${m.pid},${m.slot},${m.ready ? 1 : 0},${m.heroId}`)
+  }
+  const payload =
+    `${smash.phase}|${smash.selectedMapId}|${smash.arenaMode}|${smash.matchType}|` +
+    `${Math.round(smash.flowTimer * 100)}|${mParts.join(';')}`
+  mpSendPvpPacket(ctx, 0, 'sm_flow', payload, true)
+}
+
 function broadcastSmashState(ctx: WorldContext, urgent = false): void {
   const { world } = ctx
   const smash = world.smash
@@ -839,11 +898,14 @@ function broadcastSmashState(ctx: WorldContext, urgent = false): void {
   const fParts: string[] = []
   for (let i = 0; i < smash.fighters.length; i++) {
     const f = smash.fighters[i]
+    const fa = getFighterActor(world, f)
+    const hpVal = fa !== undefined ? Math.round(fa.hp) : 0
     fParts.push(
       `${f.slot},${f.pid ?? 0},${f.heroId},${cleanFieldText(f.name)},${f.stocks},${f.maxStocks},` +
         `${Math.round(f.knockPct)},${Math.round(f.maxKnockPct)},${f.kos},${f.deaths},${f.alive ? 1 : 0},` +
         `${Math.round(f.respawnTimer * 100)},${Math.round(f.respawnInvulnTimer * 100)},` +
-        `${Math.round(f.galeBuffTimer * 100)},${f.lastAttackerSlot},${f.eliminatedOrder},${f.team}`
+        `${Math.round(f.galeBuffTimer * 100)},${f.lastAttackerSlot},${f.eliminatedOrder},${f.team},` +
+        `${f.kills},${Math.round(f.capPoints)},${hpVal},${f.heldOrb},${Math.round(f.nectarBuffTimer * 100)}`
     )
   }
   const oParts: string[] = []
@@ -854,12 +916,17 @@ function broadcastSmashState(ctx: WorldContext, urgent = false): void {
     )
   }
 
+  const k = smash.koth
+  const kothStr =
+    `${Math.round(k.redScore * 10)},${Math.round(k.blueScore * 10)},${k.activeZoneIdx},` +
+    `${k.nextZoneIdx},${Math.round(k.zoneTimer * 100)},${k.zoneState},${k.overtime ? 1 : 0},${Math.round(k.overtimeTimer * 100)}`
+
   const timerVal = smash.phase === 'match_end' ? smash.returnLobbyTimer : smash.countdownTimer
   const payload =
     `${smash.phase}|${Math.round(timerVal * 100)}|${Math.round(smash.matchTimer * 100)}|` +
     `${smash.winnerSlot}|${smash.totalSlots}|${smash.maxStocks}|${smash.difficulty}|${smash.inviterPid}|` +
     `${cleanFieldText(smash.koBannerText)}|${fParts.join(';')}|${oParts.join(';')}|` +
-    `${smash.matchType}|${smash.winnerTeam}`
+    `${smash.matchType}|${smash.winnerTeam}|${smash.arenaMode}|${smash.selectedMapId}|${kothStr}`
   mpSendPvpPacket(ctx, 0, 'sm_st', payload, urgent)
 }
 
@@ -898,16 +965,22 @@ function setupSmashMatch(ctx: WorldContext): void {
 
   clearSmashArenaEntities(world)
   claimedOrbIds = {}
+  const isKoth = world.currentMap.id === KOTH_ARENA_MAP_ID
+  smash.arenaMode = isKoth ? 'koth' : 'smash'
+  smash.selectedMapId = world.currentMap.id
+  smash.lastArenaMapId = world.currentMap.id
+  if (isKoth) smash.matchType = 'team'
   smash.orbs = []
-  smash.springs = createDefaultSprings()
-  smash.orbSpawnTimer = 10
+  smash.springs = createDefaultSprings(smash.arenaMode)
+  smash.koth = createInitialKothState()
+  smash.orbSpawnTimer = SMASH_MATCH.ORB_INITIAL_DELAY_SEC
   smash.nextOrbId = 1
   smash.nextElimOrder = 1
   smash.winnerSlot = -1
   smash.winnerTeam = ''
   smash.koBannerText = ''
   smash.koBannerTimer = 0
-  smash.matchTimer = SMASH_MATCH.DURATION_SEC
+  smash.matchTimer = isKoth ? KOTH_MATCH.DURATION_SEC : SMASH_MATCH.DURATION_SEC
   smash.countdownTimer = SMASH_MATCH.COUNTDOWN_SEC
   smash.rulesOpen = false
   smash.phase = 'countdown'
@@ -920,11 +993,11 @@ function setupSmashMatch(ctx: WorldContext): void {
   let blueCountSoFar = 0
 
   if (!isOnline) {
-    const total = clamp(smash.totalSlots, 2, 4) as 2 | 3 | 4
+    const total = 4 as const
     smash.totalSlots = total
-    smash.aiCount = (total - 1) as 0 | 1 | 2 | 3
+    smash.aiCount = 3
     const pTeam: SmashTeam = smash.matchType === 'team' ? 'red' : 'ffa'
-    const pSp = getSmashSpawnByRole(smash.matchType, total, 0, pTeam, 0)
+    const pSp = getSmashSpawnByRole(smash.arenaMode, smash.matchType, total, 0, pTeam, 0)
     if (pTeam === 'red') redCountSoFar += 1
     resetPlayerForSmash(world, pSp.x, pSp.y, pSp.facing)
     fighters.push(
@@ -970,7 +1043,7 @@ function setupSmashMatch(ctx: WorldContext): void {
       if (team === 'red') redCountSoFar += 1
       else if (team === 'blue') blueCountSoFar += 1
       if (isLocal) {
-        const sp = getSmashSpawnByRole(smash.matchType, total, i, team, teamIdx)
+        const sp = getSmashSpawnByRole(smash.arenaMode, smash.matchType, total, i, team, teamIdx)
         resetPlayerForSmash(world, sp.x, sp.y, sp.facing)
       }
       fighters.push(
@@ -1000,7 +1073,14 @@ function setupSmashMatch(ctx: WorldContext): void {
     const teamIdx = team === 'red' ? redCountSoFar : team === 'blue' ? blueCountSoFar : slot
     if (team === 'red') redCountSoFar += 1
     else if (team === 'blue') blueCountSoFar += 1
-    const sp = getSmashSpawnByRole(smash.matchType, smash.totalSlots, slot, team, teamIdx)
+    const sp = getSmashSpawnByRole(
+      smash.arenaMode,
+      smash.matchType,
+      smash.totalSlots,
+      slot,
+      team,
+      teamIdx
+    )
     const actor = createSmashAiActor(hid, sp.x, sp.y, sp.facing)
     const label = `AI${i + 1}·${getHeroProto(hid).name}`
     const proxy = createSmashProxyEntity(
@@ -1038,10 +1118,62 @@ function setupSmashMatch(ctx: WorldContext): void {
   world.playSfx('uiClick')
 }
 
+function startArenaMapRoll(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  const isOnline = smash.onlineMode && isMultiplayerActive(world)
+  const pickedMap = Math.random() < 0.5 ? SMASH_ARENA_MAP_ID : KOTH_ARENA_MAP_ID
+  smash.selectedMapId = pickedMap
+  smash.arenaMode = pickedMap === KOTH_ARENA_MAP_ID ? 'koth' : 'smash'
+  smash.matchType = smash.arenaMode === 'koth' ? 'team' : 'ffa'
+  smash.prepSparring = false
+  smash.rulesOpen = false
+  smash.phase = 'map_roll'
+  smash.flowTimer = ARENA_MAP_ROLL_SEC
+  if (isOnline) {
+    syncSmashLobbyMembers(world)
+    reassignMembersForMatchType(smash.lobbyMembers, smash.matchType, true)
+    broadcastSmashConfig(ctx)
+    broadcastSmashFlow(ctx)
+  }
+  world.playSfx('uiClick')
+}
+
+function enterHeroPickPhase(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  const isOnline = smash.onlineMode && isMultiplayerActive(world)
+  smash.phase = 'hero_pick'
+  smash.flowTimer = ARENA_HERO_PICK_SEC
+  if (isOnline) {
+    for (let i = 0; i < smash.lobbyMembers.length; i++) {
+      smash.lobbyMembers[i].ready = false
+    }
+    broadcastSmashFlow(ctx)
+  }
+  world.playSfx('uiClick')
+}
+
+function launchRolledArena(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  const targetMap = isArenaBattleMapId(smash.selectedMapId)
+    ? smash.selectedMapId
+    : SMASH_ARENA_MAP_ID
+  const sx = targetMap === KOTH_ARENA_MAP_ID ? 1200 : SMASH_MAIN_ISLAND.CENTER_X
+  const sy = targetMap === KOTH_ARENA_MAP_ID ? KOTH_MATCH.SPAWN_Y : SMASH_MAIN_ISLAND.Y
+  smash.prepSparring = true
+  if (smash.onlineMode && isMultiplayerActive(world)) {
+    mpSendPvpPacket(ctx, 0, 'sm_go', `${world.mp.instanceId},${targetMap}`, true)
+  }
+  ctx.requestMapLoad?.(targetMap, sx, sy)
+}
+
 export function smashOnMapLoaded(ctx: WorldContext): void {
   const { world } = ctx
   const smash = world.smash
   if (world.currentMap.id === SMASH_PREP_MAP_ID) {
+    const resumeMapRoll = smash.phase === 'map_roll' && !isMultiplayerActive(world)
     smash.hubOpen = false
     smash.rulesOpen = false
     smash.winnerTeam = ''
@@ -1069,36 +1201,49 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
       } else {
         mpSendPvpPacket(ctx, getEffectiveSmashControllerPid(world), 'sm_req', '1', true)
       }
-      world.showToast('已进入备战大厅！30秒后正式开战，可切角、看规则、与对手热身对打', 'info', 3.4)
+      world.showToast('已进入备战大厅！即将随机抽图并选角开战', 'info', 3.0)
     } else {
       smash.onlineMode = false
       smash.inviterPid = 0
       smash.prepSparring = false
       smash.prepCountdownTimer = 0
-      smash.phase = 'lobby'
-      smash.lobbyTab = 'config'
-      smash.totalSlots = clamp(smash.totalSlots, 2, 4) as 2 | 3 | 4
-      smash.aiCount = (smash.totalSlots - 1) as 0 | 1 | 2 | 3
-      world.showToast('欢迎来到悬崖大乱斗！可配置 AI 对战，或关闭弹窗在备战区热身', 'info', 3.0)
+      smash.totalSlots = 4
+      smash.aiCount = 3
+      if (resumeMapRoll) {
+        startArenaMapRoll(ctx)
+      } else {
+        smash.phase = 'lobby'
+        smash.lobbyTab = 'config'
+        world.showToast('4 人竞技大厅就绪：随机抽图 → 选角色 → 开战！', 'info', 3.0)
+      }
     }
     return
   }
 
-  if (world.currentMap.id === SMASH_ARENA_MAP_ID) {
+  if (isArenaBattleMapId(world.currentMap.id)) {
+    const isKoth = world.currentMap.id === KOTH_ARENA_MAP_ID
     const fromPrep = smash.prepSparring
     smash.hubOpen = false
     smash.prepSparring = false
     smash.prepCountdownTimer = 0
+    smash.arenaMode = isKoth ? 'koth' : 'smash'
+    smash.selectedMapId = world.currentMap.id
+    smash.matchType = isKoth ? 'team' : 'ffa'
     smash.lobbyTab = 'config'
     smash.rulesOpen = false
     smash.winnerTeam = ''
     smash.orbs = []
-    smash.springs = createDefaultSprings()
+    smash.springs = createDefaultSprings(smash.arenaMode)
+    smash.koth = createInitialKothState()
     smash.fighters = []
     smash.syncAccum = 0
     clearSmashArenaEntities(world)
     claimedOrbIds = {}
-    resetPlayerForSmash(world, SMASH_MAIN_ISLAND.CENTER_X, SMASH_MAIN_ISLAND.Y)
+    resetPlayerForSmash(
+      world,
+      isKoth ? 1200 : SMASH_MAIN_ISLAND.CENTER_X,
+      isKoth ? KOTH_MATCH.SPAWN_Y : SMASH_MAIN_ISLAND.Y
+    )
 
     if (smash.onlineMode && isMultiplayerActive(world)) {
       syncSmashLobbyMembers(world)
@@ -1124,8 +1269,8 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
     } else {
       smash.onlineMode = false
       smash.inviterPid = 0
-      smash.totalSlots = clamp(smash.totalSlots, 2, 4) as 2 | 3 | 4
-      smash.aiCount = (smash.totalSlots - 1) as 0 | 1 | 2 | 3
+      smash.totalSlots = 4
+      smash.aiCount = 3
       setupSmashMatch(ctx)
     }
     return
@@ -1190,47 +1335,102 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
 
   const isOnline = smash.onlineMode && isMultiplayerActive(world)
 
-  if (action.type === 'switch_hero') {
-    if (smash.phase !== 'lobby' && !smash.prepSparring) return
-    if (isOnline) {
-      const busy = world.player.actionState !== 'idle' && world.player.actionState !== 'run'
-      if (busy) {
-        world.playSfx('uiError')
-        return
-      }
-      world.switchHero()
-      recalcPlayerStats(world.player, true, world)
-      const localM = getLocalSmashLobbyMember(world)
-      if (localM !== undefined) {
-        localM.heroId = world.player.heroId as HeroId
-      }
-      sendLocalSmashSlot(ctx)
-      if (isSmashController(world)) broadcastSmashConfig(ctx)
+  if (action.type === 'select_hero') {
+    if (smash.phase !== 'lobby' && smash.phase !== 'hero_pick' && !smash.prepSparring) return
+    const busy =
+      smash.phase !== 'hero_pick' &&
+      world.player.actionState !== 'idle' &&
+      world.player.actionState !== 'run'
+    if (busy) {
+      world.playSfx('uiError')
       return
     }
-    const busy = world.player.actionState !== 'idle' && world.player.actionState !== 'run'
+    world.switchHero(action.heroId)
+    recalcPlayerStats(world.player, true, world)
+    if (isOnline) {
+      const localM = getLocalSmashLobbyMember(world)
+      if (localM !== undefined) localM.heroId = world.player.heroId as HeroId
+      sendLocalSmashSlot(ctx)
+      if (isSmashController(world)) broadcastSmashConfig(ctx)
+    }
+    return
+  }
+
+  if (action.type === 'roll_random_map') {
+    if (isOnline && !isSmashController(world)) {
+      world.playSfx('uiError')
+      return
+    }
+    startArenaMapRoll(ctx)
+    return
+  }
+
+  if (action.type === 'skip_map_roll') {
+    if (smash.phase !== 'map_roll') return
+    if (isOnline && !isSmashController(world)) return
+    enterHeroPickPhase(ctx)
+    return
+  }
+
+  if (action.type === 'next_match') {
+    if (isOnline) return
+    smash.phase = 'map_roll'
+    ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
+    return
+  }
+
+  if (action.type === 'exit_game') {
+    world.requestExitStage()
+    return
+  }
+
+  if (action.type === 'switch_hero') {
+    if (smash.phase !== 'lobby' && smash.phase !== 'hero_pick' && !smash.prepSparring) return
+    const busy =
+      smash.phase !== 'hero_pick' &&
+      world.player.actionState !== 'idle' &&
+      world.player.actionState !== 'run'
     if (busy) {
       world.playSfx('uiError')
       return
     }
     world.switchHero()
     recalcPlayerStats(world.player, true, world)
+    if (isOnline) {
+      const localM = getLocalSmashLobbyMember(world)
+      if (localM !== undefined) localM.heroId = world.player.heroId as HeroId
+      sendLocalSmashSlot(ctx)
+      if (isSmashController(world)) broadcastSmashConfig(ctx)
+    }
     return
   }
 
   if (action.type === 'toggle_ready') {
-    if (smash.phase !== 'lobby' || !isOnline) return
+    if (smash.phase === 'hero_pick' && !isOnline) {
+      launchRolledArena(ctx)
+      return
+    }
+    if ((smash.phase !== 'lobby' && smash.phase !== 'hero_pick') || !isOnline) return
     const localM = getLocalSmashLobbyMember(world)
     if (localM === undefined) return
     localM.ready = !localM.ready
     world.playSfx('uiClick')
     sendLocalSmashSlot(ctx)
-    if (isSmashController(world)) broadcastSmashConfig(ctx)
+    if (isSmashController(world)) {
+      broadcastSmashConfig(ctx)
+      if (smash.phase === 'hero_pick') broadcastSmashFlow(ctx)
+    }
     return
   }
 
   if (action.type === 'join_red' || action.type === 'join_blue') {
-    if (smash.phase !== 'lobby' || !isOnline || smash.matchType !== 'team') return
+    if (
+      (smash.phase !== 'lobby' && smash.phase !== 'hero_pick') ||
+      !isOnline ||
+      smash.matchType !== 'team'
+    ) {
+      return
+    }
     const localM = getLocalSmashLobbyMember(world)
     if (localM === undefined) return
     const nextSlot = action.type === 'join_red' ? 'red' : 'blue'
@@ -1239,7 +1439,10 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
       localM.ready = false
       world.playSfx('uiClick')
       sendLocalSmashSlot(ctx)
-      if (isSmashController(world)) broadcastSmashConfig(ctx)
+      if (isSmashController(world)) {
+        broadcastSmashConfig(ctx)
+        if (smash.phase === 'hero_pick') broadcastSmashFlow(ctx)
+      }
     }
     return
   }
@@ -1349,10 +1552,7 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
   }
   if (action.type === 'start_match') {
     if (world.currentMap.id === SMASH_PREP_MAP_ID) {
-      if (isOnline) {
-        mpSendPvpPacket(ctx, 0, 'sm_go', `${world.mp.instanceId}`, true)
-      }
-      ctx.requestMapLoad?.(SMASH_ARENA_MAP_ID, 960, 560)
+      startArenaMapRoll(ctx)
       return
     }
     if (isOnline && smash.phase === 'lobby') {
@@ -1428,7 +1628,7 @@ function emitLocalSmashDmgAck(
     `${victimSlot},${attackerSlot},${Math.round(victim.knockPct)},${Math.round(victim.maxKnockPct)},` +
     `${res.delta},${res.hitResult === 2 ? 1 : 0},${res.blocked ? 1 : 0},${res.guardBreak ? 1 : 0},` +
     `${Math.round(actor.x)},${Math.round(actor.y)},${Math.round(actor.vx)},${Math.round(actor.vy)},` +
-    `${actor.grounded ? 1 : 0},${actor.actionState},${ackStunCs},${ackPSeq},${hitSeq},${nextSmashDmgSeq}`
+    `${actor.grounded ? 1 : 0},${actor.actionState},${ackStunCs},${ackPSeq},${hitSeq},${nextSmashDmgSeq},${Math.round(actor.hp)}`
   mpSendSmashDmgPacket(ctx, attackerPid, payload)
 }
 
@@ -1466,6 +1666,27 @@ function resolveIncomingHitOnActor(
   if (!defender.alive || defender.respawnInvulnTimer > 0) {
     return { hitResult: 0, delta: 0, blocked: false, guardBreak: false }
   }
+  if (smash.arenaMode === 'koth' && world.currentMap.id === KOTH_ARENA_MAP_ID) {
+    const kr = resolveKothHitOnActor(
+      ctx,
+      attackerSlot,
+      atkHeroId,
+      atkStats,
+      atkCx,
+      atkActorForSp,
+      defender,
+      defActor,
+      moveKey,
+      mult,
+      knockX,
+      knockDir,
+      launchY,
+      sourceKind,
+      forceCrit,
+      hasGale
+    )
+    return { hitResult: kr.hitResult, delta: kr.dmg, blocked: false, guardBreak: kr.killed }
+  }
 
   const defCx = defActor.x + defActor.w * 0.5
   const dmgRes = computePvpDamage(
@@ -1486,12 +1707,33 @@ function resolveIncomingHitOnActor(
     return { hitResult: 0, delta: 0, blocked: false, guardBreak: false }
   }
 
+  const defHooks = getHeroKit(defActor.heroId).hooks
+  defHooks.onIncomingHit?.(
+    {
+      world,
+      player: defActor,
+      enterAction: () => {},
+      canCancel: () => false,
+      playSfx: (k) => world.playSfx(k),
+      floatText: (t, k, oy = -26) => addFloatingText(world, defCx, defActor.y + oy, t, k),
+      recalcStats: () => {},
+      getPlaybackScale: () => 1,
+      isCombatBusy: () => false,
+      hasSameMapPeers: () => false,
+      spawnHeroProjectile: () => {},
+      spawnHeroField: () => {},
+      applyGaleSuction: () => {}
+    },
+    dmgRes.dmg,
+    atkCx
+  )
+
   const counterHit = isFighterCounterHitWindow(
     defActor.heroId,
     defActor.actionState,
     defActor.actionTime
   )
-  const delta = computeSmashKnockDelta(
+  let delta = computeSmashKnockDelta(
     mult,
     sourceKind,
     dmgRes.isCrit,
@@ -1500,6 +1742,24 @@ function resolveIncomingHitOnActor(
     false,
     isMultiHit
   )
+  const nectarReduce = defender.nectarBuffTimer > 0 ? SMASH_MATCH.NECTAR_DMG_REDUCE : 1
+  if (nectarReduce < 1) {
+    delta = Math.max(1, Math.round(delta * nectarReduce))
+  }
+
+  let hpBreak = false
+  if (world.currentMap.id === SMASH_ARENA_MAP_ID && smash.phase === 'fighting') {
+    const smashHpDmg = Math.max(
+      1,
+      Math.round(dmgRes.dmg * (hasGale ? SMASH_MATCH.GALE_DMG_MULT : 1) * nectarReduce)
+    )
+    defActor.hp = Math.max(0, defActor.hp - smashHpDmg)
+    if (defActor.hp <= 0) {
+      hpBreak = true
+      defActor.hp = defActor.maxHp
+      delta += SMASH_MATCH.HP_BREAK_BONUS_PCT
+    }
+  }
 
   defender.knockPct = clamp(defender.knockPct + delta, 0, SMASH_MATCH.MAX_KNOCK_PCT)
   defender.maxKnockPct = Math.max(defender.maxKnockPct, defender.knockPct)
@@ -1516,40 +1776,68 @@ function resolveIncomingHitOnActor(
     defender.knockPct,
     hasGale
   )
-  const defHooks = getHeroKit(defActor.heroId).hooks
-  const knockMult = defHooks.getIncomingKnockMult?.(defActor) ?? 1
-  const hasSuperArmor = defHooks.isHurtSuperArmor?.(defActor) === true
+  const knockMult = (defHooks.getIncomingKnockMult?.(defActor) ?? 1) * nectarReduce
+  const hasSuperArmor = defHooks.isHurtSuperArmor?.(defActor) === true && !hpBreak
 
   defActor.vx = knockDir * launch.vx * knockMult
-  if (launch.vy < 0) {
-    defActor.vy = launch.vy * knockMult
+  if (launch.vy < 0 || hpBreak) {
+    const rawVy = launch.vy < 0 ? launch.vy * knockMult : -280
+    defActor.vy = hpBreak ? Math.min(rawVy, -280) : rawVy
     defActor.grounded = false
   }
   defActor.hurtBlinkTimer = CONFIG.PLAYER.HURT_BLINK_SEC
   if (!hasSuperArmor) {
-    enterFighterHurtState(defActor, launch.hitstun)
+    const baseStun =
+      moveKey === 'item_lance'
+        ? Math.max(launch.hitstun, SMASH_MATCH.LANCE_STUN_SEC)
+        : launch.hitstun
+    enterFighterHurtState(defActor, hpBreak ? SMASH_MATCH.HP_BREAK_STUN_SEC : baseStun)
     defActor.trailSamples.length = 0
+    defHooks.onHurtInterrupt?.(
+      {
+        world,
+        player: defActor,
+        enterAction: () => {},
+        canCancel: () => false,
+        playSfx: (k) => world.playSfx(k),
+        floatText: () => {},
+        recalcStats: () => {},
+        getPlaybackScale: () => 1,
+        isCombatBusy: () => false,
+        hasSameMapPeers: () => false,
+        spawnHeroProjectile: () => {},
+        spawnHeroField: () => {},
+        applyGaleSuction: () => {}
+      },
+      false
+    )
   }
 
   if (atkActorForSp !== undefined) {
     atkActorForSp.sp = Math.min(atkActorForSp.maxSp, atkActorForSp.sp + 10)
   }
 
-  world.playSfx(dmgRes.isCrit || counterHit ? 'hitCrit' : 'hitNormal')
+  world.playSfx(dmgRes.isCrit || counterHit || hpBreak ? 'hitCrit' : 'hitNormal')
   if (defender.isPlayer || attackerSlot === getLocalSmashFighter(smash)?.slot) {
-    world.shakeAmp = Math.max(world.shakeAmp, defender.knockPct >= 120 ? 5.2 : 2.6)
+    world.shakeAmp = Math.max(world.shakeAmp, hpBreak || defender.knockPct >= 120 ? 5.2 : 2.6)
     world.shakeTimer = Math.max(world.shakeTimer, 0.1)
   }
 
-  const pctTag = dmgRes.isCrit ? `暴击 +${delta}%!` : counterHit ? `破招 +${delta}%` : `+${delta}%`
+  const pctTag = hpBreak
+    ? `✕ 血量击溃 +${delta}%!`
+    : dmgRes.isCrit
+      ? `暴击 +${delta}%!`
+      : counterHit
+        ? `破招 +${delta}%`
+        : `+${delta}%`
   addFloatingText(
     world,
     defCx,
     defActor.y - 16,
     pctTag,
-    dmgRes.isCrit || defender.knockPct >= 140 ? 'crit' : 'playerHit'
+    hpBreak || dmgRes.isCrit || defender.knockPct >= 140 ? 'crit' : 'playerHit'
   )
-  return { hitResult: dmgRes.isCrit ? 2 : 1, delta, blocked: false, guardBreak: false }
+  return { hitResult: dmgRes.isCrit ? 2 : 1, delta, blocked: false, guardBreak: hpBreak }
 }
 
 /**
@@ -1623,39 +1911,57 @@ function applySmashHit(
           defender.respawnInvulnTimer <= 0 &&
           !isFighterEscapeOrSuperState(remote.actionState, remote.pvpStatusTag)
         ) {
-          const predDelta = computeSmashKnockDelta(
-            mult,
-            sourceKind,
-            forceCrit,
-            false,
-            attacker.galeBuffTimer > 0,
-            false,
-            isMultiHit
-          )
-          const predPct = clamp(defender.knockPct + predDelta, 0, SMASH_MATCH.MAX_KNOCK_PCT)
-          const atkHeroId: HeroId =
-            atkActor !== undefined && isHeroId(atkActor.heroId) ? atkActor.heroId : attacker.heroId
-          const launch = computeSmashLaunchVelocity(
-            atkHeroId,
-            remote.heroId,
-            moveKey,
-            knockX,
-            launchY,
-            sourceKind,
-            predPct,
-            attacker.galeBuffTimer > 0
-          )
-          applyRemoteOptimisticPvpHit(
-            world,
-            remote,
-            knockDir * launch.vx,
-            launch.vy,
-            launch.vy < 0,
-            false,
-            0,
-            launch.hitstun,
-            hitSeq
-          )
+          if (smash.arenaMode === 'koth') {
+            const kothVx = knockDir * Math.min(knockX * 0.45, 220)
+            const kothVy = launchY < 0 ? Math.max(launchY * 0.4, -180) : 0
+            applyRemoteOptimisticPvpHit(
+              world,
+              remote,
+              kothVx,
+              kothVy,
+              kothVy < 0,
+              false,
+              0,
+              0.24,
+              hitSeq
+            )
+          } else {
+            const predDelta = computeSmashKnockDelta(
+              mult,
+              sourceKind,
+              forceCrit,
+              false,
+              attacker.galeBuffTimer > 0,
+              false,
+              isMultiHit
+            )
+            const predPct = clamp(defender.knockPct + predDelta, 0, SMASH_MATCH.MAX_KNOCK_PCT)
+            const atkHeroId: HeroId =
+              atkActor !== undefined && isHeroId(atkActor.heroId)
+                ? atkActor.heroId
+                : attacker.heroId
+            const launch = computeSmashLaunchVelocity(
+              atkHeroId,
+              remote.heroId,
+              moveKey,
+              knockX,
+              launchY,
+              sourceKind,
+              predPct,
+              attacker.galeBuffTimer > 0
+            )
+            applyRemoteOptimisticPvpHit(
+              world,
+              remote,
+              knockDir * launch.vx,
+              launch.vy,
+              launch.vy < 0,
+              false,
+              0,
+              launch.hitstun,
+              hitSeq
+            )
+          }
           syncSmashProxies(ctx)
         }
       }
@@ -1916,6 +2222,10 @@ export function smashCheckHeroProjectileHit(ctx: WorldContext, pr: HeroProjectil
     if (fa === undefined || !aabbOverlap(pr.x, pr.y, pr.w, pr.h, fa.x, fa.y, fa.w, fa.h)) continue
     pr.hitUids[f.slot] = true
     hitAny = true
+    if (pr.kind === 'item_bomb') {
+      smashExplodeItemBomb(ctx, ownerSlot, pr.x + pr.w * 0.5, pr.y + pr.h * 0.5)
+      break
+    }
     const ripBonus =
       pr.applyRiptide === true || pr.triggerRiptide === true
         ? smashTriggerRiptideOnSlot(
@@ -2009,6 +2319,8 @@ function triggerFighterKo(ctx: WorldContext, f: SmashFighterState): void {
   f.stocks = Math.max(0, f.stocks - 1)
   f.deaths += 1
   f.galeBuffTimer = 0
+  f.nectarBuffTimer = 0
+  f.heldOrb = ''
   f.respawnTimer = f.stocks > 0 ? SMASH_MATCH.RESPAWN_DELAY_SEC : 0
   if (f.stocks <= 0) {
     f.eliminatedOrder = smash.nextElimOrder
@@ -2065,6 +2377,8 @@ function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
   f.dodgeChainCount = 0
   f.dodgeChainResetTimer = 0
   f.riptideTimer = 0
+  f.heldOrb = ''
+  f.nectarBuffTimer = 0
   f.respawnInvulnTimer = SMASH_MATCH.RESPAWN_INVULN_SEC
 
   const actor = getFighterActor(world, f)
@@ -2096,9 +2410,11 @@ function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
 
 function spawnSmashOrb(smash: SmashState): void {
   if (smash.orbs.length >= SMASH_MATCH.MAX_ORBS) return
-  const pt = ORB_SPAWN_POINTS[Math.floor(Math.random() * ORB_SPAWN_POINTS.length)]
+  const pts = smash.arenaMode === 'koth' ? KOTH_ORB_SPAWN_POINTS : ORB_SPAWN_POINTS
+  const pt = pts[Math.floor(Math.random() * pts.length)]
   const roll = Math.random()
-  const kind: SmashOrbKind = roll < 0.38 ? 'gale' : roll < 0.72 ? 'bomb' : 'nectar'
+  const kind: SmashOrbKind =
+    roll < 0.28 ? 'bomb' : roll < 0.54 ? 'lance' : roll < 0.78 ? 'gale' : 'nectar'
   smash.orbs.push({
     id: smash.nextOrbId,
     kind,
@@ -2111,76 +2427,282 @@ function spawnSmashOrb(smash: SmashState): void {
   smash.nextOrbId += 1
 }
 
+export function smashExplodeItemBomb(
+  ctx: WorldContext,
+  ownerSlot: number,
+  bx: number,
+  by: number
+): void {
+  const { world } = ctx
+  const smash = world.smash
+  const owner = getFighterBySlot(smash, ownerSlot)
+  world.heroFields.push({
+    kind: 'item_bomb_blast',
+    x: bx,
+    y: by,
+    radius: SMASH_MATCH.BOMB_RADIUS,
+    age: 0,
+    maxAge: 0.42,
+    ownerSlot: -1,
+    healAccum: 0
+  })
+  addFloatingText(world, bx, by - 26, '✦ 炎弹轰爆!', 'crit')
+  world.playSfx('hitCrit')
+  world.shakeAmp = Math.max(world.shakeAmp, 8.2)
+  world.shakeTimer = Math.max(world.shakeTimer, 0.2)
+
+  for (let ti = 0; ti < smash.fighters.length; ti++) {
+    const tf = smash.fighters[ti]
+    if (tf.slot === ownerSlot || !tf.alive) continue
+    if (owner !== undefined && isSmashFriendly(smash, owner, tf)) continue
+    const tb = getFighterHitBox(world, tf)
+    if (tb === undefined) continue
+    const tcx = tb.x + tb.w * 0.5
+    const tcy = tb.y + tb.h * 0.5
+    const bdx = tcx - bx
+    const bdy = tcy - by
+    if (bdx * bdx + bdy * bdy <= SMASH_MATCH.BOMB_RADIUS * SMASH_MATCH.BOMB_RADIUS) {
+      const dir: 1 | -1 = bdx >= 0 ? 1 : -1
+      applySmashHit(ctx, ownerSlot, tf.slot, 'item_bomb', 2.8, 76, dir, -340, 'skill', false, false)
+    }
+  }
+}
+
+function executeHeldOrbActivation(
+  ctx: WorldContext,
+  f: SmashFighterState,
+  kind: SmashOrbKind,
+  fx: number,
+  fy: number,
+  facing: 1 | -1,
+  remoteVisualOnly: boolean
+): void {
+  const { world } = ctx
+  const smash = world.smash
+  const actor = getFighterActor(world, f)
+
+  if (kind === 'bomb') {
+    world.playSfx('waveCast')
+    world.heroProjectiles.push({
+      kind: 'item_bomb',
+      x: fx + facing * 14 - 14,
+      y: fy - 14,
+      vx: facing * 660,
+      vy: -210,
+      gravity: 780,
+      w: 28,
+      h: 28,
+      facing,
+      age: 0,
+      maxAge: 1.4,
+      mult: 2.8,
+      spGain: 15,
+      knockX: 76,
+      launchY: -340,
+      hitstun: 0.5,
+      hitTick: 0,
+      hitUids: {},
+      remoteVisualOnly,
+      ownerPid: f.pid ?? 0,
+      smashOwnerSlot: f.slot
+    })
+    addFloatingText(world, fx, fy - 24, '✦ 投掷炎弹!', 'crit')
+    return
+  }
+
+  if (kind === 'lance') {
+    world.playSfx('waveCast')
+    world.heroProjectiles.push({
+      kind: 'item_lance',
+      x: fx + facing * 16 - 24,
+      y: fy - 10,
+      vx: facing * SMASH_MATCH.LANCE_SPEED,
+      vy: 0,
+      gravity: 0,
+      w: 48,
+      h: 20,
+      facing,
+      age: 0,
+      maxAge: 0.95,
+      mult: 2.45,
+      spGain: 25,
+      knockX: 72,
+      launchY: -260,
+      hitstun: SMASH_MATCH.LANCE_STUN_SEC,
+      hitTick: 0,
+      hitUids: {},
+      remoteVisualOnly,
+      ownerPid: f.pid ?? 0,
+      smashOwnerSlot: f.slot
+    })
+    addFloatingText(world, fx, fy - 24, '◈ 雷晶穿透!', 'sp')
+    return
+  }
+
+  if (kind === 'gale') {
+    f.galeBuffTimer = SMASH_MATCH.GALE_DURATION_SEC
+    world.playSfx('doubleJump')
+    world.heroFields.push({
+      kind: 'item_gale_burst',
+      x: fx,
+      y: fy,
+      radius: 170,
+      age: 0,
+      maxAge: 0.45,
+      ownerSlot: -1,
+      healAccum: 0
+    })
+    addFloatingText(world, fx, fy - 28, '★ 狂风超载 10s!', 'sp')
+    if (!remoteVisualOnly) {
+      if (actor !== undefined) {
+        actor.sp = Math.min(actor.maxSp, actor.sp + 20)
+      }
+      for (let ti = 0; ti < smash.fighters.length; ti++) {
+        const tf = smash.fighters[ti]
+        if (tf.slot === f.slot || !tf.alive || isSmashFriendly(smash, f, tf)) continue
+        const tb = getFighterHitBox(world, tf)
+        if (tb === undefined) continue
+        const bdx = tb.x + tb.w * 0.5 - fx
+        const bdy = tb.y + tb.h * 0.5 - fy
+        if (bdx * bdx + bdy * bdy <= 170 * 170) {
+          const dir: 1 | -1 = bdx >= 0 ? 1 : -1
+          applySmashHit(
+            ctx,
+            f.slot,
+            tf.slot,
+            'item_gale',
+            1.35,
+            58,
+            dir,
+            -280,
+            'skill',
+            false,
+            false
+          )
+        }
+      }
+    }
+    return
+  }
+
+  // nectar: 圣泉宝瓶范围圣疗 + 4.5s 护体减伤
+  f.nectarBuffTimer = SMASH_MATCH.NECTAR_BUFF_SEC
+  world.playSfx('pickupStone')
+  world.heroFields.push({
+    kind: 'item_nectar_aura',
+    x: fx,
+    y: fy,
+    radius: SMASH_MATCH.NECTAR_AURA_RADIUS,
+    age: 0,
+    maxAge: 0.55,
+    ownerSlot: -1,
+    healAccum: 0
+  })
+  if (smash.arenaMode === 'koth') {
+    addFloatingText(world, fx, fy - 28, '◆ 圣泉齐愈 +45%HP!', 'loot')
+  } else {
+    addFloatingText(world, fx, fy - 28, '◆ 圣泉清零 -65%击飞!', 'loot')
+  }
+  if (!remoteVisualOnly) {
+    if (smash.arenaMode !== 'koth') {
+      f.knockPct = Math.max(0, f.knockPct - SMASH_MATCH.NECTAR_HEAL_PCT)
+    }
+    if (actor !== undefined) {
+      const ratio =
+        smash.arenaMode === 'koth'
+          ? SMASH_MATCH.NECTAR_KOTH_HEAL_RATIO
+          : SMASH_MATCH.NECTAR_HP_RATIO
+      actor.hp = Math.min(actor.maxHp, actor.hp + Math.round(actor.maxHp * ratio))
+      actor.sp = Math.min(actor.maxSp, actor.sp + SMASH_MATCH.NECTAR_SP_GAIN)
+    }
+    for (let ti = 0; ti < smash.fighters.length; ti++) {
+      const tf = smash.fighters[ti]
+      if (tf.slot === f.slot || !tf.alive || !isSmashFriendly(smash, f, tf)) continue
+      const tb = getFighterHitBox(world, tf)
+      if (tb === undefined) continue
+      const bdx = tb.x + tb.w * 0.5 - fx
+      const bdy = tb.y + tb.h * 0.5 - fy
+      if (
+        bdx * bdx + bdy * bdy <=
+        SMASH_MATCH.NECTAR_AURA_RADIUS * SMASH_MATCH.NECTAR_AURA_RADIUS
+      ) {
+        tf.nectarBuffTimer = Math.max(tf.nectarBuffTimer, SMASH_MATCH.NECTAR_BUFF_SEC)
+        const ta = getFighterActor(world, tf)
+        if (ta !== undefined) {
+          ta.hp = Math.min(
+            ta.maxHp,
+            ta.hp + Math.round(ta.maxHp * SMASH_MATCH.NECTAR_KOTH_HEAL_RATIO)
+          )
+          ta.sp = Math.min(ta.maxSp, ta.sp + 20)
+        }
+      }
+    }
+  }
+}
+
+export function tryUseHeldSmashOrb(ctx: WorldContext, fighter?: SmashFighterState): boolean {
+  const { world } = ctx
+  const smash = world.smash
+  if (smash.phase !== 'fighting' && !smash.prepSparring) return false
+  const f = fighter ?? getLocalSmashFighter(smash)
+  if (f === undefined || !f.alive || f.heldOrb === '') return false
+  const actor = getFighterActor(world, f)
+  if (actor === undefined) return false
+
+  const kind = f.heldOrb
+  const fx = actor.x + actor.w * 0.5
+  const fy = actor.y + actor.h * 0.45
+  const facing = actor.facing
+
+  if (smash.onlineMode && isMultiplayerActive(world)) {
+    f.heldOrb = ''
+    executeHeldOrbActivation(
+      ctx,
+      f,
+      kind,
+      fx,
+      fy,
+      facing,
+      !isSmashController(world) && (kind === 'bomb' || kind === 'lance')
+    )
+    mpSendPvpPacket(
+      ctx,
+      0,
+      'sm_use',
+      `${f.slot},${kind},${Math.round(fx)},${Math.round(fy)},${facing}`,
+      true
+    )
+    if (isSmashController(world)) broadcastSmashState(ctx, true)
+    return true
+  }
+
+  f.heldOrb = ''
+  executeHeldOrbActivation(ctx, f, kind, fx, fy, facing, false)
+  return true
+}
+
 function applyOrbPickupToFighter(ctx: WorldContext, orbIdx: number, f: SmashFighterState): void {
   const { world } = ctx
   const smash = world.smash
+  if (f.heldOrb !== '') return
   const orb = smash.orbs[orbIdx]
   if (orb === undefined) return
   smash.orbs.splice(orbIdx, 1)
   world.playSfx('pickupStone')
 
+  f.heldOrb = orb.kind
   const box = getFighterHitBox(world, f)
   const fx = box !== undefined ? box.x + box.w * 0.5 : orb.x
   const fy = box !== undefined ? box.y : orb.y
-
-  if (orb.kind === 'gale') {
-    f.galeBuffTimer = SMASH_MATCH.GALE_DURATION_SEC
-    addFloatingText(world, fx, fy - 22, getSmashOrbLabel('gale'), 'sp')
-  } else if (orb.kind === 'nectar') {
-    f.knockPct = Math.max(0, f.knockPct - SMASH_MATCH.NECTAR_HEAL_PCT)
-    addFloatingText(world, fx, fy - 22, `${getSmashOrbLabel('nectar')} -40%`, 'loot')
-  } else {
-    addFloatingText(world, orb.x, orb.y - 18, getSmashOrbLabel('bomb'), 'crit')
-    world.playSfx('hitCrit')
-    world.shakeAmp = Math.max(world.shakeAmp, 5.5)
-    world.shakeTimer = Math.max(world.shakeTimer, 0.16)
-    for (let ti = 0; ti < smash.fighters.length; ti++) {
-      const tf = smash.fighters[ti]
-      if (tf.slot === f.slot || !tf.alive) continue
-      if (isSmashFriendly(smash, f, tf)) continue
-      const tb = getFighterHitBox(world, tf)
-      if (tb === undefined) continue
-      const tcx = tb.x + tb.w * 0.5
-      const tcy = tb.y + tb.h * 0.5
-      const bdx = tcx - orb.x
-      const bdy = tcy - orb.y
-      if (bdx * bdx + bdy * bdy <= SMASH_MATCH.BOMB_RADIUS * SMASH_MATCH.BOMB_RADIUS) {
-        const dir: 1 | -1 = bdx >= 0 ? 1 : -1
-        if (tf.isRemote && tf.pid !== undefined) {
-          const payload = `${f.slot},a3,250,38,${dir},-210,skill,0,0,100,0,160,0,${f.heroId}`
-          mpSendPvpPacket(ctx, tf.pid, 'sm_hit', payload, true)
-        } else {
-          const ta = getFighterActor(world, tf)
-          if (ta !== undefined) {
-            tf.knockPct = clamp(
-              tf.knockPct + SMASH_MATCH.BOMB_ADD_PCT,
-              0,
-              SMASH_MATCH.MAX_KNOCK_PCT
-            )
-            tf.maxKnockPct = Math.max(tf.maxKnockPct, tf.knockPct)
-            tf.lastAttackerSlot = f.slot
-            tf.lastHitTime = world.worldTime
-            const launch = computeSmashLaunchVelocity(
-              f.heroId,
-              ta.heroId,
-              'a3',
-              38,
-              -210,
-              'skill',
-              tf.knockPct,
-              false
-            )
-            ta.vx = dir * launch.vx
-            ta.vy = launch.vy
-            ta.grounded = false
-            enterFighterHurtState(ta, launch.hitstun)
-            ta.trailSamples.length = 0
-            addFloatingText(world, tcx, ta.y - 18, `+${SMASH_MATCH.BOMB_ADD_PCT}%!`, 'crit')
-          }
-        }
-      }
-    }
-  }
+  const label = getSmashOrbLabel(orb.kind)
+  const verb = f.isPlayer ? ` 按F${getSmashOrbShortVerb(orb.kind)}!` : '!'
+  addFloatingText(
+    world,
+    fx,
+    fy - 22,
+    `${label}${verb}`,
+    orb.kind === 'bomb' ? 'crit' : orb.kind === 'nectar' ? 'loot' : 'sp'
+  )
   if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
     broadcastSmashState(ctx, true)
   }
@@ -2278,8 +2800,83 @@ function finishSmashMatch(ctx: WorldContext): void {
     smash.winnerSlot = sorted[0]?.slot ?? 0
     world.playSfx(local !== undefined && smash.winnerSlot === local.slot ? 'stageClear' : 'uiClick')
   }
-  smash.returnLobbyTimer =
-    smash.onlineMode && isMultiplayerActive(world) ? SMASH_MATCH.MATCH_END_RETURN_SEC : 0
+  smash.returnLobbyTimer = 0
+  if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
+    broadcastSmashState(ctx, true)
+  }
+}
+
+function triggerKothDeath(ctx: WorldContext, f: SmashFighterState): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (!f.alive) return
+  f.alive = false
+  f.deaths += 1
+  f.respawnTimer = KOTH_MATCH.RESPAWN_DELAY_SEC
+  f.galeBuffTimer = 0
+  f.nectarBuffTimer = 0
+  f.heldOrb = ''
+
+  let killer: SmashFighterState | undefined
+  if (
+    f.lastAttackerSlot >= 0 &&
+    world.worldTime - f.lastHitTime <= SMASH_MATCH.KO_CREDIT_WINDOW_SEC
+  ) {
+    killer = getFighterBySlot(smash, f.lastAttackerSlot)
+  }
+  if (killer !== undefined && killer.slot !== f.slot) {
+    killer.kills += 1
+    killer.kos += 1
+    smash.koBannerText = `${killer.name} 击倒 ${f.name}!`
+  } else {
+    smash.koBannerText = `${f.name} 阵亡`
+  }
+  smash.koBannerTimer = 2.2
+  if (!f.isPlayer) {
+    const proxy = findProxyBySlot(world, f.slot)
+    if (proxy !== undefined) {
+      proxy.x = -9999
+      proxy.y = -9999
+    }
+  }
+  if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
+    broadcastSmashState(ctx, true)
+  }
+}
+
+function finishKothMatch(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  const k = smash.koth
+  smash.phase = 'match_end'
+  smash.rulesOpen = false
+  let winTeam: 'red' | 'blue' | '' = ''
+  if (Math.abs(k.redScore - k.blueScore) >= 0.5) {
+    winTeam = k.redScore > k.blueScore ? 'red' : 'blue'
+  }
+  smash.winnerTeam = winTeam
+  const sorted = [...smash.fighters].sort((a, b) => {
+    if (a.capPoints !== b.capPoints) return b.capPoints - a.capPoints
+    if (a.kills !== b.kills) return b.kills - a.kills
+    return a.deaths - b.deaths
+  })
+  let mvpSlot = sorted[0]?.slot ?? 0
+  if (winTeam !== '') {
+    for (let i = 0; i < sorted.length; i++) {
+      if (sorted[i].team === winTeam) {
+        mvpSlot = sorted[i].slot
+        break
+      }
+    }
+  }
+  smash.winnerSlot = mvpSlot
+  const local = getLocalSmashFighter(smash)
+  world.playSfx(
+    local !== undefined && smash.winnerTeam !== '' && local.team === smash.winnerTeam
+      ? 'stageClear'
+      : 'uiClick'
+  )
+  smash.returnLobbyTimer = 0
   if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
     broadcastSmashState(ctx, true)
   }
@@ -2314,22 +2911,26 @@ function stepLocalSpringAndOrbs(
   }
 
   const acy = actor.y + actor.h * 0.5
-  for (let oi = smash.orbs.length - 1; oi >= 0; oi--) {
-    const orb = smash.orbs[oi]
-    const dx = acx - orb.x
-    const dy = acy - orb.y
-    if (dx * dx + dy * dy <= (orb.radius + 26) * (orb.radius + 26)) {
-      if (isAuth) {
-        applyOrbPickupToFighter(ctx, oi, f)
-      } else if (!claimedOrbIds[orb.id]) {
-        claimedOrbIds[orb.id] = true
-        mpSendPvpPacket(
-          ctx,
-          getEffectiveSmashControllerPid(world),
-          'sm_orb',
-          `${orb.id},${f.slot}`,
-          true
-        )
+  if (f.heldOrb === '') {
+    for (let oi = smash.orbs.length - 1; oi >= 0; oi--) {
+      const orb = smash.orbs[oi]
+      const dx = acx - orb.x
+      const dy = acy - orb.y
+      if (dx * dx + dy * dy <= (orb.radius + 26) * (orb.radius + 26)) {
+        if (isAuth) {
+          applyOrbPickupToFighter(ctx, oi, f)
+          break
+        } else if (!claimedOrbIds[orb.id]) {
+          claimedOrbIds[orb.id] = true
+          mpSendPvpPacket(
+            ctx,
+            getEffectiveSmashControllerPid(world),
+            'sm_orb',
+            `${orb.id},${f.slot}`,
+            true
+          )
+          break
+        }
       }
     }
   }
@@ -2341,8 +2942,13 @@ function stepLocalPlayerProtection(
   dt: number
 ): void {
   const player = world.player
-  player.hp = player.maxHp
-  player.sp = Math.min(player.maxSp, player.sp + 5 * dt)
+  if (world.smash.phase !== 'fighting') {
+    player.hp = player.maxHp
+  }
+  const spRate =
+    (pFighter !== undefined && pFighter.galeBuffTimer > 0 ? 10 : 5) +
+    (pFighter !== undefined && pFighter.heldOrb === 'nectar' ? 4 : 0)
+  player.sp = Math.min(player.maxSp, player.sp + spRate * dt)
   if (pFighter === undefined || !pFighter.isPlayer) return
 
   if (
@@ -2395,6 +3001,34 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
       world.showToast('检测到其他玩家加入！进入 30 秒备战倒计时！', 'info', 3.0)
     }
 
+    if (smash.phase === 'map_roll') {
+      player.invulnTimer = Math.max(player.invulnTimer, 0.25)
+      player.hp = player.maxHp
+      smash.flowTimer = Math.max(0, smash.flowTimer - dt)
+      if (isAuth && smash.flowTimer <= 0) {
+        enterHeroPickPhase(ctx)
+      }
+      return
+    }
+    if (smash.phase === 'hero_pick') {
+      player.invulnTimer = Math.max(player.invulnTimer, 0.25)
+      player.hp = player.maxHp
+      if (isOnline) syncSmashLobbyMembers(world)
+      smash.flowTimer = Math.max(0, smash.flowTimer - dt)
+      let allLocked = isOnline && smash.lobbyMembers.length >= 2
+      if (allLocked) {
+        for (let i = 0; i < smash.lobbyMembers.length; i++) {
+          if (!smash.lobbyMembers[i].ready) {
+            allLocked = false
+            break
+          }
+        }
+      }
+      if (isAuth && (smash.flowTimer <= 0 || allLocked)) {
+        launchRolledArena(ctx)
+      }
+      return
+    }
     if (smash.onlineMode && smash.prepSparring) {
       if (smash.rulesOpen) {
         player.invulnTimer = Math.max(player.invulnTimer, 0.25)
@@ -2416,8 +3050,7 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
           mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, false)
         }
         if (smash.prepCountdownTimer <= 0) {
-          mpSendPvpPacket(ctx, 0, 'sm_go', `${world.mp.instanceId}`, true)
-          ctx.requestMapLoad?.(SMASH_ARENA_MAP_ID, 960, 560)
+          startArenaMapRoll(ctx)
           return
         }
       } else {
@@ -2430,7 +3063,7 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
     return
   }
 
-  if (world.currentMap.id !== SMASH_ARENA_MAP_ID) return
+  if (!isArenaBattleMapId(world.currentMap.id)) return
 
   if (smash.phase === 'lobby' || smash.phase === 'match_end' || smash.rulesOpen) {
     player.invulnTimer = Math.max(player.invulnTimer, 0.25)
@@ -2453,12 +3086,6 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
           setupSmashMatch(ctx)
           return
         }
-      }
-    } else if (smash.phase === 'match_end' && isOnline) {
-      smash.returnLobbyTimer = Math.max(0, smash.returnLobbyTimer - dt)
-      if (isAuth && smash.returnLobbyTimer <= 0) {
-        mpSendPvpPacket(ctx, 0, 'sm_ret_prep', '1', true)
-        ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
       }
     }
     return
@@ -2495,6 +3122,8 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
     sp.flashTimer = Math.max(0, sp.flashTimer - dt)
   }
 
+  const isKoth = smash.arenaMode === 'koth' && world.currentMap.id === KOTH_ARENA_MAP_ID
+
   if (isAuth) {
     smash.orbSpawnTimer -= dt
     if (smash.orbSpawnTimer <= 0) {
@@ -2519,43 +3148,62 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
   stepLocalPlayerProtection(world, pFighter, dt)
 
   if (!isAuth) {
-    // 非发起人客户端：联机纯真人模式下本地只管自身物理与表现同步，阶段/复活/道具球由发起人通过 sm_st 下发
     for (let i = 0; i < smash.fighters.length; i++) {
       const f = smash.fighters[i]
       f.galeBuffTimer = Math.max(0, f.galeBuffTimer - dt)
+      f.nectarBuffTimer = Math.max(0, f.nectarBuffTimer - dt)
       f.respawnInvulnTimer = Math.max(0, f.respawnInvulnTimer - dt)
       if (!f.alive && f.isPlayer) {
-        player.x = SMASH_MAIN_ISLAND.CENTER_X - player.w * 0.5
-        player.y = f.stocks > 0 ? SMASH_MATCH.RESPAWN_Y - player.h : -300
+        if (isKoth) {
+          const sp = getKothSpawnPos(f.team, 0)
+          player.x = sp.x - player.w * 0.5
+          player.y = sp.y - player.h
+        } else {
+          player.x = SMASH_MAIN_ISLAND.CENTER_X - player.w * 0.5
+          player.y = f.stocks > 0 ? SMASH_MATCH.RESPAWN_Y - player.h : -300
+        }
         player.vx = 0
         player.vy = 0
         player.invulnTimer = 0.25
       } else if (f.alive && f.isPlayer) {
         stepLocalSpringAndOrbs(ctx, f, player, false)
-        const cx = player.x + player.w * 0.5
-        const cy = player.y + player.h * 0.5
-        if (
-          cx < SMASH_BLAST.LEFT ||
-          cx > SMASH_BLAST.RIGHT ||
-          player.y + player.h > SMASH_BLAST.BOTTOM ||
-          cy < SMASH_BLAST.TOP
-        ) {
-          f.alive = false
-          addFloatingText(
-            world,
-            clamp(cx, SMASH_BLAST.LEFT + 40, SMASH_BLAST.RIGHT - 40),
-            clamp(cy, 40, SMASH_BLAST.BOTTOM - 40),
-            'KO!',
-            'crit'
-          )
-          world.playSfx('hitCrit')
-          mpSendPvpPacket(
-            ctx,
-            getEffectiveSmashControllerPid(world),
-            'sm_ko',
-            `${f.slot},${f.lastAttackerSlot}`,
-            true
-          )
+        if (isKoth) {
+          if (player.hp <= 0) {
+            f.alive = false
+            mpSendPvpPacket(
+              ctx,
+              getEffectiveSmashControllerPid(world),
+              'sm_ko',
+              `${f.slot},${f.lastAttackerSlot}`,
+              true
+            )
+          }
+        } else {
+          const cx = player.x + player.w * 0.5
+          const cy = player.y + player.h * 0.5
+          if (
+            cx < SMASH_BLAST.LEFT ||
+            cx > SMASH_BLAST.RIGHT ||
+            player.y + player.h > SMASH_BLAST.BOTTOM ||
+            cy < SMASH_BLAST.TOP
+          ) {
+            f.alive = false
+            addFloatingText(
+              world,
+              clamp(cx, SMASH_BLAST.LEFT + 40, SMASH_BLAST.RIGHT - 40),
+              clamp(cy, 40, SMASH_BLAST.BOTTOM - 40),
+              'KO!',
+              'crit'
+            )
+            world.playSfx('hitCrit')
+            mpSendPvpPacket(
+              ctx,
+              getEffectiveSmashControllerPid(world),
+              'sm_ko',
+              `${f.slot},${f.lastAttackerSlot}`,
+              true
+            )
+          }
         }
       }
     }
@@ -2563,24 +3211,34 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
     return
   }
 
-  // 发起人权威循环：步进全员状态（AI 物理/决策、重生、道具球拾取、弹簧垫、四向 KO）
+  let redRespawnIdx = 0
+  let blueRespawnIdx = 0
   for (let i = 0; i < smash.fighters.length; i++) {
     const f = smash.fighters[i]
     f.galeBuffTimer = Math.max(0, f.galeBuffTimer - dt)
+    f.nectarBuffTimer = Math.max(0, f.nectarBuffTimer - dt)
     f.respawnInvulnTimer = Math.max(0, f.respawnInvulnTimer - dt)
+    const teamIdx = f.team === 'red' ? redRespawnIdx++ : f.team === 'blue' ? blueRespawnIdx++ : i
 
     if (!f.alive) {
-      if (f.stocks > 0) {
+      if (isKoth || f.stocks > 0) {
         if (f.isPlayer) {
-          player.x = SMASH_MAIN_ISLAND.CENTER_X - player.w * 0.5
-          player.y = SMASH_MATCH.RESPAWN_Y - player.h
+          if (isKoth) {
+            const sp = getKothSpawnPos(f.team, teamIdx)
+            player.x = sp.x - player.w * 0.5
+            player.y = sp.y - player.h
+          } else {
+            player.x = SMASH_MAIN_ISLAND.CENTER_X - player.w * 0.5
+            player.y = SMASH_MATCH.RESPAWN_Y - player.h
+          }
           player.vx = 0
           player.vy = 0
           player.invulnTimer = 0.25
         }
         f.respawnTimer = Math.max(0, f.respawnTimer - dt)
         if (f.respawnTimer <= 0) {
-          respawnFighter(world, f)
+          if (isKoth) respawnKothFighter(world, f, teamIdx)
+          else respawnFighter(world, f)
           if (isOnline) broadcastSmashState(ctx, true)
         }
       } else if (f.isPlayer) {
@@ -2594,7 +3252,6 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
     }
 
     if (f.isRemote) {
-      // 远端真人的弹簧、道具拾取和边界 KO 由对方本地处理后通过 sm_orb / sm_ko 上报
       continue
     }
 
@@ -2604,7 +3261,8 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
     actor.riptideTimer = f.riptideTimer
 
     if (!f.isPlayer) {
-      actor.sp = Math.min(actor.maxSp, actor.sp + 5 * dt)
+      const aiSpRate = (f.galeBuffTimer > 0 ? 10 : 5) + (f.heldOrb === 'nectar' ? 4 : 0)
+      actor.sp = Math.min(actor.maxSp, actor.sp + aiSpRate * dt)
       if (actor.dodgeCd > 0) actor.dodgeCd = Math.max(0, actor.dodgeCd - dt)
       if (actor.staminaRegenDelay > 0) {
         actor.staminaRegenDelay = Math.max(0, actor.staminaRegenDelay - dt)
@@ -2614,30 +3272,49 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
           actor.stamina + STAMINA_CONFIG.REGEN_PER_SEC * dt
         )
       }
-      stepSmashAiFighter(ctx, smash, f, dt, (atkF, rect, hit, moveKey, sourceKind, mult) => {
-        resolveAiMeleeHit(ctx, atkF, rect, hit, moveKey, sourceKind, mult)
-      })
+      stepSmashAiFighter(
+        ctx,
+        smash,
+        f,
+        dt,
+        (atkF, rect, hit, moveKey, sourceKind, mult) => {
+          resolveAiMeleeHit(ctx, atkF, rect, hit, moveKey, sourceKind, mult)
+        },
+        (orbUser) => {
+          tryUseHeldSmashOrb(ctx, orbUser)
+        }
+      )
     }
 
     stepLocalSpringAndOrbs(ctx, f, actor, true)
 
-    // 四向深渊/天际 Blast Zone KO 检测
-    const centerX = actor.x + actor.w * 0.5
-    const centerY = actor.y + actor.h * 0.5
-    if (
-      centerX < SMASH_BLAST.LEFT ||
-      centerX > SMASH_BLAST.RIGHT ||
-      actor.y + actor.h > SMASH_BLAST.BOTTOM ||
-      centerY < SMASH_BLAST.TOP
-    ) {
-      triggerFighterKo(ctx, f)
+    if (isKoth) {
+      if (actor.hp <= 0) {
+        triggerKothDeath(ctx, f)
+      }
+    } else {
+      const centerX = actor.x + actor.w * 0.5
+      const centerY = actor.y + actor.h * 0.5
+      if (
+        centerX < SMASH_BLAST.LEFT ||
+        centerX > SMASH_BLAST.RIGHT ||
+        actor.y + actor.h > SMASH_BLAST.BOTTOM ||
+        centerY < SMASH_BLAST.TOP
+      ) {
+        triggerFighterKo(ctx, f)
+      }
     }
   }
 
   syncSmashProxies(ctx)
 
-  // 胜负裁定：组队按某队全员归零、混战按仅剩 <= 1 人有命，或时间归零
-  if (isSmashMatchFinished(smash, true)) {
+  if (isKoth) {
+    const kothDone = stepKothZonesAndScore(world, smash, dt, (f) => getFighterHitBox(world, f))
+    if (kothDone) {
+      finishKothMatch(ctx)
+      return
+    }
+  } else if (isSmashMatchFinished(smash, true)) {
     finishSmashMatch(ctx)
     return
   }
@@ -2652,7 +3329,14 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
 }
 
 function toSmashPhase(raw: string | undefined): SmashPhase {
-  if (raw === 'lobby' || raw === 'countdown' || raw === 'fighting' || raw === 'match_end') {
+  if (
+    raw === 'lobby' ||
+    raw === 'map_roll' ||
+    raw === 'hero_pick' ||
+    raw === 'countdown' ||
+    raw === 'fighting' ||
+    raw === 'match_end'
+  ) {
     return raw
   }
   return 'lobby'
@@ -2663,8 +3347,13 @@ function toSmashDifficulty(raw: string | undefined): SmashDifficulty {
 }
 
 function toSmashOrbKind(raw: string | undefined): SmashOrbKind {
-  if (raw === 'gale' || raw === 'bomb') return raw
+  if (raw === 'bomb' || raw === 'lance' || raw === 'gale') return raw
   return 'nectar'
+}
+
+function toHeldSmashOrb(raw: string | undefined): SmashOrbKind | '' {
+  if (raw === 'bomb' || raw === 'lance' || raw === 'gale' || raw === 'nectar') return raw
+  return ''
 }
 
 /** 处理悬崖击飞大乱斗联机协议 `sm_*` */
@@ -2676,7 +3365,7 @@ export function handleIncomingSmashPacket(
 ): void {
   const { world } = ctx
   const smash = world.smash
-  if (world.currentMap.id !== SMASH_ARENA_MAP_ID && world.currentMap.id !== SMASH_PREP_MAP_ID) {
+  if (!isArenaBattleMapId(world.currentMap.id) && world.currentMap.id !== SMASH_PREP_MAP_ID) {
     return
   }
 
@@ -2688,18 +3377,54 @@ export function handleIncomingSmashPacket(
     return
   }
 
+  if (kind === 'sm_flow') {
+    if (isSmashController(world) || world.currentMap.id !== SMASH_PREP_MAP_ID) return
+    const segs = splitParts(data, '|')
+    if (segs.length < 5) return
+    smash.phase = toSmashPhase(segs[0])
+    smash.selectedMapId = isArenaBattleMapId(segs[1]) ? segs[1] : SMASH_ARENA_MAP_ID
+    smash.arenaMode = segs[2] === 'koth' ? 'koth' : 'smash'
+    smash.matchType = segs[3] === 'team' ? 'team' : 'ffa'
+    smash.flowTimer = Math.max(0, toNum(segs[4], 0) / 100)
+    smash.prepSparring = false
+    const rawMembers = (segs[5] ?? '') !== '' ? splitParts(segs[5], ';') : []
+    if (rawMembers.length > 0) {
+      const parsed: SmashLobbyMember[] = []
+      for (let i = 0; i < rawMembers.length; i++) {
+        const mf = splitParts(rawMembers[i], ',')
+        const pid = Math.round(toNum(mf[0], 0))
+        if (pid <= 0) continue
+        parsed.push({
+          pid,
+          name: getArenaPeerDisplayName(world, pid),
+          heroId: isHeroId(mf[3]) ? mf[3] : 'tartaglia',
+          slot: normalizeArenaTeamSlot(mf[1], smash.matchType, false),
+          ready: toNum(mf[2], 0) > 0
+        })
+      }
+      if (parsed.length > 0) smash.lobbyMembers = parsed
+    }
+    return
+  }
+
   if (kind === 'sm_go') {
     if (world.currentMap.id === SMASH_PREP_MAP_ID) {
-      const instId = Math.round(toNum(data, world.mp.instanceId))
+      const parts = splitParts(data, ',')
+      const instId = Math.round(toNum(parts[0], world.mp.instanceId))
+      const targetMap = isArenaBattleMapId(parts[1]) ? parts[1] : SMASH_ARENA_MAP_ID
       smash.onlineMode = true
       smash.prepSparring = true
-      ctx.requestMapLoad?.(SMASH_ARENA_MAP_ID, 960, 560, instId > 0 ? instId : undefined)
+      smash.selectedMapId = targetMap
+      smash.arenaMode = targetMap === KOTH_ARENA_MAP_ID ? 'koth' : 'smash'
+      const sx = targetMap === KOTH_ARENA_MAP_ID ? 1200 : SMASH_MAIN_ISLAND.CENTER_X
+      const sy = targetMap === KOTH_ARENA_MAP_ID ? KOTH_MATCH.SPAWN_Y : SMASH_MAIN_ISLAND.Y
+      ctx.requestMapLoad?.(targetMap, sx, sy, instId > 0 ? instId : undefined)
     }
     return
   }
 
   if (kind === 'sm_ret_prep') {
-    if (world.currentMap.id === SMASH_ARENA_MAP_ID) {
+    if (isArenaBattleMapId(world.currentMap.id)) {
       ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
     }
     return
@@ -2735,13 +3460,14 @@ export function handleIncomingSmashPacket(
       smash.lobbyMembers.sort((a, b) => a.pid - b.pid)
     } else {
       m.heroId = hid
-      if (smash.phase === 'lobby') {
+      if (smash.phase === 'lobby' || smash.phase === 'hero_pick') {
         m.slot = slot
         m.ready = ready
       }
     }
-    if (isSmashController(world) && smash.phase === 'lobby') {
-      broadcastSmashConfig(ctx)
+    if (isSmashController(world)) {
+      if (smash.phase === 'lobby') broadcastSmashConfig(ctx)
+      else if (smash.phase === 'hero_pick') broadcastSmashFlow(ctx)
     }
     return
   }
@@ -2839,6 +3565,22 @@ export function handleIncomingSmashPacket(
     } else if (nextPhase !== 'match_end') {
       smash.winnerTeam = ''
     }
+    if (segs.length >= 16) {
+      smash.arenaMode = segs[13] === 'koth' ? 'koth' : 'smash'
+      smash.selectedMapId = isArenaBattleMapId(segs[14]) ? segs[14] : smash.selectedMapId
+      const kf = splitParts(segs[15] ?? '', ',')
+      if (kf.length >= 8) {
+        smash.koth.redScore = clamp(toNum(kf[0], 0) / 10, 0, KOTH_MATCH.TARGET_SCORE)
+        smash.koth.blueScore = clamp(toNum(kf[1], 0) / 10, 0, KOTH_MATCH.TARGET_SCORE)
+        smash.koth.activeZoneIdx = clamp(Math.round(toNum(kf[2], 1)), 0, 2) as 0 | 1 | 2
+        smash.koth.nextZoneIdx = clamp(Math.round(toNum(kf[3], 0)), 0, 2) as 0 | 1 | 2
+        smash.koth.zoneTimer = Math.max(0, toNum(kf[4], 0) / 100)
+        const zs = kf[5]
+        smash.koth.zoneState = zs === 'red' || zs === 'blue' || zs === 'contested' ? zs : 'idle'
+        smash.koth.overtime = toNum(kf[6], 0) > 0
+        smash.koth.overtimeTimer = Math.max(0, toNum(kf[7], 0) / 100)
+      }
+    }
 
     const rawFighters = segs[9] !== '' ? splitParts(segs[9], ';') : []
     const nextFighters: SmashFighterState[] = []
@@ -2897,6 +3639,14 @@ export function handleIncomingSmashPacket(
       entry.galeBuffTimer = galeBuffTimer
       entry.lastAttackerSlot = lastAttackerSlot
       entry.eliminatedOrder = eliminatedOrder
+      if (mf.length >= 19) {
+        entry.kills = Math.max(0, Math.round(toNum(mf[17], 0)))
+        entry.capPoints = Math.max(0, toNum(mf[18], 0))
+      }
+      if (mf.length >= 22) {
+        entry.heldOrb = toHeldSmashOrb(mf[20])
+        entry.nectarBuffTimer = Math.max(0, toNum(mf[21], 0) / 100)
+      }
       if (isLocal && prevF !== undefined) {
         entry.guardStamina = prevF.guardStamina
         entry.guardRegenDelay = prevF.guardRegenDelay
@@ -2961,6 +3711,7 @@ export function handleIncomingSmashPacket(
         }
       }
       const sp = getSmashSpawnByRole(
+        smash.arenaMode,
         smash.matchType,
         smash.totalSlots,
         slotIdx,
@@ -2989,8 +3740,14 @@ export function handleIncomingSmashPacket(
 
     if (nextPhase === 'fighting') {
       const localNow = getLocalSmashFighter(smash)
-      if (localNow !== undefined && !prevLocalAlive && localNow.alive && localNow.stocks > 0) {
-        respawnFighter(world, localNow)
+      if (
+        localNow !== undefined &&
+        !prevLocalAlive &&
+        localNow.alive &&
+        (smash.arenaMode === 'koth' || localNow.stocks > 0)
+      ) {
+        if (smash.arenaMode === 'koth') respawnKothFighter(world, localNow, 0)
+        else respawnFighter(world, localNow)
       }
       syncSmashProxies(ctx)
       return
@@ -3122,6 +3879,7 @@ export function handleIncomingSmashPacket(
         const rhitSeq = Math.round(toNum(f[16], 0))
         const remote = findRemoteByPid(world, victim.pid)
         if (remote !== undefined) {
+          const syncedHp = f.length >= 19 ? Math.max(0, toNum(f[18], remote.hp)) : remote.hp
           if (delta === 0 && !blocked) {
             rollbackRemoteOptimisticPvpHit(
               world,
@@ -3132,7 +3890,7 @@ export function handleIncomingSmashPacket(
               nvy,
               ngrounded,
               rawAct,
-              remote.hp,
+              syncedHp,
               rackPSeq,
               rhitSeq
             )
@@ -3147,7 +3905,7 @@ export function handleIncomingSmashPacket(
               ngrounded,
               rawAct,
               false,
-              remote.hp,
+              syncedHp,
               isLocalAttacker,
               blocked,
               rackStun,
@@ -3167,7 +3925,16 @@ export function handleIncomingSmashPacket(
         }
         if (vbox !== undefined) {
           const vcx = vbox.x + vbox.w * 0.5
-          const txt = blocked ? `格挡 +${delta}%` : isCrit ? `暴击 +${delta}%!` : `+${delta}%`
+          const isKothMode = smash.arenaMode === 'koth'
+          const txt = isKothMode
+            ? isCrit
+              ? `暴击 -${delta}!`
+              : `-${delta}`
+            : blocked
+              ? `格挡 +${delta}%`
+              : isCrit
+                ? `暴击 +${delta}%!`
+                : `+${delta}%`
           addFloatingText(
             world,
             vcx,
@@ -3175,8 +3942,8 @@ export function handleIncomingSmashPacket(
             txt,
             blocked ? 'info' : isCrit ? 'crit' : 'playerHit'
           )
-          if (guardBreak) {
-            addFloatingText(world, vcx, vbox.y - 36, '✕ 破盾 +25%!', 'playerHit')
+          if (guardBreak && !isKothMode) {
+            addFloatingText(world, vcx, vbox.y - 36, '✕ 血量击溃 +40%!', 'playerHit')
           }
         }
       }
@@ -3197,9 +3964,13 @@ export function handleIncomingSmashPacket(
       victim.lastAttackerSlot = attackerSlot
       victim.lastHitTime = world.worldTime
     }
-    triggerFighterKo(ctx, victim)
-    if (isSmashMatchFinished(smash, false)) {
-      finishSmashMatch(ctx)
+    if (smash.arenaMode === 'koth') {
+      triggerKothDeath(ctx, victim)
+    } else {
+      triggerFighterKo(ctx, victim)
+      if (isSmashMatchFinished(smash, false)) {
+        finishSmashMatch(ctx)
+      }
     }
     return
   }
@@ -3215,6 +3986,28 @@ export function handleIncomingSmashPacket(
         applyOrbPickupToFighter(ctx, i, claimer)
         break
       }
+    }
+    return
+  }
+
+  if (kind === 'sm_use') {
+    if (smash.phase !== 'fighting' && !smash.prepSparring) return
+    const f = splitParts(data, ',')
+    const useKind = toHeldSmashOrb(f[1])
+    if (useKind === '') return
+    const user = findFighterByPid(smash, fromPid)
+    if (user === undefined || !user.alive) return
+    const fx = toNum(f[2], world.player.x)
+    const fy = toNum(f[3], world.player.y)
+    const facing: 1 | -1 = toNum(f[4], 1) >= 0 ? 1 : -1
+    if (isSmashController(world)) {
+      if (user.heldOrb !== useKind) return
+      user.heldOrb = ''
+      executeHeldOrbActivation(ctx, user, useKind, fx, fy, facing, false)
+      broadcastSmashState(ctx, true)
+    } else {
+      user.heldOrb = ''
+      executeHeldOrbActivation(ctx, user, useKind, fx, fy, facing, true)
     }
   }
 }

@@ -7,17 +7,18 @@ import { CONFIG } from '../config'
 import { computeHitWindowRect } from './fighter_shared'
 import { createHeroHookContext } from './hero_hook_ctx'
 import { mpSendWave } from './multiplayer'
-import { pvpDamageProxy } from './pvp'
+import { pvpDamageProxy, pvpTriggerRiptideOnAi } from './pvp'
 import { pvpCheckAiProjectileHit } from './pvp_ai'
 import {
   smashCheckHeroProjectileHit,
   smashCheckRemoteWaveHit,
   smashCheckWaveHit,
   smashDamageProxy,
+  smashExplodeItemBomb,
   smashTriggerRiptideOnSlot
 } from './smash/smash_runtime'
 import type { DebugHitboxRect, MonsterEntity, PlayerState, WorldContext } from './types'
-import { aabbOverlap, addFloatingText } from './utils'
+import { aabbOverlap, addFloatingText, findLandingPlatform } from './utils'
 
 type DamageSourceKind = 'attack' | 'skill' | 'ult' | 'wave'
 
@@ -192,7 +193,15 @@ export function executeAttackHitWindow(
               h.consumeRiptide === true,
               sourceKind === 'ult'
             )
-          : 1
+          : m.proto.pvpTarget === true && (h.triggerRiptide === true || h.applyRiptide === true)
+            ? pvpTriggerRiptideOnAi(
+                ctx,
+                h.applyRiptide === true,
+                h.triggerRiptide === true,
+                h.consumeRiptide === true,
+                sourceKind === 'ult'
+              )
+            : 1
       const hitRes = damageMonster(
         ctx,
         i,
@@ -298,6 +307,7 @@ export function updateHeroProjectiles(ctx: WorldContext, dt: number): void {
   const { world } = ctx
   for (let i = world.heroProjectiles.length - 1; i >= 0; i--) {
     const pr = world.heroProjectiles[i]
+    const prevBottom = pr.y + pr.h
     pr.age += dt
     pr.vy += pr.gravity * dt
     pr.x += pr.vx * dt
@@ -305,7 +315,36 @@ export function updateHeroProjectiles(ctx: WorldContext, dt: number): void {
     if (pr.hitTick > 0) pr.hitTick = Math.max(0, pr.hitTick - dt)
 
     let removeAfterHit = false
-    if (pr.remoteVisualOnly !== true) {
+    if (pr.kind === 'item_bomb' && pr.vy > 0) {
+      const landing = findLandingPlatform(
+        world.currentMap.platforms,
+        pr.x,
+        pr.w,
+        pr.vy,
+        prevBottom,
+        pr.y + pr.h,
+        true
+      )
+      if (landing !== undefined) {
+        pr.y = landing.y - pr.h
+        removeAfterHit = true
+        if (pr.remoteVisualOnly !== true) {
+          smashExplodeItemBomb(ctx, pr.smashOwnerSlot ?? 0, pr.x + pr.w * 0.5, pr.y + pr.h * 0.5)
+        } else {
+          world.heroFields.push({
+            kind: 'item_bomb_blast',
+            x: pr.x + pr.w * 0.5,
+            y: pr.y + pr.h * 0.5,
+            radius: 195,
+            age: 0,
+            maxAge: 0.42,
+            ownerSlot: -1,
+            healAccum: 0
+          })
+        }
+      }
+    }
+    if (!removeAfterHit && pr.remoteVisualOnly !== true) {
       if (world.smash.phase === 'fighting' || world.smash.prepSparring) {
         removeAfterHit = smashCheckHeroProjectileHit(ctx, pr)
       } else if (world.pvp.phase === 'training') {
@@ -322,10 +361,20 @@ export function updateHeroProjectiles(ctx: WorldContext, dt: number): void {
             if (aabbOverlap(pr.x, pr.y, pr.w, pr.h, m.x, m.y, m.w, m.h)) {
               pr.hitUids[m.uid] = true
               if (pr.multiHitInterval !== undefined) pr.hitTick = pr.multiHitInterval
+              const ripBonus =
+                m.proto.pvpTarget === true && (pr.applyRiptide === true || pr.triggerRiptide === true)
+                  ? pvpTriggerRiptideOnAi(
+                      ctx,
+                      pr.applyRiptide === true,
+                      pr.triggerRiptide === true,
+                      false,
+                      pr.kind === 'burst_arrow'
+                    )
+                  : 1
               const hitRes = damageMonster(
                 ctx,
                 mi,
-                pr.mult,
+                pr.mult * ripBonus,
                 pr.knockX,
                 pr.facing,
                 pr.launchY,
@@ -346,6 +395,13 @@ export function updateHeroProjectiles(ctx: WorldContext, dt: number): void {
           }
         }
       }
+    }
+
+    if (!removeAfterHit && pr.kind === 'item_bomb' && pr.age >= pr.maxAge) {
+      if (pr.remoteVisualOnly !== true) {
+        smashExplodeItemBomb(ctx, pr.smashOwnerSlot ?? 0, pr.x + pr.w * 0.5, pr.y + pr.h * 0.5)
+      }
+      removeAfterHit = true
     }
 
     if (
@@ -370,6 +426,14 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
     ) {
       f.healAccum += dt
       const ownerSlot = f.ownerSlot
+      let ownerTeam: string = 'ffa'
+      for (let oi = 0; oi < world.smash.fighters.length; oi++) {
+        if (world.smash.fighters[oi].slot === ownerSlot) {
+          ownerTeam = world.smash.fighters[oi].team
+          break
+        }
+      }
+      const isKoth = world.smash.arenaMode === 'koth'
       for (let fi = 0; fi < world.smash.fighters.length; fi++) {
         const sf = world.smash.fighters[fi]
         if (!sf.alive) continue
@@ -380,13 +444,19 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
         const dx = ex - f.x
         const dy = Math.abs(ey - f.y)
         if (Math.abs(dx) < f.radius && dy < 95) {
-          if (sf.slot === ownerSlot) {
+          const isAlly =
+            sf.slot === ownerSlot ||
+            (world.smash.matchType === 'team' && ownerTeam !== 'ffa' && sf.team === ownerTeam)
+          if (isAlly) {
             if (f.healAccum >= 0.5) {
-              sf.knockPct = Math.max(0, sf.knockPct - 3)
+              ent.hp = Math.min(ent.maxHp, ent.hp + (isKoth ? 22 : 16))
+              if (!isKoth) {
+                sf.knockPct = Math.max(0, sf.knockPct - 2)
+              }
             }
           } else {
             const pushDir = dx >= 0 ? 1 : -1
-            ent.vx += pushDir * 320 * dt
+            ent.vx += pushDir * 220 * dt
           }
         }
       }

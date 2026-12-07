@@ -133,7 +133,7 @@ function buildAiHookContext(world: MapleWorld, actor: PlayerState): HeroHookCont
     playSfx: (key) => world.playSfx(key),
     floatText: (text, kind, offsetY = -26) =>
       addFloatingText(world, actor.x + actor.w * 0.5, actor.y + offsetY, text, kind),
-    recalcStats: () => {},
+    recalcStats: () => { },
     getPlaybackScale: () => actor.atkSpeed,
     isCombatBusy: () => isCombatBusy(actor.actionState),
     hasSameMapPeers: () => false,
@@ -154,7 +154,7 @@ function buildAiHookContext(world: MapleWorld, actor: PlayerState): HeroHookCont
         healAccum: 0
       })
     },
-    applyGaleSuction: () => {}
+    applyGaleSuction: () => { }
   }
 }
 
@@ -228,7 +228,8 @@ function stepAiComboAndHits(ctx: WorldContext, actor: PlayerState, dt: number): 
   const hookCtx = buildAiHookContext(world, actor)
 
   if (isCombatBusy(actor.actionState)) {
-    actor.actionTime += dt * actor.atkSpeed
+    const actionDt = dt * actor.atkSpeed
+    actor.actionTime += actionDt
     const dur = Math.max(0.05, move.duration)
     const u = actor.actionTime / dur
     const hits = move.hits
@@ -243,8 +244,8 @@ function stepAiComboAndHits(ctx: WorldContext, actor: PlayerState, dt: number): 
         }
       }
     }
-    kit.hooks.onUpdate?.(hookCtx, dt, createEmptyInput())
-    if (actor.actionTime >= dur) {
+    const stepRes = kit.hooks.onStepActiveMove?.(hookCtx, dt, actionDt, createEmptyInput())
+    if (stepRes === 'ended_early' || actor.actionTime >= dur) {
       actor.actionState = 'idle'
       actor.actionTime = 0
     }
@@ -265,9 +266,11 @@ function stepAiDecisionAndPhysics(ctx: WorldContext, actor: PlayerState, m: Mons
 
   if (actor.hurtBlinkTimer > 0) actor.hurtBlinkTimer = Math.max(0, actor.hurtBlinkTimer - dt)
   if (actor.invulnTimer > 0) actor.invulnTimer = Math.max(0, actor.invulnTimer - dt)
+  if (actor.riptideTimer > 0) actor.riptideTimer = Math.max(0, actor.riptideTimer - dt)
   if (actor.staminaRegenDelay > 0) actor.staminaRegenDelay = Math.max(0, actor.staminaRegenDelay - dt)
   else actor.stamina = Math.min(actor.maxStamina, actor.stamina + STAMINA_CONFIG.REGEN_PER_SEC * dt)
   actor.sp = Math.min(actor.maxSp, actor.sp + 2.5 * dt)
+  getHeroKit(actor.heroId).hooks.onUpdate?.(buildAiHookContext(world, actor), dt, createEmptyInput())
 
   if (actor.knockbackTimer > 0) {
     actor.knockbackTimer = Math.max(0, actor.knockbackTimer - dt)
@@ -300,22 +303,28 @@ function stepAiDecisionAndPhysics(ctx: WorldContext, actor: PlayerState, m: Mons
       ai.jumpCdTimer = 0.85
     }
 
-    if (ai.atkCdTimer <= 0 && absDx <= (actor.heroId === 'tartaglia' ? 240 : 105) && Math.abs(dy) < 95) {
+    if (ai.atkCdTimer <= 0 && absDx <= (actor.heroId === 'tartaglia' ? 210 : 72) && Math.abs(dy) < 95) {
       const hookCtx = buildAiHookContext(world, actor)
       const kit = getHeroKit(actor.heroId)
       const roll = Math.random()
       if (isMaster && actor.sp >= 100 && roll < 0.16) {
         input.ultPressed = true
-        enterAiActionState(world, actor, 'ult', input)
+        if (kit.hooks.onTryInput?.(hookCtx, 'Q', input) !== true) {
+          enterAiActionState(world, actor, 'ult', input)
+        }
         ai.atkCdTimer = 0.9
       } else if (actor.sp >= 25 && roll < (isMaster ? 0.38 : 0.2)) {
         input.skillPressed = true
-        enterAiActionState(world, actor, 'skill', input)
+        if (kit.hooks.onTryInput?.(hookCtx, 'E', input) !== true) {
+          enterAiActionState(world, actor, 'skill', input)
+        }
         ai.atkCdTimer = isMaster ? 0.6 : 1.05
       } else {
         input.attackPressed = true
-        enterAiActionState(world, actor, defaultAttackTarget(actor), input)
-        ai.atkCdTimer = isMaster ? 0.35 : 0.72
+        if (kit.hooks.onDispatchAction?.(hookCtx, 'A', input) !== true) {
+          enterAiActionState(world, actor, defaultAttackTarget(actor), input)
+        }
+        ai.atkCdTimer = isMaster ? 0.32 : 0.65
       }
     }
 
@@ -378,6 +387,10 @@ export function pvpCheckAiProjectileHit(
   if (pr.hitUids[-1]) return false
   if (pr.x < p.x + p.w && pr.x + pr.w > p.x && pr.y < p.y + p.h && pr.y + pr.h > p.y) {
     pr.hitUids[-1] = true
+    if (pr.applyRiptide === true) {
+      p.riptideTimer = 10
+      addFloatingText(world, p.x + p.w * 0.5, p.y - 14, '断流', 'sp')
+    }
     hitPlayerFromAi(
       ctx,
       world.pvp.ai.actor,
@@ -410,7 +423,7 @@ export function createPvpAiHooks(): PvpAiHooks {
       const fresh = createAiActorPlaceholder(hid)
       fresh.x = m.x
       fresh.y = m.y
-      ;(ai as { actor: PlayerState }).actor = fresh
+        ; (ai as { actor: PlayerState }).actor = fresh
       ai.difficulty = world.pvp.dummy.behavior === 'ai_master' ? 'master' : 'entry'
       ai.thinkTimer = 0.2
       ai.atkCdTimer = 0.5
@@ -473,7 +486,7 @@ export function createPvpAiHooks(): PvpAiHooks {
         hitPlayerFromAi(ctx, actor, w.mult, 'wave', 'wave', w.facing, 140, -140, 0.28)
       }
     },
-    checkAiOrbHit() {},
-    checkAiSpellHit() {}
+    checkAiOrbHit() { },
+    checkAiSpellHit() { }
   }
 }

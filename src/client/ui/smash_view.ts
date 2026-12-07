@@ -10,13 +10,15 @@
 
 import type { ClientUIBaseControl, CursorEventType } from 'genshin-ts/runtime/lua'
 
-import { getHeroProto } from '../characters/index'
+import { getHeroProto, PLAYABLE_HERO_IDS } from '../characters/index'
 import type { Rgba } from '../maps/types'
 import { getPvpMatchTypeLabel } from '../world/pvp_rules'
+import { KOTH_MATCH, KOTH_RULE_SECTIONS, KOTH_ZONES } from '../world/smash/koth_rules'
 import {
   formatSmashStocks,
   getSmashKnockTier,
-  SMASH_ARENA_MAP_ID,
+  isArenaBattleMapId,
+  KOTH_ARENA_MAP_ID,
   SMASH_PREP_MAP_ID,
   SMASH_RULE_SECTIONS
 } from '../world/smash/smash_rules'
@@ -436,7 +438,8 @@ export function createSmashView(): SmashView {
       const t = resolveUiTheme(world)
       const ol = themeTextOutline(t)
       const smash = world.smash
-      const inArena = world.currentMap.id === SMASH_ARENA_MAP_ID
+      const inArena = isArenaBattleMapId(world.currentMap.id)
+      const inKothMap = world.currentMap.id === KOTH_ARENA_MAP_ID
       const inPrep = world.currentMap.id === SMASH_PREP_MAP_ID
       const inArenaOrPrep = inArena || inPrep
 
@@ -508,25 +511,25 @@ export function createSmashView(): SmashView {
             r1.tag.setActive(true)
             r1.btn.setActive(false)
           }
-          r1.card.set(rowX, r1Y, rowW, 118, t, false, false)
+          r1.card.set(rowX, r1Y, rowW, 118, t, true, false)
           r1.card.title.setRect(rowX + 20, r1Y + 16, 420, 30)
-          r1.card.title.setText('◇ 矿脉抢点（山丘之王 King of the Hill）')
-          r1.card.title.setColor(t.sub)
-          r1.card.title.setOutline(ol)
+          r1.card.title.setText('◈ 矿脉抢点（山丘之王 2v2）')
+          r1.card.title.setColor(t.title)
+          r1.card.title.setOutline(t.titleOutline)
           r1.card.desc.setRect(rowX + 20, r1Y + 50, 480, 52)
           r1.card.desc.setText(
             '2v2 阵地拉扯 · A/B/C 三座矿点每 30 秒轮换激活\n把对手踹出矿圈抢占积分，率先达到 100 分获胜'
           )
-          r1.card.desc.setColor(t.sub)
+          r1.card.desc.setColor(t.text)
           r1.card.desc.setOutline(ol)
           r1.tag.set(
             rowX + rowW - 156,
             r1Y + 42,
             136,
             32,
-            '敬请期待',
-            t.headerShade,
-            t.sub,
+            '● 已开放 · 随机池',
+            STATUS_COLOR.success,
+            PX_WHITE,
             t.outline,
             PX_FONT.BADGE
           )
@@ -559,26 +562,42 @@ export function createSmashView(): SmashView {
         let fSig = ''
         for (let i = 0; i < smash.fighters.length; i++) {
           const f = smash.fighters[i]
-          fSig += `${f.slot}:${f.team}:${f.heroId}:${f.stocks}:${Math.round(f.knockPct)}:${f.kos}:${f.alive ? 1 : 0}:${f.galeBuffTimer > 0 ? 1 : 0};`
+          const fa = f.isPlayer ? world.player : f.actor
+          const hpP = fa !== undefined && fa.maxHp > 0 ? Math.round((fa.hp / fa.maxHp) * 100) : 0
+          fSig += `${f.slot}:${f.team}:${f.heroId}:${f.stocks}:${Math.round(f.knockPct)}:${f.kos}:${f.kills}:${Math.round(f.capPoints)}:${hpP}:${f.alive ? 1 : 0}:${Math.ceil(f.respawnTimer)}:${f.galeBuffTimer > 0 ? 1 : 0};`
         }
-        const koActive = smash.koBannerTimer > 0 && smash.koBannerText !== ''
+        const k = smash.koth
+        const kRed = Math.floor(k.redScore)
+        const kBlue = Math.floor(k.blueScore)
+        const kZoneSec = Math.max(0, Math.ceil(k.zoneTimer))
+        const koActive =
+          (smash.koBannerTimer > 0 && smash.koBannerText !== '') ||
+          (inKothMap && smash.phase === 'fighting')
         const cdActive = inArena && smash.phase === 'countdown'
         const cdNum = Math.max(1, Math.ceil(smash.countdownTimer))
-        const hSig = `${t.id}|${inPrepHud ? 'prep' : smash.phase}|${smash.onlineMode ? 1 : 0}|${smash.matchType}|${secLeft}|${cdNum}|${canControl ? 1 : 0}|${world.player.heroId}|${koActive ? smash.koBannerText : ''}|${fSig}`
+        const hSig =
+          `${t.id}|${inPrepHud ? 'prep' : smash.phase}|${inKothMap ? 'koth' : 'smash'}|${smash.onlineMode ? 1 : 0}|` +
+          `${smash.matchType}|${secLeft}|${cdNum}|${canControl ? 1 : 0}|${world.player.heroId}|` +
+          `${kRed}:${kBlue}:${k.activeZoneIdx}:${k.nextZoneIdx}:${kZoneSec}:${k.zoneState}:${k.overtime ? 1 : 0}|` +
+          `${koActive ? smash.koBannerText : ''}|${fSig}`
 
         if (hSig !== hudUi.lastSig) {
           hudUi.lastSig = hSig
           hudUi.topFrame?.set(390, 6, 500, 34, t, t.header, t.headerShade)
           if (hudUi.titleText) {
-            hudUi.titleText.setRect(404, 8, 260, 30)
+            hudUi.titleText.setRect(404, 8, 265, 30)
             hudUi.titleText.setText(
               inPrepHud
                 ? smash.onlineMode
                   ? `★ 备战倒计时 · ${secLeft}s`
                   : '★ 备战大厅 · 自由热身'
                 : smash.phase === 'countdown'
-                  ? `★ 悬崖大乱斗 · 准备 ${cdNum}s`
-                  : `★ 悬崖大乱斗 · 剩余 ${secLeft}s`
+                  ? inKothMap
+                    ? `◈ 矿脉抢点 2v2 · ${cdNum}s`
+                    : `★ 悬崖大乱斗 · 准备 ${cdNum}s`
+                  : inKothMap
+                    ? `红 ${kRed} : ${kBlue} 蓝 · ${k.overtime ? '加时' : `${secLeft}s`}`
+                    : `★ 悬崖大乱斗 · 剩余 ${secLeft}s`
             )
             hudUi.titleText.setColor(t.title)
             hudUi.titleText.setOutline(t.titleOutline)
@@ -593,16 +612,20 @@ export function createSmashView(): SmashView {
                 t,
                 canControl,
                 canControl ? 'primary' : 'secondary',
-                canControl ? '开战' : '备战',
+                canControl ? '抽图' : '备战',
                 { type: 'start_match' }
               )
             } else {
-              setBtnSlot(hudUi.btns[2], t, true, 'primary', '开战', { type: 'open_lobby' })
+              setBtnSlot(hudUi.btns[2], t, true, 'primary', '抽图', { type: 'open_lobby' })
             }
           } else {
             setBtnSlot(hudUi.btns[0], t, true, 'gold', '规则', { type: 'toggle_rules', open: true })
-            setBtnSlot(hudUi.btns[1], t, canControl, 'secondary', '重开', { type: 'restart_match' })
-            setBtnSlot(hudUi.btns[2], t, canControl, 'danger', '准备图', { type: 'open_lobby' })
+            setBtnSlot(hudUi.btns[1], t, canControl && !smash.onlineMode, 'secondary', '重开', {
+              type: 'restart_match'
+            })
+            setBtnSlot(hudUi.btns[2], t, canControl && !smash.onlineMode, 'danger', '大厅', {
+              type: 'open_lobby'
+            })
           }
 
           const count = Math.min(MAX_FIGHTERS, smash.fighters.length)
@@ -649,15 +672,37 @@ export function createSmashView(): SmashView {
               c.nameText.setOutline(ol)
 
               const pctVal = Math.round(f.knockPct)
+              const fa = f.isPlayer ? world.player : f.actor
+              const hpPct =
+                fa !== undefined && fa.maxHp > 0 ? Math.round((fa.hp / fa.maxHp) * 100) : 0
               c.pctText.setRect(cx + 98, cardY + 3, 54, 24)
-              c.pctText.setText(f.stocks > 0 ? `${pctVal}%` : '淘汰')
-              c.pctText.setColor(f.stocks > 0 ? knockColorByPct(pctVal) : t.sub)
+              if (inKothMap) {
+                c.pctText.setText(f.alive ? `${hpPct}%` : `${Math.ceil(f.respawnTimer)}s`)
+                c.pctText.setColor(
+                  !f.alive ? t.sub : hpPct <= 30 ? KNOCK_COLOR_LETHAL : STATUS_COLOR.success
+                )
+              } else {
+                c.pctText.setText(f.stocks > 0 ? `${pctVal}%` : '淘汰')
+                c.pctText.setColor(f.stocks > 0 ? knockColorByPct(pctVal) : t.sub)
+              }
               c.pctText.setOutline(PX_TEXT_SHADOW)
 
               c.stockText.setRect(cx + 8, cardY + 28, 78, 20)
-              c.stockText.setText(inPrepHud ? '热身对打' : formatSmashStocks(f.stocks, f.maxStocks))
+              c.stockText.setText(
+                inPrepHud
+                  ? '热身对打'
+                  : inKothMap
+                    ? `击倒:${f.kills}`
+                    : formatSmashStocks(f.stocks, f.maxStocks)
+              )
               c.stockText.setColor(
-                inPrepHud ? STATUS_COLOR.info : f.stocks > 0 ? STATUS_COLOR.warn : t.sub
+                inPrepHud
+                  ? STATUS_COLOR.info
+                  : inKothMap
+                    ? t.text
+                    : f.stocks > 0
+                      ? STATUS_COLOR.warn
+                      : t.sub
               )
               c.stockText.setOutline(ol)
 
@@ -665,9 +710,11 @@ export function createSmashView(): SmashView {
               c.metaText.setText(
                 inPrepHud
                   ? truncateDisplayName(getHeroProto(f.heroId).name, 5)
-                  : f.galeBuffTimer > 0
-                    ? `★KO:${f.kos}`
-                    : `KO:${f.kos}`
+                  : inKothMap
+                    ? `占点:${Math.round(f.capPoints)}`
+                    : f.galeBuffTimer > 0
+                      ? `★KO:${f.kos}`
+                      : `KO:${f.kos}`
               )
               c.metaText.setColor(f.galeBuffTimer > 0 ? KNOCK_COLOR_WARN : t.sub)
               c.metaText.setOutline(ol)
@@ -686,13 +733,39 @@ export function createSmashView(): SmashView {
             hudUi.koTag?.setActive(koActive)
           }
           if (koActive) {
+            const az = KOTH_ZONES[k.activeZoneIdx]
+            const nz = KOTH_ZONES[k.nextZoneIdx]
+            const bannerMsg =
+              smash.koBannerTimer > 0 && smash.koBannerText !== ''
+                ? smash.koBannerText
+                : kZoneSec <= KOTH_MATCH.ZONE_PREVIEW_SEC
+                  ? `◈ ${az.label} (${kZoneSec}s) · 即将切换 → ${nz.label}`
+                  : `◈ ${az.label} (${kZoneSec}s) · ${
+                      k.zoneState === 'red'
+                        ? '红队占领 +4/s'
+                        : k.zoneState === 'blue'
+                          ? '蓝队占领 +4/s'
+                          : k.zoneState === 'contested'
+                            ? '争夺中!'
+                            : '无人占领'
+                    }`
+            const bannerBg =
+              smash.koBannerTimer > 0 && smash.koBannerText !== ''
+                ? STATUS_COLOR.danger
+                : k.zoneState === 'red'
+                  ? TEAM_RED_FILL
+                  : k.zoneState === 'blue'
+                    ? TEAM_BLUE_FILL
+                    : k.zoneState === 'contested'
+                      ? STATUS_COLOR.warn
+                      : t.headerShade
             hudUi.koTag?.set(
-              460,
+              430,
               100,
-              360,
+              420,
               26,
-              smash.koBannerText,
-              STATUS_COLOR.danger,
+              bannerMsg,
+              bannerBg,
               PX_WHITE,
               t.outline,
               PX_FONT.CAPTION
@@ -706,7 +779,9 @@ export function createSmashView(): SmashView {
           if (cdActive) {
             hudUi.cdFrame?.set(380, 240, 520, 120, t, t.header, t.headerShade)
             hudUi.cdTitle?.setRect(400, 254, 480, 42)
-            hudUi.cdTitle?.setText('悬崖击飞大乱斗 · 准备开战')
+            hudUi.cdTitle?.setText(
+              inKothMap ? '晶簇矿坑 · 矿脉抢点 2v2' : '悬崖击飞大乱斗 · 准备开战'
+            )
             hudUi.cdTitle?.setColor(t.title)
             hudUi.cdTitle?.setOutline(t.titleOutline)
             hudUi.cdSub?.setRect(400, 302, 480, 42)
@@ -717,11 +792,15 @@ export function createSmashView(): SmashView {
         }
       }
 
-      // ---- 3. 乱斗大厅 / 规则 / 结算战报 模态窗 ----
+      // ---- 3. 乱斗大厅 / 抽图 / 选角 / 规则 / 结算战报 模态窗 ----
       const showModal =
         inArenaOrPrep &&
         !world.dialog.open &&
-        (smash.phase === 'lobby' || smash.phase === 'match_end' || smash.rulesOpen)
+        (smash.phase === 'lobby' ||
+          smash.phase === 'map_roll' ||
+          smash.phase === 'hero_pick' ||
+          smash.phase === 'match_end' ||
+          smash.rulesOpen)
       if (showModal !== modalUi.visible) {
         modalUi.visible = showModal
         modalUi.group?.setActive(showModal)
@@ -729,20 +808,22 @@ export function createSmashView(): SmashView {
       }
       if (!showModal) return
 
+      const isMapRoll = smash.phase === 'map_roll' && !smash.rulesOpen
+      const isHeroPick = smash.phase === 'hero_pick' && !smash.rulesOpen
       const isMatchEnd = smash.phase === 'match_end' && !smash.rulesOpen
       const activeTab = smash.rulesOpen ? 'rules' : smash.lobbyTab
-      const retSec =
-        isMatchEnd && smash.onlineMode ? Math.max(0, Math.ceil(smash.returnLobbyTimer)) : 0
+      const flowSec = isMapRoll || isHeroPick ? Math.max(0, Math.ceil(smash.flowTimer)) : 0
+      const isKothSelected = smash.arenaMode === 'koth'
       let lobbySig = ''
       for (let i = 0; i < smash.lobbyMembers.length; i++) {
         const m = smash.lobbyMembers[i]
         lobbySig += `${m.pid}:${m.name}:${m.heroId}:${m.slot}:${m.ready ? 1 : 0};`
       }
       const mSig =
-        `${t.id}|${smash.phase}|${smash.rulesOpen ? 1 : 0}|${activeTab}|${smash.onlineMode ? 1 : 0}|` +
-        `${smash.matchType}|${smash.winnerTeam}|${world.player.heroId}|` +
+        `${t.id}|${smash.phase}|${smash.arenaMode}|${smash.selectedMapId}|${smash.rulesOpen ? 1 : 0}|` +
+        `${activeTab}|${smash.onlineMode ? 1 : 0}|${smash.matchType}|${smash.winnerTeam}|${world.player.heroId}|` +
         `${canControl ? 1 : 0}|${humanCount}|${smash.totalSlots}|${smash.aiCount}|${smash.maxStocks}|` +
-        `${smash.difficulty}|${smash.winnerSlot}|${smash.fighters.length}|${controllerName}|${retSec}|${lobbySig}`
+        `${smash.difficulty}|${smash.winnerSlot}|${smash.fighters.length}|${controllerName}|${flowSec}|${lobbySig}`
       if (mSig === modalUi.lastSig) return
       modalUi.lastSig = mSig
 
@@ -758,9 +839,38 @@ export function createSmashView(): SmashView {
         }
       }
 
-      if (isMatchEnd) {
+      if (isMapRoll) {
+        const rolledName = isKothSelected ? '晶簇矿坑·三台争夺' : '裂空浮岛·乱斗擂台'
+        modalUi.panel?.set(
+          MODAL_X,
+          MODAL_Y,
+          MODAL_W,
+          MODAL_H,
+          t,
+          `★ 随机选图结果：${rolledName}`,
+          isKothSelected
+            ? `模式：矿脉抢点 2v2 · ${flowSec}s 后进入选角...`
+            : `模式：悬崖击飞大乱斗 4人混战 · ${flowSec}s 后进入选角...`,
+          undefined
+        )
+      } else if (isHeroPick) {
+        modalUi.panel?.set(
+          MODAL_X,
+          MODAL_Y,
+          MODAL_W,
+          MODAL_H,
+          t,
+          isKothSelected
+            ? '◈ 看图选角色 · 晶簇矿坑 (2v2抢点)'
+            : '★ 看图选角色 · 裂空浮岛 (4人悬崖)',
+          isKothSelected
+            ? `A/B/C 三矿点 30s 轮换 · 先达 100 分获胜 · 选角倒计时 ${flowSec}s`
+            : `击飞出界 KO (3命) · 血条打空破防 +40% 击飞 · 选角倒计时 ${flowSec}s`,
+          undefined
+        )
+      } else if (isMatchEnd) {
         const won =
-          smash.matchType === 'team'
+          smash.matchType === 'team' || isKothSelected
             ? smash.winnerTeam !== '' && localTeam === smash.winnerTeam
             : smash.winnerSlot === localSlot
         let winName = '未知参战者'
@@ -771,7 +881,7 @@ export function createSmashView(): SmashView {
           }
         }
         const titleLine =
-          smash.matchType === 'team'
+          smash.matchType === 'team' || isKothSelected
             ? smash.winnerTeam === 'red'
               ? '★ 红队获胜!'
               : smash.winnerTeam === 'blue'
@@ -780,12 +890,10 @@ export function createSmashView(): SmashView {
             : won
               ? '★ 悬崖乱斗胜利!'
               : '● 乱斗结算战报'
-        const subLine = smash.onlineMode
-          ? smash.matchType === 'team'
-            ? `${retSec}s 后自动返回等待区`
-            : `胜者：${winName} · ${retSec}s 后自动返回等待区`
-          : smash.matchType === 'team'
-            ? `参战人数 ${smash.fighters.length} 人 · 红蓝组队`
+        const subLine = isKothSelected
+          ? `矿脉抢点 · 红队 ${Math.floor(smash.koth.redScore)} : ${Math.floor(smash.koth.blueScore)} 蓝队 · MVP：${winName}`
+          : smash.onlineMode
+            ? `联机本局已结算 · 胜者：${winName}`
             : `胜者：${winName} · 参战人数 ${smash.fighters.length} 人`
         modalUi.panel?.set(MODAL_X, MODAL_Y, MODAL_W, MODAL_H, t, titleLine, subLine, undefined)
       } else {
@@ -796,19 +904,20 @@ export function createSmashView(): SmashView {
           MODAL_H,
           t,
           smash.rulesOpen
-            ? '● 悬崖击飞大乱斗 · 玩法规则'
+            ? isKothSelected
+              ? '● 矿脉抢点（2v2）· 玩法规则'
+              : '● 悬崖击飞大乱斗 · 玩法规则'
             : smash.onlineMode
-              ? '★ 裂空浮岛 · 悬崖乱斗等待区'
-              : '★ 裂空浮岛 · 悬崖击飞大乱斗',
+              ? '★ 四人竞技大厅 · 随机抽图'
+              : '★ 裂空竞技场 · 4人随机匹配',
           smash.onlineMode && !smash.rulesOpen
-            ? `${getPvpMatchTypeLabel(smash.matchType)}模式 · ${smash.maxStocks}命制 · 发起人：${controllerName}`
-            : '击飞值越高飞得越远，轰出四向悬崖即可拿分 KO',
+            ? `联机纯真人 (无AI) · 发起人：${controllerName} · 抽图后看图选角`
+            : '4人进房 → 随机抽图（悬崖 / 矿点）→ 看图选角色 → 开战！',
           undefined
         )
       }
 
-      // 页签显隐（对局大厅时可切换配置与规则；局内按规则时隐藏切页直接看规则）
-      const showTabs = !isMatchEnd && !smash.rulesOpen
+      const showTabs = !isMatchEnd && !isMapRoll && !isHeroPick && !smash.rulesOpen
       for (let i = 0; i < modalUi.tabs.length; i++) {
         const tb = modalUi.tabs[i]
         if (showTabs !== tb.visible) {
@@ -820,74 +929,115 @@ export function createSmashView(): SmashView {
           tb.tab.style(
             t,
             on,
-            i === 0 ? (smash.onlineMode ? '等待区与分队' : '对局配置') : '玩法与击飞规则',
+            i === 0 ? (smash.onlineMode ? '等待区列表' : '对局配置') : '玩法规则',
             PX_FONT.CAPTION
           )
         }
       }
 
-      const showConfig = !isMatchEnd && activeTab === 'config'
+      const showConfig = !isMatchEnd && !isMapRoll && !isHeroPick && activeTab === 'config'
       const showOnlineLobby = showConfig && smash.onlineMode
       const showSoloConfig = showConfig && !smash.onlineMode
-      const showRules = !isMatchEnd && activeTab === 'rules'
+      const showRules = !isMatchEnd && !isHeroPick && (activeTab === 'rules' || isMapRoll)
+      const showRosterList = showOnlineLobby || isHeroPick
 
-      // 联机等待区成员列表
-      if (showOnlineLobby !== modalUi.lobbyVisible) {
-        modalUi.lobbyVisible = showOnlineLobby
-        modalUi.lobbySubBg?.setActive(showOnlineLobby)
-        modalUi.lobbySubText?.setActive(showOnlineLobby)
-        if (!showOnlineLobby) {
+      if (showRosterList !== modalUi.lobbyVisible) {
+        modalUi.lobbyVisible = showRosterList
+        modalUi.lobbySubBg?.setActive(showRosterList)
+        modalUi.lobbySubText?.setActive(showRosterList)
+        if (!showRosterList) {
           hideArenaLobbyRows(modalUi.lobbyRows)
         }
       }
-      if (showOnlineLobby) {
-        modalUi.lobbySubBg?.set(MODAL_X + 3 * PX_U, MODAL_Y + 116, MODAL_W - 6 * PX_U, 34, t.footer)
-        let redCount = 0
-        let blueCount = 0
-        for (let i = 0; i < smash.lobbyMembers.length; i++) {
-          const m = smash.lobbyMembers[i]
-          if (m.slot === 'red') redCount += 1
-          else if (m.slot === 'blue') blueCount += 1
-        }
-        const blockReason = getSmashStartBlockReason(world)
-        const unevenTag =
-          smash.matchType === 'team' && redCount > 0 && blueCount > 0 && redCount !== blueCount
-            ? `▲ 人数不均 (${redCount}v${blueCount})  |  `
-            : ''
+      if (showRosterList) {
+        const listY = isHeroPick ? MODAL_Y + 194 : MODAL_Y + 116
+        modalUi.lobbySubBg?.set(MODAL_X + 3 * PX_U, listY, MODAL_W - 6 * PX_U, 34, t.footer)
         if (modalUi.lobbySubText) {
-          modalUi.lobbySubText.setRect(MODAL_CX, MODAL_Y + 116, MODAL_CW, 34)
-          modalUi.lobbySubText.setText(
-            blockReason !== ''
-              ? `${unevenTag}${blockReason}`
-              : `${unevenTag}全员已就绪，即将进入倒计时...`
-          )
-          modalUi.lobbySubText.setColor(
-            blockReason === '' ? STATUS_COLOR.success : STATUS_COLOR.info
-          )
+          modalUi.lobbySubText.setRect(MODAL_CX, listY, MODAL_CW, 34)
+          if (isHeroPick) {
+            modalUi.lobbySubText.setText(
+              smash.onlineMode
+                ? `点击上方角色头像选角后，点击「锁定出战」 (${flowSec}s)`
+                : `单人 + 3 AI 自动补位 · 点击上方选角后点击「锁定出战」`
+            )
+            modalUi.lobbySubText.setColor(STATUS_COLOR.info)
+          } else {
+            const blockReason = getSmashStartBlockReason(world)
+            modalUi.lobbySubText.setText(
+              blockReason !== '' ? blockReason : '全员已就绪，发起人可点击「开始随机抽图」'
+            )
+            modalUi.lobbySubText.setColor(
+              blockReason === '' ? STATUS_COLOR.success : STATUS_COLOR.info
+            )
+          }
           modalUi.lobbySubText.setOutline(ol)
         }
+        const pickMembers = smash.onlineMode
+          ? smash.lobbyMembers
+          : [
+              {
+                pid: 1,
+                name: '玩家 (你)',
+                heroId: world.player.heroId as 'tartaglia',
+                slot: isKothSelected ? ('red' as const) : ('ffa' as const),
+                ready: false
+              },
+              {
+                pid: 2,
+                name: 'AI1 (友军/对手)',
+                heroId: 'noelle' as const,
+                slot: isKothSelected ? ('red' as const) : ('ffa' as const),
+                ready: true
+              },
+              {
+                pid: 3,
+                name: 'AI2 (自动补位)',
+                heroId: 'diluc' as const,
+                slot: isKothSelected ? ('blue' as const) : ('ffa' as const),
+                ready: true
+              },
+              {
+                pid: 4,
+                name: 'AI3 (自动补位)',
+                heroId: 'jean' as const,
+                slot: isKothSelected ? ('blue' as const) : ('ffa' as const),
+                ready: true
+              }
+            ]
         renderArenaLobbyRows(
           modalUi.lobbyRows,
-          smash.lobbyMembers,
-          world.mp.localPid,
+          pickMembers,
+          smash.onlineMode ? world.mp.localPid : 1,
           MODAL_CX,
-          MODAL_Y + 158,
+          listY + 42,
           MODAL_CW,
-          53,
+          isHeroPick ? 52 : 53,
           t,
           ol
         )
       }
 
-      // 单人配置项说明文本
-      if (showSoloConfig !== modalUi.configVisible) {
-        modalUi.configVisible = showSoloConfig
+      const showConfigLabels = showSoloConfig || isHeroPick
+      if (showConfigLabels !== modalUi.configVisible) {
+        modalUi.configVisible = showConfigLabels
         for (let i = 0; i < modalUi.configLabels.length; i++) {
-          modalUi.configLabels[i].setActive(showSoloConfig)
+          modalUi.configLabels[i].setActive(showConfigLabels)
         }
       }
-      if (showSoloConfig) {
-        const cfgTexts = ['参战人数：', '生命数量：', 'AI 强度：', '对战赛制：']
+      if (isHeroPick) {
+        const curHero = getHeroProto(world.player.heroId)
+        modalUi.configLabels[0].setActive(true)
+        modalUi.configLabels[0].setRect(MODAL_CX, MODAL_Y + 148, MODAL_CW, 34)
+        modalUi.configLabels[0].setText(
+          `【${curHero.name} · ${curHero.roleTag}】${curHero.summary}`
+        )
+        modalUi.configLabels[0].setColor(KNOCK_COLOR_WARN)
+        modalUi.configLabels[0].setOutline(ol)
+        for (let i = 1; i < modalUi.configLabels.length; i++) {
+          modalUi.configLabels[i].setActive(false)
+        }
+      } else if (showSoloConfig) {
+        const cfgTexts = ['参战人数：', '生命数量：', 'AI 强度：', '图池说明：']
         const cfgYs = [MODAL_Y + 194, MODAL_Y + 250, MODAL_Y + 306, MODAL_Y + 362]
         for (let i = 0; i < modalUi.configLabels.length; i++) {
           const lbl = modalUi.configLabels[i]
@@ -899,18 +1049,24 @@ export function createSmashView(): SmashView {
         }
       }
 
-      // 规则页签卡片
+      const activeRuleList = isMapRoll
+        ? isKothSelected
+          ? KOTH_RULE_SECTIONS.slice(0, 3)
+          : SMASH_RULE_SECTIONS.slice(0, 3)
+        : isKothSelected
+          ? KOTH_RULE_SECTIONS
+          : SMASH_RULE_SECTIONS
       for (let i = 0; i < MAX_RULE_SECTIONS; i++) {
         const rs = modalUi.ruleSections[i]
-        if (showRules && i < SMASH_RULE_SECTIONS.length) {
-          const sec = SMASH_RULE_SECTIONS[i]
+        if (showRules && i < activeRuleList.length) {
+          const sec = activeRuleList[i]
           if (!rs.visible) {
             rs.visible = true
             rs.box.setActive(true)
             rs.title.setActive(true)
             rs.body.setActive(true)
           }
-          const sy = (smash.rulesOpen ? MODAL_Y + 86 : MODAL_Y + 120) + i * 86
+          const sy = (smash.rulesOpen || isMapRoll ? MODAL_Y + 86 : MODAL_Y + 120) + i * 86
           rs.box.set(MODAL_CX, sy, MODAL_CW, 78, t.headerShade)
           rs.title.setRect(MODAL_CX + 12, sy + 6, MODAL_CW - 24, 24)
           rs.title.setText(sec.title)
@@ -928,9 +1084,15 @@ export function createSmashView(): SmashView {
         }
       }
 
-      // 结算榜单行
       const sortedEnd = isMatchEnd
         ? [...smash.fighters].sort((a, b) => {
+            if (isKothSelected) {
+              if (Math.round(a.capPoints) !== Math.round(b.capPoints)) {
+                return b.capPoints - a.capPoints
+              }
+              if (a.kills !== b.kills) return b.kills - a.kills
+              return a.deaths - b.deaths
+            }
             if (a.stocks !== b.stocks) return b.stocks - a.stocks
             if (a.eliminatedOrder !== b.eliminatedOrder) {
               if (a.eliminatedOrder === 0) return -1
@@ -963,20 +1125,22 @@ export function createSmashView(): SmashView {
           er.card.desc.setActive(true)
           er.card.desc.setRect(MODAL_CX + 80, ry + 42, 340, 22)
           er.card.desc.setText(
-            `剩余生命 ${formatSmashStocks(f.stocks, f.maxStocks)}  ·  最高受击 ${Math.round(f.maxKnockPct)}%`
+            isKothSelected
+              ? `占点贡献 ${Math.round(f.capPoints)} 分  ·  输出击倒 ${f.kills}`
+              : `剩余生命 ${formatSmashStocks(f.stocks, f.maxStocks)}  ·  最高受击 ${Math.round(f.maxKnockPct)}%`
           )
           er.card.desc.setColor(t.sub)
           er.card.desc.setOutline(ol)
           const endTagLabel =
-            smash.matchType === 'team'
-              ? `${f.team === 'red' ? '红队' : '蓝队'}·${f.slot === smash.winnerSlot ? 'MVP' : f.stocks > 0 ? '存活' : '出局'}`
+            smash.matchType === 'team' || isKothSelected
+              ? `${f.team === 'red' ? '红队' : '蓝队'}·${f.slot === smash.winnerSlot ? 'MVP' : isKothSelected ? '参战' : f.stocks > 0 ? '存活' : '出局'}`
               : f.slot === smash.winnerSlot
                 ? '★ 本场冠军'
                 : f.stocks > 0
                   ? '存活'
                   : '出局'
           const endTagColor =
-            smash.matchType === 'team'
+            smash.matchType === 'team' || isKothSelected
               ? f.team === 'red'
                 ? TEAM_RED_FILL
                 : TEAM_BLUE_FILL
@@ -995,7 +1159,11 @@ export function createSmashView(): SmashView {
             PX_FONT.BADGE
           )
           er.statText.setRect(MODAL_CX + 580, ry + 20, MODAL_CW - 596, 36)
-          er.statText.setText(`KO ${f.kos}   |   阵亡 ${f.deaths}`)
+          er.statText.setText(
+            isKothSelected
+              ? `击倒 ${f.kills}   |   阵亡 ${f.deaths}`
+              : `KO ${f.kos}   |   阵亡 ${f.deaths}`
+          )
           er.statText.setColor(t.title)
           er.statText.setOutline(ol)
         } else if (er.visible) {
@@ -1007,9 +1175,88 @@ export function createSmashView(): SmashView {
         }
       }
 
-      // 配置 / 等待区按钮布局与显隐
+      // 配置 / 等待区 / 抽图 / 选角 按钮布局与显隐
       const heroName = getHeroProto(world.player.heroId).name
-      if (showOnlineLobby) {
+      if (isMapRoll) {
+        for (let i = 0; i < 12; i++) {
+          if (i !== 8) setBtnSlot(modalUi.btns[i], t, false, 'secondary', '', { type: 'close_hub' })
+        }
+        modalUi.btns[8].btn.layout(MODAL_CX + 276, MODAL_Y + 478, 256, 44)
+        setBtnSlot(
+          modalUi.btns[8],
+          t,
+          canControl,
+          'gold',
+          '立即进入选角',
+          { type: 'skip_map_roll' },
+          false,
+          PX_FONT.CAPTION
+        )
+      } else if (isHeroPick) {
+        let localReady = false
+        let localSlot = isKothSelected ? 'red' : 'ffa'
+        for (let i = 0; i < smash.lobbyMembers.length; i++) {
+          const m = smash.lobbyMembers[i]
+          if (m.pid === world.mp.localPid) {
+            localReady = m.ready
+            localSlot = m.slot
+            break
+          }
+        }
+        for (let i = 0; i < 4; i++) {
+          modalUi.btns[i].btn.layout(MODAL_CX + i * 206, MODAL_Y + 90, 194, 44)
+          const hid = PLAYABLE_HERO_IDS[i]
+          const hp = getHeroProto(hid)
+          const selected = world.player.heroId === hid
+          setBtnSlot(
+            modalUi.btns[i],
+            t,
+            true,
+            selected ? 'gold' : 'secondary',
+            selected ? `✓ ${hp.name}` : hp.name,
+            { type: 'select_hero', heroId: hid },
+            selected,
+            PX_FONT.CAPTION
+          )
+        }
+        for (let i = 4; i < 8; i++) {
+          setBtnSlot(modalUi.btns[i], t, false, 'secondary', '', { type: 'close_hub' })
+        }
+        setBtnSlot(modalUi.btns[11], t, false, 'secondary', '', { type: 'close_hub' })
+        for (let i = 0; i < 3; i++) {
+          modalUi.btns[8 + i].btn.layout(MODAL_CX + i * 276, MODAL_Y + 478, 256, 44)
+        }
+        setBtnSlot(
+          modalUi.btns[8],
+          t,
+          true,
+          smash.onlineMode && localReady ? 'danger' : 'gold',
+          smash.onlineMode && localReady ? '✓ 已锁定 (取消)' : '★ 锁定出战',
+          { type: 'toggle_ready' },
+          smash.onlineMode && localReady,
+          PX_FONT.CAPTION
+        )
+        setBtnSlot(
+          modalUi.btns[9],
+          t,
+          smash.onlineMode && isKothSelected,
+          localSlot === 'red' ? 'danger' : 'primary',
+          localSlot === 'red' ? '红队 (点此切蓝队)' : '蓝队 (点此切红队)',
+          { type: localSlot === 'red' ? 'join_blue' : 'join_red' },
+          false,
+          PX_FONT.CAPTION
+        )
+        setBtnSlot(
+          modalUi.btns[10],
+          t,
+          true,
+          'secondary',
+          '查看本图规则',
+          { type: 'toggle_rules', open: true },
+          false,
+          PX_FONT.CAPTION
+        )
+      } else if (showOnlineLobby) {
         let localLobbySlot = smash.matchType === 'team' ? 'red' : 'ffa'
         let localReady = false
         for (let i = 0; i < smash.lobbyMembers.length; i++) {
@@ -1024,25 +1271,8 @@ export function createSmashView(): SmashView {
           modalUi.btns[i].btn.layout(MODAL_CX + i * 206, MODAL_Y + 382, 194, 40)
           modalUi.btns[4 + i].btn.layout(MODAL_CX + i * 206, MODAL_Y + 432, 194, 40)
         }
-        const isTeam = smash.matchType === 'team'
-        setBtnSlot(
-          modalUi.btns[0],
-          t,
-          isTeam,
-          localLobbySlot === 'red' ? 'danger' : 'secondary',
-          localLobbySlot === 'red' ? '✓ 已在红队' : '加入红队',
-          { type: 'join_red' },
-          localLobbySlot === 'red'
-        )
-        setBtnSlot(
-          modalUi.btns[1],
-          t,
-          isTeam,
-          localLobbySlot === 'blue' ? 'primary' : 'secondary',
-          localLobbySlot === 'blue' ? '✓ 已在蓝队' : '加入蓝队',
-          { type: 'join_blue' },
-          localLobbySlot === 'blue'
-        )
+        setBtnSlot(modalUi.btns[0], t, false, 'secondary', '', { type: 'close_hub' })
+        setBtnSlot(modalUi.btns[1], t, false, 'secondary', '', { type: 'close_hub' })
         setBtnSlot(
           modalUi.btns[2],
           t,
@@ -1055,23 +1285,18 @@ export function createSmashView(): SmashView {
         setBtnSlot(modalUi.btns[3], t, true, 'secondary', `换英雄 (${heroName})`, {
           type: 'switch_hero'
         })
-        setBtnSlot(
-          modalUi.btns[4],
-          t,
-          canControl,
-          'secondary',
-          smash.matchType === 'team' ? '赛制:组队(切换)' : '赛制:混战(切换)',
-          { type: 'toggle_match_type' }
-        )
+        setBtnSlot(modalUi.btns[4], t, canControl, 'gold', '★ 开始随机抽图', {
+          type: 'roll_random_map'
+        })
         setBtnSlot(modalUi.btns[5], t, canControl, 'secondary', `生命:${smash.maxStocks}命(切换)`, {
           type: 'set_stocks',
           stocks: smash.maxStocks === 3 ? 5 : 3
         })
-        setBtnSlot(modalUi.btns[6], t, true, 'primary', '查看击飞规则', {
+        setBtnSlot(modalUi.btns[6], t, true, 'primary', '查看玩法规则', {
           type: 'set_lobby_tab',
           tab: 'rules'
         })
-        setBtnSlot(modalUi.btns[7], t, true, 'danger', '返回城镇', { type: 'leave_smash' })
+        setBtnSlot(modalUi.btns[7], t, true, 'danger', '退出关卡', { type: 'exit_game' })
         for (let i = 8; i < 12; i++) {
           setBtnSlot(modalUi.btns[i], t, false, 'secondary', '', { type: 'close_hub' })
         }
@@ -1093,29 +1318,13 @@ export function createSmashView(): SmashView {
           modalUi.btns[0],
           t,
           showSoloConfig,
-          canControl && smash.totalSlots === 2 ? 'primary' : 'secondary',
-          '2人单挑',
-          { type: 'set_total_slots', total: 2 },
-          smash.totalSlots === 2
-        )
-        setBtnSlot(
-          modalUi.btns[1],
-          t,
-          showSoloConfig,
-          canControl && smash.totalSlots === 3 ? 'primary' : 'secondary',
-          '3人混战',
-          { type: 'set_total_slots', total: 3 },
-          smash.totalSlots === 3
-        )
-        setBtnSlot(
-          modalUi.btns[2],
-          t,
-          showSoloConfig,
-          canControl && smash.totalSlots === 4 ? 'primary' : 'secondary',
-          '4人混战',
+          'primary',
+          '4人随机匹配 (1+3AI)',
           { type: 'set_total_slots', total: 4 },
-          smash.totalSlots === 4
+          true
         )
+        setBtnSlot(modalUi.btns[1], t, false, 'secondary', '', { type: 'close_hub' })
+        setBtnSlot(modalUi.btns[2], t, false, 'secondary', '', { type: 'close_hub' })
         setBtnSlot(
           modalUi.btns[3],
           t,
@@ -1156,10 +1365,10 @@ export function createSmashView(): SmashView {
           modalUi.btns[7],
           t,
           showSoloConfig,
-          smash.matchType === 'team' ? 'primary' : 'secondary',
-          smash.matchType === 'team' ? '赛制:红蓝组队' : '赛制:自由混战',
-          { type: 'toggle_match_type' },
-          smash.matchType === 'team'
+          'secondary',
+          '悬崖乱斗 / 矿脉抢点',
+          { type: 'set_lobby_tab', tab: 'rules' },
+          false
         )
         setBtnSlot(modalUi.btns[11], t, showSoloConfig, 'secondary', `换英雄 (${heroName})`, {
           type: 'switch_hero'
@@ -1172,7 +1381,7 @@ export function createSmashView(): SmashView {
             t,
             true,
             'gold',
-            '继续战斗',
+            '继续对局',
             { type: 'toggle_rules', open: false },
             false,
             PX_FONT.CAPTION
@@ -1180,9 +1389,9 @@ export function createSmashView(): SmashView {
           setBtnSlot(
             modalUi.btns[9],
             t,
-            canControl,
+            canControl && !smash.onlineMode,
             'secondary',
-            '返回等待区',
+            '返回大厅',
             { type: 'open_lobby' },
             false,
             PX_FONT.CAPTION
@@ -1190,7 +1399,7 @@ export function createSmashView(): SmashView {
           setBtnSlot(
             modalUi.btns[10],
             t,
-            true,
+            !smash.onlineMode,
             'danger',
             inPrep ? '热身大厅' : '返回准备图',
             inPrep ? { type: 'open_lobby' } : { type: 'leave_smash' },
@@ -1198,36 +1407,51 @@ export function createSmashView(): SmashView {
             PX_FONT.CAPTION
           )
         } else if (isMatchEnd) {
-          setBtnSlot(
-            modalUi.btns[8],
-            t,
-            canControl,
-            'gold',
-            '再来一局',
-            { type: 'restart_match' },
-            false,
-            PX_FONT.CAPTION
-          )
-          setBtnSlot(
-            modalUi.btns[9],
-            t,
-            true,
-            'primary',
-            '回到等待区',
-            { type: 'open_lobby' },
-            false,
-            PX_FONT.CAPTION
-          )
-          setBtnSlot(
-            modalUi.btns[10],
-            t,
-            true,
-            'danger',
-            inPrep ? '热身大厅' : '返回准备图',
-            inPrep ? { type: 'open_lobby' } : { type: 'leave_smash' },
-            false,
-            PX_FONT.CAPTION
-          )
+          if (smash.onlineMode) {
+            setBtnSlot(
+              modalUi.btns[8],
+              t,
+              true,
+              'gold',
+              '★ 结算退出',
+              { type: 'exit_game' },
+              false,
+              PX_FONT.CAPTION
+            )
+            setBtnSlot(modalUi.btns[9], t, false, 'secondary', '', { type: 'close_hub' })
+            setBtnSlot(modalUi.btns[10], t, false, 'secondary', '', { type: 'close_hub' })
+          } else {
+            setBtnSlot(
+              modalUi.btns[8],
+              t,
+              true,
+              'gold',
+              '★ 下一局（随机抽图）',
+              { type: 'next_match' },
+              false,
+              PX_FONT.CAPTION
+            )
+            setBtnSlot(
+              modalUi.btns[9],
+              t,
+              true,
+              'primary',
+              '重开本图',
+              { type: 'restart_match' },
+              false,
+              PX_FONT.CAPTION
+            )
+            setBtnSlot(
+              modalUi.btns[10],
+              t,
+              true,
+              'danger',
+              '返回备战大厅',
+              { type: 'leave_smash' },
+              false,
+              PX_FONT.CAPTION
+            )
+          }
         } else if (smash.onlineMode) {
           setBtnSlot(modalUi.btns[8], t, false, 'secondary', '', { type: 'close_hub' })
           setBtnSlot(
@@ -1245,8 +1469,8 @@ export function createSmashView(): SmashView {
             t,
             true,
             'danger',
-            inPrep ? '热身大厅' : '返回准备图',
-            inPrep ? { type: 'open_lobby' } : { type: 'leave_smash' },
+            '退出关卡',
+            { type: 'exit_game' },
             false,
             PX_FONT.CAPTION
           )
@@ -1256,8 +1480,8 @@ export function createSmashView(): SmashView {
             t,
             true,
             'gold',
-            '★ 立即开战',
-            { type: 'start_match' },
+            '★ 随机抽图开战',
+            { type: 'roll_random_map' },
             false,
             PX_FONT.CAPTION
           )
@@ -1266,7 +1490,7 @@ export function createSmashView(): SmashView {
             t,
             true,
             activeTab === 'config' ? 'primary' : 'secondary',
-            activeTab === 'config' ? '查看击飞规则' : '回到对局配置',
+            activeTab === 'config' ? '查看玩法规则' : '回到对局配置',
             { type: 'set_lobby_tab', tab: activeTab === 'config' ? 'rules' : 'config' },
             false,
             PX_FONT.CAPTION

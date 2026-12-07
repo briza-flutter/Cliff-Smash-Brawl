@@ -1,27 +1,35 @@
 /**
- * 悬崖击飞大乱斗（Cliff Smash Brawl）- 独立类型定义
- * 与既有 PVP 模块完全解耦，仅通过极简胶水钩子接入世界与渲染。
+ * 竞技场多模式（悬崖击飞大乱斗 & 矿脉抢点）- 独立类型定义
  */
 
 import type { HeroId } from '../../characters/index'
 import type { ArenaLobbyMemberBase } from '../arena_lobby_shared'
 import type { PlayerState, PvpMatchType } from '../types'
 
-export type SmashPhase = 'none' | 'lobby' | 'countdown' | 'fighting' | 'match_end'
+export type ArenaMode = 'smash' | 'koth'
+
+export type SmashPhase =
+  'none' | 'lobby' | 'map_roll' | 'hero_pick' | 'countdown' | 'fighting' | 'match_end'
 
 export type SmashDifficulty = 'entry' | 'master'
 
-export type SmashOrbKind = 'gale' | 'bomb' | 'nectar'
+export type SmashOrbKind = 'bomb' | 'lance' | 'gale' | 'nectar'
 
 export type SmashLobbyTab = 'config' | 'rules'
 
 export type SmashTeam = 'red' | 'blue' | 'ffa'
+
+export type KothZoneOwner = 'idle' | 'red' | 'blue' | 'contested'
 
 export type SmashLobbyMember = ArenaLobbyMemberBase
 
 export type SmashPanelAction =
   | { readonly type: 'close_hub' }
   | { readonly type: 'enter_smash' }
+  | { readonly type: 'roll_random_map' }
+  | { readonly type: 'skip_map_roll' }
+  | { readonly type: 'next_match' }
+  | { readonly type: 'exit_game' }
   | { readonly type: 'set_ai_count'; readonly count: 1 | 2 | 3 }
   | { readonly type: 'set_total_slots'; readonly total: 2 | 3 | 4 }
   | { readonly type: 'set_stocks'; readonly stocks: 3 | 5 }
@@ -32,6 +40,7 @@ export type SmashPanelAction =
   | { readonly type: 'join_blue' }
   | { readonly type: 'toggle_ready' }
   | { readonly type: 'switch_hero' }
+  | { readonly type: 'select_hero'; readonly heroId: HeroId }
   | { readonly type: 'start_match' }
   | { readonly type: 'restart_match' }
   | { readonly type: 'open_lobby' }
@@ -51,11 +60,15 @@ export interface SmashFighterState {
   knockPct: number
   maxKnockPct: number
   kos: number
+  kills: number
   deaths: number
+  capPoints: number
   alive: boolean
   respawnTimer: number
   respawnInvulnTimer: number
   galeBuffTimer: number
+  heldOrb: SmashOrbKind | ''
+  nectarBuffTimer: number
   lastAttackerSlot: number
   lastHitTime: number
   guardStamina: number
@@ -66,9 +79,7 @@ export interface SmashFighterState {
   dodgeChainResetTimer: number
   riptideTimer: number
   eliminatedOrder: number
-  /** AI 参战者独立运行体（slot >= 1 有值） */
   actor?: PlayerState
-  /** 挂在 world.monsters 中的受击代理 UID（slot >= 1 有值） */
   proxyUid?: number
   thinkTimer: number
   atkCdTimer: number
@@ -100,11 +111,26 @@ export interface SmashSpringPadState {
   flashTimer: number
 }
 
+export interface KothMatchState {
+  redScore: number
+  blueScore: number
+  activeZoneIdx: 0 | 1 | 2
+  nextZoneIdx: 0 | 1 | 2
+  zoneTimer: number
+  zoneState: KothZoneOwner
+  overtime: boolean
+  overtimeTimer: number
+}
+
 export interface SmashState {
   hubOpen: boolean
   onlineMode: boolean
   inviterPid: number
+  arenaMode: ArenaMode
+  selectedMapId: string
+  lastArenaMapId: string
   phase: SmashPhase
+  flowTimer: number
   lobbyTab: SmashLobbyTab
   rulesOpen: boolean
   aiCount: 0 | 1 | 2 | 3
@@ -124,14 +150,13 @@ export interface SmashState {
   fighters: SmashFighterState[]
   orbs: SmashOrbState[]
   springs: SmashSpringPadState[]
+  koth: KothMatchState
   winnerSlot: number
   winnerTeam: 'red' | 'blue' | ''
   koBannerText: string
   koBannerTimer: number
   returnLobbyTimer: number
   syncAccum: number
-  /** 准备图 30s 倒计时（多人联机时由房主同步，归零自动开战） */
   prepCountdownTimer: number
-  /** 是否处于准备图热身对打中 */
   prepSparring: boolean
 }

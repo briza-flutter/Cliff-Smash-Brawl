@@ -30,7 +30,8 @@ import {
 } from './fighter_shared'
 import { createHeroHookContext } from './hero_hook_ctx'
 import { setPvpReturnTarget } from './pvp'
-import { SMASH_ARENA_MAP_ID } from './smash/smash_rules'
+import { isArenaBattleMapId, SMASH_ARENA_MAP_ID, SMASH_MATCH } from './smash/smash_rules'
+import { tryUseHeldSmashOrb } from './smash/smash_runtime'
 import type { InputSnapshot, MapleWorld, PlayerState, WorldContext } from './types'
 import { addFloatingText, clamp, findLandingPlatform, getActiveInteractTarget } from './utils'
 import { getConfinedXRange } from './zones'
@@ -50,6 +51,13 @@ function tryInteract(ctx: WorldContext): void {
   if (world.smash.hubOpen) {
     world.smash.hubOpen = false
     world.playSfx('uiClick')
+    return
+  }
+  if (
+    isArenaBattleMapId(world.currentMap.id) &&
+    (world.smash.phase === 'fighting' || world.smash.prepSparring) &&
+    tryUseHeldSmashOrb(ctx)
+  ) {
     return
   }
   const target = getActiveInteractTarget(world)
@@ -343,6 +351,8 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
     world.smash.hubOpen ||
     world.smash.rulesOpen ||
     world.smash.phase === 'lobby' ||
+    world.smash.phase === 'map_roll' ||
+    world.smash.phase === 'hero_pick' ||
     world.smash.phase === 'countdown' ||
     world.smash.phase === 'match_end'
 
@@ -485,6 +495,17 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
     player.invulnTimer = Math.max(player.invulnTimer, minInv)
   }
 
+  let smashMoveMult = 1
+  if (isArenaBattleMapId(world.currentMap.id)) {
+    for (let si = 0; si < world.smash.fighters.length; si++) {
+      const sf = world.smash.fighters[si]
+      if (sf.isPlayer && sf.alive) {
+        if (sf.galeBuffTimer > 0) smashMoveMult = SMASH_MATCH.GALE_BUFF_SPEED_MULT
+        else if (sf.heldOrb === 'gale') smashMoveMult = SMASH_MATCH.GALE_HOLD_SPEED_MULT
+        break
+      }
+    }
+  }
   if (player.knockbackTimer > 0 || st === 'hurt' || (lockActionTime && !player.grounded)) {
     if (lockActionTime) {
       player.invulnTimer = Math.max(player.invulnTimer, 0.14)
@@ -499,11 +520,11 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
     const factor = player.grounded
       ? moveDef.moveControl.groundedFactor
       : moveDef.moveControl.airFactor
-    player.vx = moveDir * player.moveSpeed * factor
+    player.vx = moveDir * player.moveSpeed * smashMoveMult * factor
   } else if (isCombatBusy(st)) {
     player.vx = 0
   } else {
-    player.vx = moveDir * player.moveSpeed
+    player.vx = moveDir * player.moveSpeed * smashMoveMult
     if (moveDir !== 0) {
       player.facing = moveDir > 0 ? 1 : -1
     }

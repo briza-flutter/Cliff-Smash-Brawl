@@ -271,6 +271,7 @@ export const NOELLE_BEHAVIOR: HeroCombatBehavior = {
 interface NoelleRt {
   skillCd: number
   shieldTimer: number
+  shieldHp: number
   sweepingTimer: number
   weaponTimer: number
   weaponAlpha: number
@@ -279,7 +280,14 @@ interface NoelleRt {
 function getRt(p: HeroHookContext['player']): NoelleRt {
   let rt = p.heroRuntime as unknown as NoelleRt | undefined
   if (rt === undefined) {
-    rt = { skillCd: 0, shieldTimer: 0, sweepingTimer: 0, weaponTimer: 0, weaponAlpha: 0 }
+    rt = {
+      skillCd: 0,
+      shieldTimer: 0,
+      shieldHp: 0,
+      sweepingTimer: 0,
+      weaponTimer: 0,
+      weaponAlpha: 0
+    }
     p.heroRuntime = rt as unknown as Record<string, unknown>
   }
   return rt
@@ -287,12 +295,20 @@ function getRt(p: HeroHookContext['player']): NoelleRt {
 
 const NOELLE_HOOKS: HeroCombatHooks = {
   createRuntimeState() {
-    return { skillCd: 0, shieldTimer: 0, sweepingTimer: 0, weaponTimer: 0, weaponAlpha: 0 }
+    return {
+      skillCd: 0,
+      shieldTimer: 0,
+      shieldHp: 0,
+      sweepingTimer: 0,
+      weaponTimer: 0,
+      weaponAlpha: 0
+    }
   },
   resetForMap(runtime) {
     const rt = runtime as unknown as NoelleRt
     rt.skillCd = 0
     rt.shieldTimer = 0
+    rt.shieldHp = 0
     rt.sweepingTimer = 0
     rt.weaponTimer = 0
     rt.weaponAlpha = 0
@@ -321,6 +337,7 @@ const NOELLE_HOOKS: HeroCombatHooks = {
       rt.weaponAlpha = 1
       rt.skillCd = SKILL_CD_SEC
       rt.shieldTimer = 4.5
+      rt.shieldHp = 180
     } else if (state === 'ult') {
       rt.weaponTimer = 6.0
       rt.weaponAlpha = 1
@@ -355,6 +372,17 @@ const NOELLE_HOOKS: HeroCombatHooks = {
   },
   isHurtSuperArmor(player) {
     return getRt(player).shieldTimer > 0
+  },
+  onIncomingHit(ctx, rawDamage) {
+    const rt = getRt(ctx.player)
+    if (rt.shieldTimer <= 0) return false
+    rt.shieldHp -= Math.max(1, rawDamage)
+    if (rt.shieldHp <= 0) {
+      rt.shieldTimer = 0
+      rt.shieldHp = 0
+      ctx.floatText('✕ 岩盾击碎!', 'playerHit', -40)
+    }
+    return false
   },
   getOutgoingDamageMult(player, actionState) {
     if (actionState === 'a1' || actionState === 'a2' || actionState === 'a3') {

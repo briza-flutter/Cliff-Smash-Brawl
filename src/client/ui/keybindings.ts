@@ -75,7 +75,7 @@ export const BINDABLE_ACTIONS: ReadonlyArray<BindableActionMeta> = [
   { id: 'ult', label: '元素爆发 Q' },
   { id: 'dodge', label: '冲刺 / 闪避' },
   { id: 'jump', label: '跳跃' },
-  { id: 'interact', label: '交互 / 确认' },
+  { id: 'interact', label: '交互 / 道具' },
   { id: 'charPanel', label: '角色信息' },
   { id: 'toggleMode', label: '切换模式' }
 ]
