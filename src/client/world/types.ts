@@ -523,6 +523,7 @@ export interface HeroProjectileEntity {
   remoteVisualOnly?: boolean
   ownerPid?: number
   smashOwnerSlot?: number
+  pvpAiOwned?: boolean
 }
 
 export type HeroFieldKind = 'dandelion_field' | 'riptide_burst'

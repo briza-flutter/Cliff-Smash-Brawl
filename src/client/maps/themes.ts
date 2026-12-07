@@ -69,3 +69,36 @@ export const THEME_DVALIN_ARENA: MapTheme = {
   cloudShadow: [78, 155, 155, 28],
   particle: [94, 248, 218, 215]
 }
+
+/** 晶簇矿坑·三台争夺主题（深邃琥珀紫晶地下矿洞） */
+export const THEME_CRYSTAL_MINE: MapTheme = {
+  sky: [
+    [12, 10, 24, 255],
+    [18, 15, 34, 255],
+    [25, 21, 46, 255],
+    [34, 28, 58, 255],
+    [45, 36, 72, 255],
+    [58, 46, 88, 255]
+  ],
+  sunCore: [253, 224, 132, 255],
+  sunHalo1: [245, 158, 11, 68],
+  sunHalo2: [168, 85, 247, 32],
+  farHill: [28, 22, 48, 255],
+  farHillHi: [58, 44, 92, 255],
+  midHill: [20, 16, 36, 255],
+  midHillHi: [44, 34, 72, 255],
+  mist: [192, 132, 252, 34],
+  groundTop: [98, 72, 146, 255],
+  groundTopHi: [167, 139, 250, 255],
+  groundTopShadow: [58, 42, 92, 255],
+  groundBody: [36, 30, 52, 255],
+  groundDark: [20, 16, 30, 255],
+  groundLight: [56, 46, 80, 255],
+  platTop: [217, 148, 44, 255],
+  platHi: [253, 224, 118, 255],
+  platBody: [74, 52, 38, 255],
+  platDark: [42, 28, 22, 255],
+  cloud: [196, 181, 253, 30],
+  cloudShadow: [109, 40, 217, 24],
+  particle: [251, 191, 36, 210]
+}

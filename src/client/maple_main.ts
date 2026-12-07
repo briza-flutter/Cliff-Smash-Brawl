@@ -423,6 +423,9 @@ export default g.clientControlScript((lua) => {
         },
         onSmashAction(action) {
           world.smashPanelAction(action)
+        },
+        onPvpAction(action) {
+          world.pvpPanelAction(action)
         }
       },
       cachedImagePrefabId

@@ -49,6 +49,14 @@ import {
 } from './world/multiplayer'
 import { updatePlayer } from './world/player'
 import { recalcPlayerStats } from './world/progression'
+import {
+  createInitialPvpState,
+  handlePvpPanelAction,
+  pvpStepVictim,
+  setPvpReturnTarget
+} from './world/pvp'
+import { createPvpAiHooks } from './world/pvp_ai'
+import { PVP_ARENA_MAP_ID } from './world/pvp_rules'
 import { SMASH_ARENA_MAP_ID, SMASH_PREP_MAP_ID } from './world/smash/smash_rules'
 import {
   createInitialSmashState,
@@ -66,7 +74,6 @@ import type {
   MapleWorld,
   MpTransport,
   PlayerState,
-  PvpState,
   ToastTone,
   WorldContext
 } from './world/types'
@@ -104,90 +111,6 @@ const EMPTY_DIALOG_CONFIG: DialogConfig = {
   message: '',
   buttons: []
 }
-
-const EMPTY_PVP_STATE: PvpState = {
-  hubOpen: false,
-  modeSelectOpen: false,
-  statMode: 'balanced',
-  matchType: 'ffa',
-  phase: 'none',
-  lobbyTab: 'lobby',
-  rulesOpen: false,
-  returnMapId: START_MAP_ID,
-  returnX: 800,
-  returnGroundY: 560,
-  countdownTimer: 0,
-  matchTimer: 0,
-  maxRounds: 1,
-  currentRound: 1,
-  redWins: 0,
-  blueWins: 0,
-  roundWinnerSlot: '',
-  roundEndTimer: 0,
-  winnerSlot: '',
-  returnLobbyTimer: 0,
-  lobbyMembers: [],
-  fighters: [],
-  inviterPid: 0,
-  hostSyncAccum: 0,
-  trainingAiBehavior: 'sparring',
-  ai: {
-    active: false,
-    heroId: 'tartaglia',
-    name: 'AI',
-    hp: 100,
-    maxHp: 100,
-    sp: 0,
-    maxSp: 100,
-    x: 0,
-    y: 0,
-    w: 44,
-    h: 68,
-    vx: 0,
-    vy: 0,
-    facing: -1,
-    grounded: true,
-    actionState: 'idle',
-    actionTime: 0,
-    hurtBlinkTimer: 0,
-    knockbackTimer: 0,
-    invulnTimer: 0,
-    guardBlockCd: 0,
-    guardHitTimer: 0,
-    heroRuntime: getHeroKit('tartaglia').hooks.createRuntimeState(),
-    trailSamples: [],
-    thinkTimer: 0,
-    atkCdTimer: 0,
-    guardHoldTimer: 0,
-    chantHoldTimer: 0,
-    chantTargetStage: 0,
-    strafeDir: 0,
-    strafeTimer: 0,
-    jumpCdTimer: 0,
-    evadeCdTimer: 0,
-    pendingCombo: [],
-    juggleActive: false,
-    juggleHits: 0,
-    guardStamina: 100,
-    guardRegenDelay: 0,
-    guardBrokenTimer: 0,
-    dodgeChainCount: 0,
-    dodgeChainResetTimer: 0
-  },
-  victim: {
-    juggleActive: false,
-    juggleHits: 0,
-    guardStamina: 100,
-    guardRegenDelay: 0,
-    guardBrokenTimer: 0,
-    dodgeChainCount: 0,
-    dodgeChainResetTimer: 0
-  },
-  escapeCdTimer: 0,
-  dodgeCooldownTimer: 0,
-  castSeq: 0,
-  lastDamageByPid: {}
-} as unknown as PvpState
 
 export function getHeroTitleByCode(_code: number): string {
   return ''
@@ -270,7 +193,7 @@ export function createMapleWorld(
   }
 
   const world: MapleWorld = {
-    pvp: EMPTY_PVP_STATE,
+    pvp: createInitialPvpState(),
     smash: createInitialSmashState(),
     mp: createInitialMultiplayerState(),
     player,
@@ -651,6 +574,10 @@ export function createMapleWorld(
         updateHeroProjectiles(ctx, simDt)
         updateHeroFields(ctx, simDt)
         updateMonsters(ctx, simDt)
+        if (world.pvp.phase === 'training') {
+          ctx.pvpAiHooks?.stepAi(ctx, simDt)
+          pvpStepVictim(world, simDt)
+        }
         stepSmash(ctx, simDt)
       }
       updateRemotePlayers(world, safeDt)
@@ -691,8 +618,15 @@ export function createMapleWorld(
     claimHeroHonor: () => false,
     equipHeroTitle: () => false,
     openPvpEntry(): void {},
-    enterPvpTraining(): void {},
-    pvpPanelAction(): void {},
+    enterPvpTraining(mode, behavior): void {
+      world.pvp.statMode = mode
+      if (behavior !== undefined) world.pvp.dummy.behavior = behavior
+      setPvpReturnTarget(world.currentMap.id, world.player.x + world.player.w * 0.5, world.player.y + world.player.h)
+      loadMap(ctx, PVP_ARENA_MAP_ID, 460, 600)
+    },
+    pvpPanelAction(action): void {
+      handlePvpPanelAction(ctx, action)
+    },
     pvpLobbyAction(): void {},
     openMinigameHub(): void {
       openMinigameHub(ctx)
@@ -727,6 +661,7 @@ export function createMapleWorld(
     requestMapLoad(mapId, spawnX, spawnGroundY, forcedInstanceId): void {
       loadMap(ctx, mapId, spawnX, spawnGroundY, undefined, forcedInstanceId)
     },
+    pvpAiHooks: createPvpAiHooks(),
     ...(mpTransport !== undefined ? { mpTransport } : {})
   }
 

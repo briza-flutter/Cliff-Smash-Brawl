@@ -29,9 +29,10 @@ import {
   shouldHoldFighterHurtPose
 } from './fighter_shared'
 import { createHeroHookContext } from './hero_hook_ctx'
+import { setPvpReturnTarget } from './pvp'
 import { SMASH_ARENA_MAP_ID } from './smash/smash_rules'
 import type { InputSnapshot, MapleWorld, PlayerState, WorldContext } from './types'
-import { addFloatingText, clamp, findLandingPlatform } from './utils'
+import { addFloatingText, clamp, findLandingPlatform, getActiveInteractTarget } from './utils'
 import { getConfinedXRange } from './zones'
 
 function tryInteract(ctx: WorldContext): void {
@@ -50,6 +51,25 @@ function tryInteract(ctx: WorldContext): void {
     world.smash.hubOpen = false
     world.playSfx('uiClick')
     return
+  }
+  const target = getActiveInteractTarget(world)
+  if (target !== undefined && target.kind === 'portal' && target.portal !== undefined) {
+    const portal = target.portal
+    if (portal.toMap === 'pvp_arena') {
+      setPvpReturnTarget(
+        world.currentMap.id,
+        world.player.x + world.player.w * 0.5,
+        world.player.y + world.player.h
+      )
+    } else if (portal.toMap === SMASH_ARENA_MAP_ID) {
+      world.smash.returnMapId = world.currentMap.id
+      world.smash.returnX = world.player.x + world.player.w * 0.5
+      world.smash.returnGroundY = world.player.y + world.player.h
+      world.smash.onlineMode = false
+      world.smash.inviterPid = 0
+    }
+    world.playSfx('portalEnter')
+    ctx.requestMapLoad?.(portal.toMap, portal.spawnX, portal.spawnGroundY)
   }
 }
 

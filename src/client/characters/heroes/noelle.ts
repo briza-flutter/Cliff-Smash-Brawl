@@ -14,7 +14,7 @@ import {
 import { renderNoelleRig } from '../rigs/noelle_rig'
 import type { HeroProto, WeaponProto } from '../types'
 
-const SKILL_CD_SEC = 4.5
+const SKILL_CD_SEC = 8.5
 
 export const NOELLE_PROTO: HeroProto = {
   id: 'noelle',
@@ -320,11 +320,11 @@ const NOELLE_HOOKS: HeroCombatHooks = {
       rt.weaponTimer = 2.2
       rt.weaponAlpha = 1
       rt.skillCd = SKILL_CD_SEC
-      rt.shieldTimer = 6.0
+      rt.shieldTimer = 4.5
     } else if (state === 'ult') {
-      rt.weaponTimer = 8.0
+      rt.weaponTimer = 6.0
       rt.weaponAlpha = 1
-      rt.sweepingTimer = 8.0
+      rt.sweepingTimer = 6.0
     }
   },
   onTryInput(ctx, kind: ActionInputKind, input) {
@@ -336,7 +336,7 @@ const NOELLE_HOOKS: HeroCombatHooks = {
         ctx.playSfx('uiError')
         return true
       }
-      ctx.floatText('护心铠 · 黄金岩盾 6s', 'sp', -40)
+      ctx.floatText('护心铠 · 黄金岩盾 4.5s', 'sp', -40)
       ctx.enterAction('skill', input)
       return true
     }
@@ -347,7 +347,7 @@ const NOELLE_HOOKS: HeroCombatHooks = {
         return true
       }
       ctx.player.sp = 0
-      ctx.floatText('大扫除时间！(8s 黄金巨剑)', 'sp', -44)
+      ctx.floatText('大扫除时间！(6s 黄金巨剑)', 'sp', -44)
       ctx.enterAction('ult', input)
       return true
     }
@@ -358,18 +358,18 @@ const NOELLE_HOOKS: HeroCombatHooks = {
   },
   getOutgoingDamageMult(player, actionState) {
     if (actionState === 'a1' || actionState === 'a2' || actionState === 'a3') {
-      return getRt(player).sweepingTimer > 0 ? 1.45 : 1.0
+      return getRt(player).sweepingTimer > 0 ? 1.3 : 1.0
     }
     return 1.0
   },
   getHitRangeScale(player, actionState) {
     if (actionState === 'a1' || actionState === 'a2' || actionState === 'a3') {
-      return getRt(player).sweepingTimer > 0 ? 1.65 : 1.0
+      return getRt(player).sweepingTimer > 0 ? 1.45 : 1.0
     }
     return 1.0
   },
   getIncomingKnockMult(player) {
-    return getRt(player).shieldTimer > 0 ? 0.55 : 1.0
+    return getRt(player).shieldTimer > 0 ? 0.68 : 1.0
   },
   buildHudView(ctx) {
     const p = ctx.player

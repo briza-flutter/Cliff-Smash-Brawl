@@ -40,5 +40,17 @@ export const MAP_SMASH_PREP: MapData = {
   ],
   npcs: [],
   spawns: [],
-  portals: []
+  portals: [
+    {
+      id: 'portal_solo_pvp',
+      label: '单人PVP · 决斗竞技场',
+      portalSubLabel: '木桩训练 · AI 对练',
+      x: 1180,
+      groundY: 560,
+      toMap: 'pvp_arena',
+      spawnX: 460,
+      spawnGroundY: 600,
+      portalTint: 'crimson'
+    }
+  ]
 }

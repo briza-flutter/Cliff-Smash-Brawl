@@ -7,6 +7,7 @@ import { CONFIG } from '../config'
 import { MAPS, type MapData } from '../maps'
 import { allocInstanceId, mpOnLocalMapChange } from './multiplayer'
 import { recalcPlayerStats } from './progression'
+import { pvpOnMapLoaded } from './pvp'
 import { smashOnMapLoaded } from './smash/smash_runtime'
 import type { WorldContext } from './types'
 import { clamp, updateCamera } from './utils'
@@ -93,6 +94,7 @@ export function loadMap(
   world.mp.awaitingMonstersTimer = 0
 
   smashOnMapLoaded(ctx)
+  pvpOnMapLoaded(ctx)
   updateCamera(world)
   mpOnLocalMapChange(ctx)
   world.syncMapBgm()

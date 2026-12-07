@@ -7,6 +7,8 @@ import { CONFIG } from '../config'
 import { computeHitWindowRect } from './fighter_shared'
 import { createHeroHookContext } from './hero_hook_ctx'
 import { mpSendWave } from './multiplayer'
+import { pvpDamageProxy } from './pvp'
+import { pvpCheckAiProjectileHit } from './pvp_ai'
 import {
   smashCheckHeroProjectileHit,
   smashCheckRemoteWaveHit,
@@ -38,6 +40,25 @@ export function damageMonster(
   const m: MonsterEntity | undefined = world.monsters[mIdx]
   if (m === undefined) return 0
 
+  if (m.proto.pvpTarget === true) {
+    const atkDmg = player.atk * mult
+    const isCrit = Math.random() < player.crit
+    const killed = pvpDamageProxy(
+      ctx,
+      m,
+      atkDmg,
+      isCrit,
+      false,
+      knockDir,
+      knockX,
+      launchY,
+      hitstunSec,
+      srcKey !== '' ? srcKey : player.actionState,
+      undefined,
+      sourceKind
+    )
+    return killed ? 2 : 1
+  }
   if (m.proto.smashTarget === true) {
     return smashDamageProxy(
       ctx,
@@ -231,6 +252,10 @@ export function updateWaves(ctx: WorldContext, dt: number): void {
       if (world.smash.phase === 'fighting') {
         smashCheckWaveHit(ctx, w)
       }
+    } else if (w.pvpAiOwned === true) {
+      if (world.pvp.phase === 'training' && w.pvpAiHit !== true) {
+        ctx.pvpAiHooks?.checkAiWaveHit(ctx, w)
+      }
     } else if (w.remoteVisualOnly !== true) {
       for (let mi = world.monsters.length - 1; mi >= 0; mi--) {
         const m = world.monsters[mi]
@@ -283,6 +308,43 @@ export function updateHeroProjectiles(ctx: WorldContext, dt: number): void {
     if (pr.remoteVisualOnly !== true) {
       if (world.smash.phase === 'fighting' || world.smash.prepSparring) {
         removeAfterHit = smashCheckHeroProjectileHit(ctx, pr)
+      } else if (world.pvp.phase === 'training') {
+        if (pr.pvpAiOwned === true) {
+          removeAfterHit = pvpCheckAiProjectileHit(ctx, pr)
+        } else {
+          for (let mi = world.monsters.length - 1; mi >= 0; mi--) {
+            const m = world.monsters[mi]
+            if (pr.multiHitInterval !== undefined) {
+              if (pr.hitTick > 0) continue
+            } else if (pr.hitUids[m.uid]) {
+              continue
+            }
+            if (aabbOverlap(pr.x, pr.y, pr.w, pr.h, m.x, m.y, m.w, m.h)) {
+              pr.hitUids[m.uid] = true
+              if (pr.multiHitInterval !== undefined) pr.hitTick = pr.multiHitInterval
+              const hitRes = damageMonster(
+                ctx,
+                mi,
+                pr.mult,
+                pr.knockX,
+                pr.facing,
+                pr.launchY,
+                pr.hitstun,
+                'skill',
+                pr.kind,
+                true
+              )
+              if (pr.spGain > 0) {
+                world.player.sp = Math.min(world.player.maxSp, world.player.sp + pr.spGain)
+              }
+              world.playSfx(hitRes === 2 ? 'hitCrit' : 'hitNormal')
+              if (pr.multiHitInterval === undefined) {
+                removeAfterHit = true
+                break
+              }
+            }
+          }
+        }
       }
     }
 

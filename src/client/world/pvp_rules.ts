@@ -178,10 +178,10 @@ const NEUTRAL_MOVE_TUNING: PvpMoveTuning = {}
  * - 伊菲：中远距离法师，收敛高段吟唱法术单发爆发与远程普攻硬直，保持脆皮远程定位
  */
 export const PVP_HERO_TUNING: Record<HeroId, PvpHeroTuning> = {
-  tartaglia: { dmgDealtMult: 1.0, dmgTakenMult: 1.0, hpMult: 1.0 },
-  noelle: { dmgDealtMult: 0.96, dmgTakenMult: 0.94, hpMult: 1.06 },
-  diluc: { dmgDealtMult: 1.04, dmgTakenMult: 1.0, hpMult: 1.0 },
-  jean: { dmgDealtMult: 1.0, dmgTakenMult: 0.98, hpMult: 1.02 }
+  tartaglia: { dmgDealtMult: 1.03, dmgTakenMult: 0.98, hpMult: 1.0 },
+  noelle: { dmgDealtMult: 0.94, dmgTakenMult: 0.96, hpMult: 1.04 },
+  diluc: { dmgDealtMult: 1.0, dmgTakenMult: 1.0, hpMult: 1.0 },
+  jean: { dmgDealtMult: 0.98, dmgTakenMult: 1.0, hpMult: 1.0 }
 }
 
 export const PVP_MOVE_TUNING: Record<HeroId, Partial<Record<string, PvpMoveTuning>>> = {

@@ -15,7 +15,7 @@ import {
 import { renderDilucRig } from '../rigs/diluc_rig'
 import type { HeroProto, WeaponProto } from '../types'
 
-const SKILL_CD_SEC = 4.2
+const SKILL_CD_SEC = 4.8
 
 export const DILUC_PROTO: HeroProto = {
   id: 'diluc',
@@ -261,14 +261,14 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
     hits: [
       {
         at: 0.36,
-        mult: 1.7,
+        mult: 1.55,
         sp: 18,
         area: 'front',
         rangeW: 158,
         rangeH: 108,
         maxTargets: 5,
-        knockX: 430,
-        launchY: -400,
+        knockX: 375,
+        launchY: -380,
         hitstun: 0.42
       }
     ]
@@ -503,19 +503,19 @@ const DILUC_HOOKS: HeroCombatHooks = {
           kind: 'dawn_phoenix',
           x: centerX - pw * 0.5,
           y: centerY - ph * 0.5,
-          vx: p.facing * 390,
+          vx: p.facing * 420,
           vy: 0,
           gravity: 0,
           w: pw,
           h: ph,
           facing: p.facing,
-          maxAge: 1.5,
-          mult: 0.95,
+          maxAge: 1.35,
+          mult: 0.85,
           spGain: 0,
-          knockX: 390,
-          launchY: -250,
-          hitstun: 0.24,
-          multiHitInterval: 0.14
+          knockX: 310,
+          launchY: -240,
+          hitstun: 0.22,
+          multiHitInterval: 0.22
         })
       }
     }

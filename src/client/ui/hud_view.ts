@@ -50,6 +50,7 @@ import {
   type PxTag,
   type PxText
 } from './pixel_kit'
+import { createPvpView } from './pvp_view'
 import { createSettingsView } from './settings_view'
 import { createSmashView } from './smash_view'
 import { createToastDialogView } from './toast_dialog'
@@ -191,6 +192,8 @@ export interface HudActionCallbacks {
   onOpenSpectateMenu(this: void): void
   /** 奇趣游艺大厅 / 悬崖大乱斗面板按钮 */
   onSmashAction(this: void, action: SmashPanelAction): void
+  /** 单人 PVP 训练场面板按钮 */
+  onPvpAction?(this: void, action: import('../world/types').PvpPanelAction): void
 }
 
 /** 光标/点击事件绑定器类型（由 clientControlScript 回调注入，透传 CursorEventData） */
@@ -403,6 +406,7 @@ export function createHudView(): HudView {
   const mobileControls = createMobileControlsView()
   const settingsView = createSettingsView()
   const smashView = createSmashView()
+  const pvpView = createPvpView()
   const toastDialog = createToastDialogView()
 
   let topLeftHover: HoverController | undefined
@@ -830,6 +834,10 @@ export function createHudView(): HudView {
 
       smashView.init(pk, layers.topCenter, modalRoot, bindCursor, topCenterHover, modalHover, {
         onSmashAction: (action: SmashPanelAction) => actions.onSmashAction(action)
+      })
+
+      pvpView.init(pk, layers.topRight, bindCursor, topRightHover, {
+        onPanelAction: (action) => actions.onPvpAction?.(action)
       })
 
       toastDialog.init(pk, modalRoot, bindCursor, {
@@ -1751,6 +1759,7 @@ export function createHudView(): HudView {
       mobileControls.render(world, isMobile, modalOpen, heroHud, inUlt, spReady, spRatio)
       settingsView.render(world, isMobile, isController, isKb)
       smashView.render(world)
+      pvpView.render(world)
       toastDialog.render(world)
     }
   }

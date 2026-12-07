@@ -2,47 +2,54 @@ import { THEME_DVALIN_ARENA } from '../themes'
 import type { MapData } from '../types'
 
 /**
- * 裂空浮岛·乱斗擂台（悬崖击飞大乱斗专属浮空舞台）
+ * 裂空浮岛·乱斗擂台（扩容战略版：多岛分区 + 高低差跳台 + 远端救命岛）
  *
- * 地形设计：
- * - 取消全宽底板，四周留出真实深渊 KO 边界（左 < 120 / 右 > 1800 / 下 > 740 / 上 < -140）
- * - 中央主浮岛（x:540..1380, y:560）为主战场，两侧设风场弹簧垫与离岸救命副台
- * - 中上双翼与顶部王座高台提供立体拉扯、高空截击与道具球争夺点位
+ * 地形设计（2560 × 940）：
+ * - 四周保留真实深渊 KO 边界（左 < 90 / 右 > 2470 / 下 > 880 / 上 < -140）
+ * - 中央主浮岛（x:840..1720, y:630, w:880）为主战场，两侧各隔 140px 深渊设独立副岛
+ * - 中上双翼平台、中央高架桥、顶部王座台与外侧远端救命台构成多路线博弈与守崖地形
  */
 export const MAP_SMASH_ARENA: MapData = {
   id: 'smash_arena',
   name: '裂空浮岛·乱斗擂台',
-  width: 1920,
-  height: 820,
+  width: 2560,
+  height: 940,
   isSafeZone: false,
-  defaultSpawn: { x: 960, groundY: 560 },
+  defaultSpawn: { x: 1280, groundY: 630 },
   theme: THEME_DVALIN_ARENA,
   kind: 'pvp',
   bgm: 'ch3Boss',
   shortLabel: '悬崖乱斗',
   props: [
-    { type: 'wind_obelisk', x: 628, y: 560 },
-    { type: 'pillar', x: 760, y: 560 },
-    { type: 'ruin_arch', x: 960, y: 560 },
-    { type: 'pillar', x: 1160, y: 560 },
-    { type: 'wind_obelisk', x: 1292, y: 560 },
-    { type: 'ice_crystal', x: 395, y: 455 },
-    { type: 'ice_crystal', x: 1525, y: 455 },
-    { type: 'torch', x: 715, y: 410 },
-    { type: 'torch', x: 1205, y: 410 },
-    { type: 'wind_obelisk', x: 960, y: 275 }
+    { type: 'wind_obelisk', x: 890, y: 630 },
+    { type: 'pillar', x: 1060, y: 630 },
+    { type: 'ruin_arch', x: 1280, y: 630 },
+    { type: 'pillar', x: 1500, y: 630 },
+    { type: 'wind_obelisk', x: 1670, y: 630 },
+    { type: 'wind_obelisk', x: 560, y: 550 },
+    { type: 'wind_obelisk', x: 2000, y: 550 },
+    { type: 'ice_crystal', x: 295, y: 440 },
+    { type: 'ice_crystal', x: 2265, y: 440 },
+    { type: 'torch', x: 1000, y: 465 },
+    { type: 'torch', x: 1560, y: 465 },
+    { type: 'wind_obelisk', x: 1280, y: 245 }
   ],
   platforms: [
-    // 中央主浮岛（720px 宽，不可穿板下落，两侧外即为深渊）
-    { x: 600, y: 560, w: 720, h: 46, oneWay: false },
-    // 左/右离岸救命副台（用于板外二段跳/滑步回场或远程守崖）
-    { x: 310, y: 455, w: 170, h: 22, oneWay: true },
-    { x: 1440, y: 455, w: 170, h: 22, oneWay: true },
-    // 中上双翼平台
-    { x: 610, y: 410, w: 210, h: 20, oneWay: true },
-    { x: 1100, y: 410, w: 210, h: 20, oneWay: true },
-    // 顶部王座高台（高风险道具争夺点）
-    { x: 840, y: 275, w: 240, h: 20, oneWay: true }
+    // 中央主浮岛（880px 宽，不可穿板下落，左右外侧为 140px 深渊豁口）
+    { x: 840, y: 630, w: 880, h: 48, oneWay: false },
+    // 左/右独立战略副岛（隔渊对峙、抢占弹簧垫与道具点）
+    { x: 420, y: 550, w: 280, h: 26, oneWay: true },
+    { x: 1860, y: 550, w: 280, h: 26, oneWay: true },
+    // 外侧远端救命副台（板外极限二段跳/滑步回场踏板）
+    { x: 220, y: 440, w: 150, h: 20, oneWay: true },
+    { x: 2190, y: 440, w: 150, h: 20, oneWay: true },
+    // 中层双翼平台
+    { x: 880, y: 465, w: 240, h: 20, oneWay: true },
+    { x: 1440, y: 465, w: 240, h: 20, oneWay: true },
+    // 中央高架桥
+    { x: 1150, y: 375, w: 260, h: 20, oneWay: true },
+    // 顶部王座高台（高风险高回报制高点）
+    { x: 1170, y: 245, w: 220, h: 20, oneWay: true }
   ],
   npcs: [],
   spawns: [],

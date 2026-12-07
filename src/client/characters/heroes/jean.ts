@@ -15,7 +15,7 @@ import {
 import { renderJeanRig } from '../rigs/jean_rig'
 import type { HeroProto, WeaponProto } from '../types'
 
-const SKILL_CD_SEC = 3.8
+const SKILL_CD_SEC = 4.8
 const HOLD_MAX_SEC = 1.2
 
 export const JEAN_PROTO: HeroProto = {
@@ -223,8 +223,8 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
         rangeW: 210,
         rangeH: 112,
         maxTargets: 5,
-        knockX: 430,
-        launchY: -360,
+        knockX: 360,
+        launchY: -310,
         hitstun: 0.44
       }
     ]
@@ -406,7 +406,7 @@ const JEAN_HOOKS: HeroCombatHooks = {
       }
       rt.eHoldActive = false
       ctx.player.sp = 0
-      ctx.floatText('蒲公英之风！(6s 阵地领域)', 'sp', -44)
+      ctx.floatText('蒲公英之风！(5.5s 阵地领域)', 'sp', -44)
       ctx.enterAction('ult', input)
       return true
     }
@@ -433,8 +433,8 @@ const JEAN_HOOKS: HeroCombatHooks = {
           kind: 'dandelion_field',
           x: p.x + p.w * 0.5,
           y: p.y + p.h,
-          radius: 175,
-          maxAge: 6.0
+          radius: 155,
+          maxAge: 5.5
         })
       }
     }
