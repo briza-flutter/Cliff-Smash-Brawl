@@ -87,6 +87,7 @@ import { stepSmashAiFighter } from './smash_ai'
 import {
   ARENA_HERO_PICK_SEC,
   ARENA_MAP_ROLL_SEC,
+  computeSmashHitSpGain,
   computeSmashKnockDelta,
   computeSmashLaunchVelocity,
   getSmashOrbLabel,
@@ -515,7 +516,7 @@ function createSmashAiActor(
     guardBlockCd: 0,
     guardHitTimer: 0,
     attackCd: 0,
-    sp: SP_CONFIG.INITIAL_SP,
+    sp: SMASH_MATCH.INITIAL_SP,
     maxSp: SP_CONFIG.MAX_SP,
     stamina: STAMINA_CONFIG.MAX_STAMINA,
     maxStamina: STAMINA_CONFIG.MAX_STAMINA,
@@ -645,6 +646,7 @@ function createFighterEntry(
     nectarBuffTimer: 0,
     lastAttackerSlot: -1,
     lastHitTime: -100,
+    outOfCombatHealAccum: 0,
     guardStamina: SMASH_MATCH.GUARD_MAX_STAMINA,
     guardRegenDelay: 0,
     guardBrokenTimer: 0,
@@ -699,7 +701,7 @@ function resetPlayerForSmash(
   p.dodgeCd = 0
   p.riptideTimer = 0
   recalcPlayerStats(p, true, world)
-  p.sp = SP_CONFIG.INITIAL_SP
+  p.sp = SMASH_MATCH.INITIAL_SP
   world.playerDead = false
   world.prevPlayerX = p.x
   world.prevPlayerY = p.y
@@ -1643,7 +1645,7 @@ function resolveIncomingHitOnActor(
     readonly atkCapBonus: number
   },
   atkCx: number,
-  atkActorForSp: PlayerState | undefined,
+  _atkActorForSp: PlayerState | undefined,
   hasGale: boolean,
   defender: SmashFighterState,
   defActor: PlayerState,
@@ -1673,7 +1675,7 @@ function resolveIncomingHitOnActor(
       atkHeroId,
       atkStats,
       atkCx,
-      atkActorForSp,
+      _atkActorForSp,
       defender,
       defActor,
       moveKey,
@@ -1811,10 +1813,6 @@ function resolveIncomingHitOnActor(
       },
       false
     )
-  }
-
-  if (atkActorForSp !== undefined) {
-    atkActorForSp.sp = Math.min(atkActorForSp.maxSp, atkActorForSp.sp + 10)
   }
 
   world.playSfx(dmgRes.isCrit || counterHit || hpBreak ? 'hitCrit' : 'hitNormal')
@@ -2254,7 +2252,9 @@ export function smashCheckHeroProjectileHit(ctx: WorldContext, pr: HeroProjectil
   }
   if (hitAny && pr.spGain > 0 && owner !== undefined) {
     const oa = getFighterActor(world, owner)
-    if (oa !== undefined) oa.sp = Math.min(oa.maxSp, oa.sp + pr.spGain)
+    if (oa !== undefined) {
+      oa.sp = Math.min(oa.maxSp, oa.sp + computeSmashHitSpGain(pr.spGain))
+    }
   }
   if (hitAny && isMultiTick) pr.hitTick = pr.multiHitInterval ?? 0.14
   return hitAny && !isMultiTick && pr.kind !== 'burst_arrow'
@@ -2268,14 +2268,15 @@ function resolveAiMeleeHit(
   moveKey: string,
   sourceKind: string,
   mult: number
-): void {
+): boolean {
   const { world } = ctx
   const smash = world.smash
   const atkActor = attacker.actor
-  if (atkActor === undefined) return
+  if (atkActor === undefined) return false
   const atkCx = atkActor.x + atkActor.w * 0.5
   const move = getMoveDef(moveKey, atkActor.heroId)
   const isMulti = move.hits.length >= 3
+  let hitAny = false
 
   for (let i = 0; i < smash.fighters.length; i++) {
     const f = smash.fighters[i]
@@ -2284,6 +2285,7 @@ function resolveAiMeleeHit(
     const fa = getFighterHitBox(world, f)
     if (fa === undefined) continue
     if (aabbOverlap(rect.x, rect.y, rect.w, rect.h, fa.x, fa.y, fa.w, fa.h)) {
+      hitAny = true
       const fcx = fa.x + fa.w * 0.5
       let dir: 1 | -1 = hit.area === 'both' ? (fcx >= atkCx ? 1 : -1) : atkActor.facing
       let knockMag = hit.knockX
@@ -2307,6 +2309,7 @@ function resolveAiMeleeHit(
       )
     }
   }
+  return hitAny
 }
 
 function triggerFighterKo(ctx: WorldContext, f: SmashFighterState): void {
@@ -2372,6 +2375,8 @@ function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
   f.alive = true
   f.knockPct = 0
   f.lastAttackerSlot = -1
+  f.lastHitTime = -100
+  f.outOfCombatHealAccum = 0
   f.guardStamina = SMASH_MATCH.GUARD_MAX_STAMINA
   f.guardBrokenTimer = 0
   f.dodgeChainCount = 0
@@ -2393,6 +2398,7 @@ function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
   actor.jumpsLeft = 2
   actor.knockbackTimer = 0
   actor.invulnTimer = SMASH_MATCH.RESPAWN_INVULN_SEC
+  actor.hp = actor.maxHp
   actor.stamina = STAMINA_CONFIG.MAX_STAMINA
   actor.staminaRegenDelay = 0
   actor.dodgeCd = 0
@@ -2555,7 +2561,7 @@ function executeHeldOrbActivation(
     addFloatingText(world, fx, fy - 28, '★ 狂风超载 10s!', 'sp')
     if (!remoteVisualOnly) {
       if (actor !== undefined) {
-        actor.sp = Math.min(actor.maxSp, actor.sp + 20)
+        actor.sp = Math.min(actor.maxSp, actor.sp + SMASH_MATCH.GALE_ACTIVATE_SP_GAIN)
       }
       for (let ti = 0; ti < smash.fighters.length; ti++) {
         const tf = smash.fighters[ti]
@@ -2633,7 +2639,7 @@ function executeHeldOrbActivation(
             ta.maxHp,
             ta.hp + Math.round(ta.maxHp * SMASH_MATCH.NECTAR_KOTH_HEAL_RATIO)
           )
-          ta.sp = Math.min(ta.maxSp, ta.sp + 20)
+          ta.sp = Math.min(ta.maxSp, ta.sp + SMASH_MATCH.NECTAR_ALLY_SP_GAIN)
         }
       }
     }
@@ -2936,6 +2942,41 @@ function stepLocalSpringAndOrbs(
   }
 }
 
+function stepFighterOutOfCombatHeal(
+  world: MapleWorld,
+  f: SmashFighterState,
+  actor: PlayerState,
+  dt: number
+): void {
+  if (
+    !f.alive ||
+    world.smash.phase !== 'fighting' ||
+    actor.hp <= 0 ||
+    actor.hp >= actor.maxHp ||
+    world.worldTime - f.lastHitTime < SMASH_MATCH.OUT_OF_COMBAT_HEAL_DELAY_SEC
+  ) {
+    f.outOfCombatHealAccum = 0
+    return
+  }
+  f.outOfCombatHealAccum += dt
+  if (f.outOfCombatHealAccum < SMASH_MATCH.OUT_OF_COMBAT_HEAL_TICK_SEC) return
+  f.outOfCombatHealAccum -= SMASH_MATCH.OUT_OF_COMBAT_HEAL_TICK_SEC
+  const healAmt = Math.max(
+    1,
+    Math.round(
+      actor.maxHp *
+        SMASH_MATCH.OUT_OF_COMBAT_HEAL_RATIO_PER_SEC *
+        SMASH_MATCH.OUT_OF_COMBAT_HEAL_TICK_SEC
+    )
+  )
+  const prevHp = actor.hp
+  actor.hp = Math.min(actor.maxHp, actor.hp + healAmt)
+  const gained = Math.round(actor.hp - prevHp)
+  if (gained > 0) {
+    addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 18, `+${gained}`, 'loot')
+  }
+}
+
 function stepLocalPlayerProtection(
   world: MapleWorld,
   pFighter: SmashFighterState | undefined,
@@ -2945,11 +2986,11 @@ function stepLocalPlayerProtection(
   if (world.smash.phase !== 'fighting') {
     player.hp = player.maxHp
   }
-  const spRate =
-    (pFighter !== undefined && pFighter.galeBuffTimer > 0 ? 10 : 5) +
-    (pFighter !== undefined && pFighter.heldOrb === 'nectar' ? 4 : 0)
-  player.sp = Math.min(player.maxSp, player.sp + spRate * dt)
+  if (pFighter !== undefined && pFighter.heldOrb === 'nectar') {
+    player.sp = Math.min(player.maxSp, player.sp + SMASH_MATCH.NECTAR_HOLD_SP_PER_SEC * dt)
+  }
   if (pFighter === undefined || !pFighter.isPlayer) return
+  stepFighterOutOfCombatHeal(world, pFighter, player, dt)
 
   if (
     pFighter.respawnInvulnTimer > 0 &&
@@ -3261,8 +3302,10 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
     actor.riptideTimer = f.riptideTimer
 
     if (!f.isPlayer) {
-      const aiSpRate = (f.galeBuffTimer > 0 ? 10 : 5) + (f.heldOrb === 'nectar' ? 4 : 0)
-      actor.sp = Math.min(actor.maxSp, actor.sp + aiSpRate * dt)
+      if (f.heldOrb === 'nectar') {
+        actor.sp = Math.min(actor.maxSp, actor.sp + SMASH_MATCH.NECTAR_HOLD_SP_PER_SEC * dt)
+      }
+      stepFighterOutOfCombatHeal(world, f, actor, dt)
       if (actor.dodgeCd > 0) actor.dodgeCd = Math.max(0, actor.dodgeCd - dt)
       if (actor.staminaRegenDelay > 0) {
         actor.staminaRegenDelay = Math.max(0, actor.staminaRegenDelay - dt)
@@ -3277,9 +3320,8 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
         smash,
         f,
         dt,
-        (atkF, rect, hit, moveKey, sourceKind, mult) => {
-          resolveAiMeleeHit(ctx, atkF, rect, hit, moveKey, sourceKind, mult)
-        },
+        (atkF, rect, hit, moveKey, sourceKind, mult) =>
+          resolveAiMeleeHit(ctx, atkF, rect, hit, moveKey, sourceKind, mult),
         (orbUser) => {
           tryUseHeldSmashOrb(ctx, orbUser)
         }
@@ -3917,7 +3959,6 @@ export function handleIncomingSmashPacket(
         }
       }
       if (isLocalAttacker && delta > 0) {
-        world.player.sp = Math.min(world.player.maxSp, world.player.sp + 10)
         world.playSfx(isCrit ? 'hitCrit' : 'hitNormal')
         if (!blocked) {
           world.shakeAmp = Math.max(world.shakeAmp, nextPct >= 120 ? 5.2 : 2.6)

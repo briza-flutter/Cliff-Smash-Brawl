@@ -206,7 +206,7 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
       {
         at: 0.24,
         mult: 1.25,
-        sp: 14,
+        sp: 6,
         area: 'front',
         rangeW: 130,
         rangeH: 94,
@@ -234,7 +234,7 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
       {
         at: 0.26,
         mult: 1.38,
-        sp: 16,
+        sp: 7,
         area: 'front',
         rangeW: 132,
         rangeH: 102,
@@ -262,7 +262,7 @@ const BASE_MOVES: Record<string, MoveBalanceDef> = {
       {
         at: 0.36,
         mult: 1.55,
-        sp: 18,
+        sp: 9,
         area: 'front',
         rangeW: 158,
         rangeH: 108,

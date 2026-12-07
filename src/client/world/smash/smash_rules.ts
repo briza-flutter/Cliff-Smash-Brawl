@@ -67,7 +67,15 @@ export const SMASH_MATCH = {
   NECTAR_BUFF_SEC: 4.5,
   NECTAR_DMG_REDUCE: 0.75,
   NECTAR_AURA_RADIUS: 220,
-  NECTAR_SP_GAIN: 35,
+  NECTAR_SP_GAIN: 20,
+  NECTAR_ALLY_SP_GAIN: 12,
+  NECTAR_HOLD_SP_PER_SEC: 4,
+  GALE_ACTIVATE_SP_GAIN: 12,
+  INITIAL_SP: 0,
+  HIT_SP_MULT: 0.55,
+  OUT_OF_COMBAT_HEAL_DELAY_SEC: 5.0,
+  OUT_OF_COMBAT_HEAL_RATIO_PER_SEC: 0.06,
+  OUT_OF_COMBAT_HEAL_TICK_SEC: 1.0,
   GUARD_MAX_STAMINA: 100,
   GUARD_REGEN_PER_SEC: 24,
   GUARD_REGEN_DELAY_SEC: 1.1,
@@ -86,6 +94,11 @@ export const SMASH_HERO_WEIGHT: Record<HeroId, number> = {
 
 export function getSmashHeroWeight(heroId: string | undefined): number {
   return isHeroId(heroId) ? SMASH_HERO_WEIGHT[heroId] : 1.0
+}
+
+export function computeSmashHitSpGain(rawSp: number): number {
+  if (rawSp <= 0) return 0
+  return Math.max(1, Math.round(rawSp * SMASH_MATCH.HIT_SP_MULT))
 }
 
 /**
@@ -219,7 +232,8 @@ export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
     lines: [
       '1. 受击会同时扣减「血量 HP」并累积「击飞值 %」（最高 300%）；跌出四向深渊边界算 KO。',
       '2. 若血量率先被打空，触发【破防击溃】：眩晕 1.2s、立即暴增 +40% 击飞值，随后血量回满！',
-      '3. 默认每人 3 命，120 秒内最后存活者胜出；超时按 剩余命数 > KO数 > 低击飞值 判定。'
+      '3. 连续 5 秒未受击将进入脱战回血，每秒恢复 6% 最大生命值；能量主要通过命中敌人与圣泉道具积攒。',
+      '4. 默认每人 3 命，120 秒内最后存活者胜出；超时按 剩余命数 > KO数 > 低击飞值 判定。'
     ]
   },
   {

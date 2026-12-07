@@ -50,6 +50,7 @@ import type {
 import { addFloatingText, clamp, findLandingPlatform } from '../utils'
 import { getKothAiObjectivePoint, isBoxInsideKothZone } from './koth_logic'
 import {
+  computeSmashHitSpGain,
   KOTH_ARENA_MAP_ID,
   SMASH_ARENA_MAP_ID,
   SMASH_BLAST,
@@ -67,7 +68,7 @@ export type SmashMeleeHitCallback = (
   moveKey: string,
   sourceKind: string,
   mult: number
-) => void
+) => boolean
 
 function createEmptyInput(): InputSnapshot {
   return {
@@ -1321,8 +1322,17 @@ export function stepSmashAiFighter(
         if (!actor.firedHitMask[hi] && u >= hit.at) {
           actor.firedHitMask[hi] = true
           const rect = computeHitWindowRect(actor, hit, 'active', rangeScale)
-          onMeleeHit(fighter, rect, hit, actor.actionState, sourceKind, hit.mult * dmgMult)
-          if (hit.sp > 0) actor.sp = Math.min(actor.maxSp, actor.sp + hit.sp)
+          const hitAny = onMeleeHit(
+            fighter,
+            rect,
+            hit,
+            actor.actionState,
+            sourceKind,
+            hit.mult * dmgMult
+          )
+          if (hitAny && hit.sp > 0) {
+            actor.sp = Math.min(actor.maxSp, actor.sp + computeSmashHitSpGain(hit.sp))
+          }
         }
       }
     }

@@ -9,6 +9,7 @@ import { createHeroHookContext } from './hero_hook_ctx'
 import { mpSendWave } from './multiplayer'
 import { pvpDamageProxy, pvpTriggerRiptideOnAi } from './pvp'
 import { pvpCheckAiProjectileHit } from './pvp_ai'
+import { computeSmashHitSpGain } from './smash/smash_rules'
 import {
   smashCheckHeroProjectileHit,
   smashCheckRemoteWaveHit,
@@ -220,8 +221,10 @@ export function executeAttackHitWindow(
   }
 
   if (h.sp > 0) {
-    player.sp = Math.min(player.maxSp, player.sp + h.sp)
-    addFloatingText(world, pcx, player.y - 24, `+${h.sp} 能量`, 'sp')
+    const inSmash = world.smash.phase === 'fighting' || world.smash.prepSparring
+    const spGain = inSmash ? computeSmashHitSpGain(h.sp) : h.sp
+    player.sp = Math.min(player.maxSp, player.sp + spGain)
+    addFloatingText(world, pcx, player.y - 24, `+${spGain} 能量`, 'sp')
   }
 
   world.playSfx(hadCritOrWeak ? 'hitCrit' : 'hitNormal')

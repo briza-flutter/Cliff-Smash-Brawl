@@ -55,7 +55,7 @@ export function resolveKothHitOnActor(
     readonly atkCapBonus: number
   },
   atkCx: number,
-  atkActorForSp: PlayerState | undefined,
+  _atkActorForSp: PlayerState | undefined,
   defender: SmashFighterState,
   defActor: PlayerState,
   moveKey: string,
@@ -165,10 +165,6 @@ export function resolveKothHitOnActor(
     )
   }
 
-  if (atkActorForSp !== undefined) {
-    atkActorForSp.sp = Math.min(atkActorForSp.maxSp, atkActorForSp.sp + 10)
-  }
-
   const defCx = defActor.x + defActor.w * 0.5
   world.playSfx(dmgRes.isCrit || counterHit ? 'hitCrit' : 'hitNormal')
   addFloatingText(
@@ -185,6 +181,8 @@ export function resolveKothHitOnActor(
 export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, teamIdx: number): void {
   f.alive = true
   f.lastAttackerSlot = -1
+  f.lastHitTime = -100
+  f.outOfCombatHealAccum = 0
   f.galeBuffTimer = 0
   f.nectarBuffTimer = 0
   f.heldOrb = ''

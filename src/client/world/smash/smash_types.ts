@@ -71,6 +71,7 @@ export interface SmashFighterState {
   nectarBuffTimer: number
   lastAttackerSlot: number
   lastHitTime: number
+  outOfCombatHealAccum: number
   guardStamina: number
   guardRegenDelay: number
   guardBrokenTimer: number

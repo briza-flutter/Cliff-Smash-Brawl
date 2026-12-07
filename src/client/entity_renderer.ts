@@ -21,7 +21,16 @@ import {
 } from './characters/index'
 import { appendSuperArmorAuraBoxes } from './characters/rig_utils'
 import { CONFIG, UI_REF_CONSTANTS } from './config'
-import { clamp01, type Rgb, type ShapeEmit } from './fx_shapes'
+import {
+  clamp01,
+  easeOutCubic,
+  fxGlow,
+  fxPetal,
+  fxSparkBurst,
+  fxStreak,
+  type Rgb,
+  type ShapeEmit
+} from './fx_shapes'
 import type { Rgba } from './maps/types'
 import type { RectHandle } from './scene_renderer'
 import {
@@ -2050,19 +2059,56 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
         )
       }
     } else if (f.kind === 'item_bomb_blast') {
-      const sz = f.radius * 2 * (0.35 + 0.72 * p)
+      const eased = easeOutCubic(p)
+      const sz = f.radius * 2 * (0.28 + 0.78 * eased)
+      fxGlow(emitShape, f.x, f.y, sz * 0.68, FXC.FIRE, 185 * fade, 0.48)
       emitShape(
-        FX_IMG_CIRCLE,
+        FX_IMG_RING,
         f.x,
         f.y,
-        sz * 0.9,
-        sz * 0.9,
-        0,
-        249,
-        115,
-        22,
-        Math.round(135 * fade)
+        sz,
+        sz,
+        (p * 150) % 360,
+        254,
+        215,
+        102,
+        Math.round(230 * fade)
       )
+      emitShape(
+        FX_IMG_RING,
+        f.x,
+        f.y,
+        sz * 0.66,
+        sz * 0.66,
+        (-p * 120) % 360,
+        255,
+        120,
+        40,
+        Math.round(210 * fade)
+      )
+      const flameR = f.radius * (0.24 + 0.64 * eased)
+      const flameSize = 26 * (0.45 + 0.55 * fade)
+      for (let bi = 0; bi < 6; bi++) {
+        const ang = (bi / 6) * Math.PI * 2 + 0.35
+        const deg = (ang * 180) / Math.PI + 90
+        emitShape(
+          FX_IMG_TRI,
+          f.x + Math.cos(ang) * flameR,
+          f.y + Math.sin(ang) * flameR,
+          flameSize * 0.65,
+          flameSize,
+          deg,
+          255,
+          140,
+          48,
+          Math.round(215 * fade)
+        )
+      }
+      fxSparkBurst(emitShape, f.x, f.y, p, 8, f.radius * 0.95, 3.1, FXC.FIRE_LIGHT, 245, 18, 55)
+    } else if (f.kind === 'item_gale_burst') {
+      const eased = easeOutCubic(p)
+      const sz = f.radius * 2 * (0.26 + 0.78 * eased)
+      fxGlow(emitShape, f.x, f.y, sz * 0.56, FXC.GALE, 145 * fade, 0.4)
       emitShape(
         FX_IMG_RING,
         f.x,
@@ -2070,78 +2116,87 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
         sz,
         sz,
         (p * 240) % 360,
-        254,
-        215,
-        102,
-        Math.round(240 * fade)
+        167,
+        243,
+        208,
+        Math.round(225 * fade)
       )
       emitShape(
-        FX_IMG_STAR5,
+        FX_IMG_RING,
         f.x,
         f.y,
-        sz * 0.72,
-        sz * 0.72,
-        (p * 180) % 360,
-        255,
-        120,
-        60,
-        Math.round(245 * fade)
+        sz * 0.7,
+        sz * 0.7,
+        (-p * 280) % 360,
+        250,
+        204,
+        21,
+        Math.round(190 * fade)
       )
-    } else if (f.kind === 'item_gale_burst' || f.kind === 'item_nectar_aura') {
-      const isGale = f.kind === 'item_gale_burst'
-      const sz = f.radius * 2 * (0.38 + 0.68 * p)
-      const col = isGale ? FXC.GALE_LIGHT : [52, 211, 153]
-      const rim = isGale ? [250, 204, 21] : [254, 240, 138]
-      emitShape(
-        FX_IMG_CIRCLE,
-        f.x,
-        f.y,
-        sz * 0.85,
-        sz * 0.85,
-        0,
-        col[0],
-        col[1],
-        col[2],
-        Math.round(95 * fade)
-      )
+      const swirlR = f.radius * (0.25 + 0.68 * eased)
+      for (let wi = 0; wi < 6; wi++) {
+        const a0 = (wi / 6) * Math.PI * 2 + p * 3.1
+        const a1 = a0 + 0.46
+        fxStreak(
+          emitShape,
+          f.x + Math.cos(a0) * swirlR,
+          f.y + Math.sin(a0) * swirlR,
+          f.x + Math.cos(a1) * (swirlR + 18),
+          f.y + Math.sin(a1) * (swirlR + 18),
+          6 * (0.4 + 0.6 * fade),
+          wi % 2 === 0 ? FXC.GALE_LIGHT : FXC.GOLD,
+          225 * fade
+        )
+      }
+      fxSparkBurst(emitShape, f.x, f.y, p, 6, f.radius * 0.92, 5.7, FXC.GALE_LIGHT, 235, 16, 0)
+    } else if (f.kind === 'item_nectar_aura') {
+      const eased = easeOutCubic(p)
+      const sz = f.radius * 2 * (0.25 + 0.76 * eased)
+      fxGlow(emitShape, f.x, f.y, sz * 0.54, FXC.BASTION, 140 * fade, 0.42)
       emitShape(
         FX_IMG_RING,
         f.x,
         f.y,
         sz,
         sz,
-        (p * 200) % 360,
-        rim[0],
-        rim[1],
-        rim[2],
-        Math.round(225 * fade)
+        (p * 140) % 360,
+        52,
+        211,
+        153,
+        Math.round(215 * fade)
       )
       emitShape(
-        FX_IMG_STAR5,
+        FX_IMG_RING,
         f.x,
         f.y,
-        sz * 0.52,
-        sz * 0.52,
-        (-p * 160) % 360,
-        255,
-        255,
-        255,
-        Math.round(220 * fade)
+        sz * 0.68,
+        sz * 0.68,
+        (-p * 110) % 360,
+        254,
+        240,
+        138,
+        Math.round(205 * fade)
       )
+      const petalR = f.radius * (0.3 + 0.58 * eased)
+      for (let pi = 0; pi < 6; pi++) {
+        const ang = (pi / 6) * Math.PI * 2 + p * 1.4
+        const px = f.x + Math.cos(ang) * petalR
+        const py = f.y + Math.sin(ang) * petalR * 0.72 - p * 34
+        fxPetal(
+          emitShape,
+          px,
+          py,
+          16 * (0.5 + 0.5 * fade),
+          (ang * 180) / Math.PI + 90,
+          pi % 2 === 0 ? FXC.BASTION_LIGHT : FXC.GOLD,
+          230 * fade
+        )
+      }
+      fxSparkBurst(emitShape, f.x, f.y, p, 6, f.radius * 0.78, 8.3, FXC.GOLD, 220, 12, -45)
     } else {
-      const sz = f.radius * 2 * (0.45 + 0.75 * p)
-      emitShape(
-        FX_IMG_CIRCLE,
-        f.x,
-        f.y,
-        sz * 0.7,
-        sz * 0.7,
-        0,
-        56,
-        189,
-        248,
-        Math.round(130 * fade)
-      )
+      const eased = easeOutCubic(p)
+      const sz = f.radius * 2 * (0.34 + 0.72 * eased)
+      fxGlow(emitShape, f.x, f.y, sz * 0.56, FXC.ICE, 145 * fade, 0.4)
       emitShape(
         FX_IMG_RING,
         f.x,
@@ -2155,17 +2210,18 @@ function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWo
         Math.round(230 * fade)
       )
       emitShape(
-        FX_IMG_STAR5,
+        FX_IMG_RING,
         f.x,
         f.y,
-        sz * 0.62,
-        sz * 0.62,
-        (p * 120) % 360,
-        224,
+        sz * 0.64,
+        sz * 0.64,
+        (-p * 140) % 360,
+        56,
+        189,
         248,
-        255,
-        Math.round(240 * fade)
+        Math.round(195 * fade)
       )
+      fxSparkBurst(emitShape, f.x, f.y, p, 6, f.radius * 0.9, 2.4, FXC.ICE_LIGHT, 235, 15, 40)
     }
   }
 
