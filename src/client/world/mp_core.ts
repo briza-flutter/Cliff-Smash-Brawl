@@ -236,15 +236,7 @@ export function normalizeUltCcMode(raw: string | undefined): UltBossControl {
   return 'none'
 }
 
-export function isLocalBusyForAdvance(world: MapleWorld): boolean {
-  if (world.blessingDraft.open || world.blessingDraft.pendingDraws > 0) return true
-  if (
-    world.currentMap.id === 'endless_abyss' &&
-    world.endlessRun.roomKind === 'shrine' &&
-    !world.endlessRun.shrineResolved
-  ) {
-    return true
-  }
+export function isLocalBusyForAdvance(_world: MapleWorld): boolean {
   return false
 }
 
@@ -255,14 +247,11 @@ export function allocInstanceId(mp: MultiplayerState): number {
   return id
 }
 
-/** 判定远端队友是否与本地玩家处于同一地图、同一副本实例（且深渊同层） */
+/** 判定远端队友是否与本地玩家处于同一地图、同一副本实例 */
 export function isSameInstancePeer(world: MapleWorld, r: RemotePlayerState): boolean {
   if (r.mapId === '' || r.mapId !== world.currentMap.id) return false
   if (world.currentMap.isSafeZone) return true
   if (r.instanceId !== world.mp.instanceId) return false
-  if (world.currentMap.id === 'endless_abyss' && r.endlessFloor !== world.endlessFloor) {
-    return false
-  }
   return true
 }
 
@@ -292,7 +281,7 @@ export function encodeLocalPlayerPacket(world: MapleWorld): string {
     `${p.heroId},${p.combatLevel},${world.currentMap.id},${Math.round(p.hp)},${Math.round(p.maxHp)},` +
     `${deadFlag},${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.vx)},${Math.round(p.vy)},` +
     `${p.facing},${groundFlag},${p.actionState},${Math.round(p.actionTime * 100)},` +
-    `${Math.round(p.weaponLv)},${p.equippedWeaponId},${world.mp.instanceId},${world.endlessFloor},${busyFlag},${titleCode},${pvpFlag},${juggleFlag}`
+    `${Math.round(p.weaponLv)},${p.equippedWeaponId},${world.mp.instanceId},1,${busyFlag},${titleCode},${pvpFlag},${juggleFlag}`
   )
 }
 

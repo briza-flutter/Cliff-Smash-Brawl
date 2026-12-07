@@ -11,12 +11,6 @@ import { smashOnMapLoaded } from './smash/smash_runtime'
 import type { WorldContext } from './types'
 import { clamp, updateCamera } from './utils'
 
-export function spawnInitialMapMonsters(
-  _ctx: WorldContext,
-  _entryX: number,
-  _entryGroundY: number
-): void {}
-
 export function loadMap(
   ctx: WorldContext,
   mapId: string,
@@ -42,18 +36,10 @@ export function loadMap(
   world.arena = { phase: 'none' }
   world.victoryPortalActive = false
   world.monsters = []
-  world.loots = []
-  world.lootRevealBursts = []
   world.waves = []
   world.heroProjectiles = []
   world.heroFields = []
-  world.arcaneOrbs = []
-  world.evieSpells = []
   world.slashEffects = []
-  world.bossTelegraphs = []
-  world.bossSlashes = []
-  world.bossProjectiles = []
-  world.poisonDeathAnims = []
   world.floatingTexts = []
   world.hitstopTimer = 0
   world.shakeTimer = 0

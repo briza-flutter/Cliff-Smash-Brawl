@@ -263,25 +263,12 @@ export const SFX_COOLDOWNS: Partial<Record<SfxKey, number>> = {
   uiError: 0.15
 }
 
-/** 根据地图 ID、无尽深渊层数与地图自带 `bgm` 字段解析当前应播放的 BGM 槽位键 */
+/** 根据地图携带的 `bgm` 字段解析当前应播放的 BGM 槽位键 */
 export function resolveMapBgmKey(
-  mapId: string,
-  endlessFloor = 1,
+  _mapId: string,
+  _endlessFloor = 1,
   mapBgm?: BgmTrackKey
 ): BgmTrackKey {
-  if (mapId === 'endless_abyss') {
-    const safeFloor = Math.max(1, endlessFloor)
-    if (safeFloor === 31) return 'ch3Boss'
-    const threeDiv = Math.floor(safeFloor / 3)
-    if (threeDiv * 3 === safeFloor) {
-      const bossSlot = threeDiv - 1
-      const bossCycle = bossSlot - Math.floor(bossSlot / 3) * 3
-      if (bossCycle === 0) return 'ch1Boss'
-      if (bossCycle === 1) return 'ch2Boss'
-      return 'ch3Boss'
-    }
-    return 'endlessField'
-  }
   return mapBgm ?? 'town'
 }
 

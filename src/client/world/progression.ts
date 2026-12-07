@@ -15,6 +15,32 @@ import { PVP_TEMPLATE } from './pvp_rules'
 import type { MapleWorld, PlayerState } from './types'
 import { clamp } from './utils'
 
+const PVP_STAT_SCALING = {
+  ATK_PER_LV: 4,
+  CRIT_PER_LV: 0.01,
+  CRIT_MULT_PER_LV: 0.01,
+  ATK_SPEED_BASE: 0.78,
+  ATK_SPEED_STEP: 0.015,
+  TIER1_LV: 5,
+  TIER1_SPEED_BONUS: 0.01,
+  TIER2_LV: 10,
+  TIER2_SPEED_BONUS: 0.01,
+  TIER3_LV: 13,
+  TIER3_SPEED_BONUS: 0.005,
+  TIER4_LV: 15,
+  TIER4_SPEED_BONUS: 0.02,
+  HP_PER_LV: 25,
+  DEF_PER_LV: 2,
+  CRIT_RESIST_PER_LV: 0.01,
+  ARMOR_TIER1_LV: 5,
+  ARMOR_TIER1_SPEED_BONUS: 65,
+  ARMOR_TIER1_DJUMP_BONUS: -60
+} as const
+
+export const PVP_BASE_ATK_SPEED = PVP_STAT_SCALING.ATK_SPEED_BASE
+export const PVP_ARMOR_TIER1_LV = PVP_STAT_SCALING.ARMOR_TIER1_LV
+export const PVP_DOUBLE_JUMP_BONUS = PVP_STAT_SCALING.ARMOR_TIER1_DJUMP_BONUS
+
 export interface ComputedHeroStats {
   readonly maxHp: number
   readonly atk: number
@@ -30,17 +56,17 @@ export interface ComputedHeroStats {
 }
 
 export function computeWeaponAtkSpeed(weaponLv: number): number {
-  const wCfg = CONFIG.UPGRADE.WEAPON
-  let spd = wCfg.ATK_SPEED_BASE + weaponLv * wCfg.ATK_SPEED_STEP
-  if (weaponLv >= wCfg.TIER1_LV) spd += wCfg.TIER1_SPEED_BONUS
-  if (weaponLv >= wCfg.TIER2_LV) spd += wCfg.TIER2_SPEED_BONUS
-  if (weaponLv >= wCfg.TIER3_LV) spd += wCfg.TIER3_SPEED_BONUS
-  if (weaponLv >= wCfg.TIER4_LV) spd += wCfg.TIER4_SPEED_BONUS
+  const s = PVP_STAT_SCALING
+  let spd = s.ATK_SPEED_BASE + weaponLv * s.ATK_SPEED_STEP
+  if (weaponLv >= s.TIER1_LV) spd += s.TIER1_SPEED_BONUS
+  if (weaponLv >= s.TIER2_LV) spd += s.TIER2_SPEED_BONUS
+  if (weaponLv >= s.TIER3_LV) spd += s.TIER3_SPEED_BONUS
+  if (weaponLv >= s.TIER4_LV) spd += s.TIER4_SPEED_BONUS
   return spd
 }
 
 export function formatAtkSpeedPct(atkSpeed: number): number {
-  return Math.round((atkSpeed / CONFIG.UPGRADE.WEAPON.ATK_SPEED_BASE) * 100)
+  return Math.round((atkSpeed / PVP_STAT_SCALING.ATK_SPEED_BASE) * 100)
 }
 
 export function computeHeroStats(
@@ -56,25 +82,21 @@ export function computeHeroStats(
     rawWeapon !== undefined && rawWeapon.heroId === hero.id
       ? rawWeapon
       : getDefaultWeaponForHero(hero.id)
-  const wCfg = CONFIG.UPGRADE.WEAPON
-  const aCfg = CONFIG.UPGRADE.ARMOR
+  const s = PVP_STAT_SCALING
 
   const levelBonusAtk = (level - 1) * 3
   const levelBonusHp = (level - 1) * 15
   const levelBonusDef = Math.floor((level - 1) / 2)
   const msBonus = computeLevelMilestoneBonuses(hero.id, level)
 
-  const atk = Math.max(
-    1,
-    hero.baseAtk + levelBonusAtk + weaponLv * wCfg.ATK_PER_LV + weapon.bonusAtk
-  )
+  const atk = Math.max(1, hero.baseAtk + levelBonusAtk + weaponLv * s.ATK_PER_LV + weapon.bonusAtk)
   const crit = Math.max(
     0,
-    hero.baseCrit + weaponLv * wCfg.CRIT_PER_LV + weapon.bonusCrit + msBonus.critBonus
+    hero.baseCrit + weaponLv * s.CRIT_PER_LV + weapon.bonusCrit + msBonus.critBonus
   )
   const critResist = clamp(
     (hero.baseCritResist ?? CONFIG.PLAYER.BASE_CRIT_RESIST) +
-      armorLv * aCfg.CRIT_RESIST_PER_LV +
+      armorLv * s.CRIT_RESIST_PER_LV +
       (weapon.bonusCritResist ?? 0) +
       msBonus.critResistBonus,
     0,
@@ -83,7 +105,7 @@ export function computeHeroStats(
   const critMult = Math.max(
     1.2,
     (hero.baseCritMult ?? CONFIG.PLAYER.CRIT_MULT) +
-      weaponLv * wCfg.CRIT_MULT_PER_LV +
+      weaponLv * s.CRIT_MULT_PER_LV +
       weapon.bonusCritMult +
       msBonus.critMultBonus
   )
@@ -92,15 +114,15 @@ export function computeHeroStats(
   const attackW = hero.attackW
   const maxTargets = hero.maxTargets
 
-  const rawMaxHp = hero.baseHp + levelBonusHp + armorLv * aCfg.HP_PER_LV + weapon.bonusHp
+  const rawMaxHp = hero.baseHp + levelBonusHp + armorLv * s.HP_PER_LV + weapon.bonusHp
   const maxHp = Math.max(40, Math.round(rawMaxHp * msBonus.maxHpMult))
   const def = Math.max(
     0,
-    hero.baseDef + levelBonusDef + armorLv * aCfg.DEF_PER_LV + weapon.bonusDef + msBonus.defBonus
+    hero.baseDef + levelBonusDef + armorLv * s.DEF_PER_LV + weapon.bonusDef + msBonus.defBonus
   )
   const moveSpeed = Math.max(
     180,
-    armorLv >= aCfg.TIER1_LV ? hero.moveSpeed + aCfg.TIER1_SPEED_BONUS : hero.moveSpeed
+    armorLv >= s.ARMOR_TIER1_LV ? hero.moveSpeed + s.ARMOR_TIER1_SPEED_BONUS : hero.moveSpeed
   )
 
   return {

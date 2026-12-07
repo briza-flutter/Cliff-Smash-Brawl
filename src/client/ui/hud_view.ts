@@ -64,8 +64,6 @@ import {
   type UiTheme
 } from './ui_theme'
 
-const MAX_PICKUP_LOG_ROWS = 5
-const PICKUP_LOG_W = 226
 const MP_ROW_W = 226
 const MAX_PLAYER_STATUS_TILES = 12
 
@@ -81,7 +79,6 @@ const BRIGHT_CYAN: Rgba = [168, 236, 255, 255]
 const BRIGHT_MINT: Rgba = [156, 248, 204, 255]
 const BRIGHT_RED: Rgba = [255, 168, 172, 255]
 const BRIGHT_GOLD: Rgba = [255, 224, 110, 255]
-const BRIGHT_COIN: Rgba = [255, 236, 176, 255]
 const BRIGHT_SILVER: Rgba = [214, 224, 240, 255]
 const KEYCAP_DARK: Rgba = [52, 32, 18, 255]
 const BAR_TRACK_DARK: Rgba = [18, 24, 38, 255]
@@ -97,10 +94,6 @@ const SP_READY_FILL: Rgba = [232, 176, 44, 255]
 const SP_READY_HI: Rgba = [255, 234, 136, 255]
 const EXP_FILL: Rgba = [120, 152, 246, 255]
 const EXP_HI: Rgba = [196, 214, 255, 255]
-const BOSS_P1_FILL: Rgba = [72, 170, 236, 255]
-const BOSS_P1_HI: Rgba = [164, 222, 255, 255]
-const BOSS_P2_FILL: Rgba = [216, 52, 68, 255]
-const BOSS_P2_HI: Rgba = [255, 134, 144, 255]
 
 // 体力条配色
 const PVP_DODGE_FILL: Rgba = [232, 188, 56, 255]
@@ -108,8 +101,7 @@ const PVP_DODGE_HI: Rgba = [255, 238, 156, 255]
 const PVP_WARN_FILL: Rgba = [240, 128, 42, 255]
 const PVP_WARN_HI: Rgba = [255, 196, 134, 255]
 
-// 拾取记录 / 技能槽 / 状态图标暗底
-const PICKUP_HIGH_BG: Rgba = [56, 38, 16, 228]
+// 技能槽 / 状态图标暗底
 const SLOT_ACTIVE_BG: Rgba = [36, 68, 108, 245]
 const SLOT_CHAIN_BG: Rgba = [86, 46, 22, 245]
 const SLOT_READY_BG: Rgba = [48, 34, 82, 245]
@@ -171,8 +163,6 @@ export interface HudActionCallbacks {
   onCastExitVote(this: void, agree: boolean): void
   /** 点击左上角「提醒开聊」按钮，一键通知联机队友开启消息通知 */
   onNudgeChatNotice(this: void): void
-  /** 点击右上角「放弃挑战」按钮（副本返回村落） */
-  onRequestAbandonChallenge(this: void): void
   /** 点击右上角「显示消息通知」开关 */
   onToggleChatNotice(this: void): void
   /** 点击右上角「音乐与音效」静音开关 */
@@ -251,14 +241,6 @@ interface PartyRowHandle {
   lastSig: string
 }
 
-interface PickupRowHandle {
-  readonly group: PxGroup
-  readonly bg: PxRect
-  readonly bar: PxRect
-  readonly text: PxText
-  lastSig: string
-}
-
 interface StatusTileHandle {
   readonly group: PxGroup
   readonly outer: PxRect
@@ -315,34 +297,6 @@ export function createHudView(): HudView {
     partyRows: []
   }
 
-  // ---- 左侧拾取记录 ----
-  const pickupUi: {
-    header?: PxTag
-    headerOn: boolean
-    headerSig: string
-    rows: PickupRowHandle[]
-  } = {
-    headerOn: false,
-    headerSig: '',
-    rows: []
-  }
-
-  // ---- 中上 Boss 血条 ----
-  const bossUi: {
-    group?: PxGroup
-    frame?: PxFrame
-    tickL?: PxRect
-    tickR?: PxRect
-    nameText?: PxText
-    hpBar?: PxBar
-    hpValText?: PxText
-    visible: boolean
-    lastSig: string
-  } = {
-    visible: false,
-    lastSig: ''
-  }
-
   // ---- 右上角 ----
   const topRightUi: {
     mapFrame?: PxFrame
@@ -350,25 +304,12 @@ export function createHudView(): HudView {
     mapTickR?: PxRect
     mapText?: PxText
     mapSig: string
-    abandonBtn?: PxButton
-    abandonOn: boolean
-    abandonSig: string
-    speedPill?: PxTag
-    speedOn: boolean
-    speedSig: string
-    autoSaveTag?: PxTag
-    autoSaveOn: boolean
-    autoSaveSig: string
     chatDockCoverClick?: ClickableControl
+    coverActiveOn: boolean
     lastCoverDockKey: string
   } = {
     mapSig: '',
-    abandonOn: false,
-    abandonSig: '',
-    speedOn: false,
-    speedSig: '',
-    autoSaveOn: false,
-    autoSaveSig: '',
+    coverActiveOn: true,
     lastCoverDockKey: ''
   }
 
@@ -576,42 +517,7 @@ export function createHudView(): HudView {
         topLeftUi.partyRows.push({ group: g, outer, fill, text, hpBar, lastSig: '' })
       }
 
-      // ---- 1.5 左侧独立：拾取记录 ----
-      pickupUi.header = pk.tag(tl, 'PxPickupHeader')
-      pickupUi.header.setActive(false)
-      for (let li = 0; li < MAX_PICKUP_LOG_ROWS; li++) {
-        const g = pk.group(tl, `PxPickupRow_${li}`)
-        const gp = g.ctrl ?? tl
-        const bg = pk.rect(gp, `PxPickupBg_${li}`)
-        const bar = pk.rect(gp, `PxPickupBar_${li}`)
-        const text = pk.text(gp, `PxPickupTxt_${li}`, PX_FONT.BADGE, 'left', 'middle')
-        bg.setActive(true)
-        bar.setActive(true)
-        text.setActive(true)
-        g.setActive(false)
-        pickupUi.rows.push({ group: g, bg, bar, text, lastSig: '' })
-      }
-
-      // ---- 2. 中上位置：Boss 血条 ----
-      const tc = layers.topCenter
-      const bossG = pk.group(tc, 'PxBossHpRoot')
-      const bp = bossG.ctrl ?? tc
-      bossUi.group = bossG
-      bossUi.frame = pk.frame(bp, 'PxBossHpFrame')
-      bossUi.tickL = pk.rect(bp, 'PxBossTickL')
-      bossUi.tickR = pk.rect(bp, 'PxBossTickR')
-      bossUi.nameText = pk.text(bp, 'PxBossName', PX_FONT.CAPTION, 'center', 'middle')
-      bossUi.hpBar = pk.bar(bp, 'PxBossHpBar')
-      bossUi.hpValText = pk.text(bp, 'PxBossHpVal', PX_FONT.BADGE, 'center', 'middle')
-      bossUi.frame.setActive(true)
-      bossUi.tickL.setActive(true)
-      bossUi.tickR.setActive(true)
-      bossUi.nameText.setActive(true)
-      bossUi.hpBar.setActive(true)
-      bossUi.hpValText.setActive(true)
-      bossG.setActive(false)
-
-      // ---- 3. 右上角：区域横幅、放弃挑战、深渊祝福、速通胶囊、自动保存、退出投票 ----
+      // ---- 2. 右上角：区域横幅、退出投票 ----
       const tr = layers.topRight
       topRightUi.mapFrame = pk.frame(tr, 'PxMapBannerFrame')
       topRightUi.mapTickL = pk.rect(tr, 'PxMapTickL')
@@ -621,18 +527,6 @@ export function createHudView(): HudView {
       topRightUi.mapTickL.setActive(true)
       topRightUi.mapTickR.setActive(true)
       topRightUi.mapText.setActive(true)
-
-      topRightUi.abandonBtn = pk.button(tr, 'PxAbandonBtn', bindCursor, topRightHover, () => {
-        if (!curModalOpen) actions.onRequestAbandonChallenge()
-      })
-      topRightUi.abandonBtn.layout(996, 58, 236, 34)
-      topRightUi.abandonBtn.setActive(false)
-
-      topRightUi.speedPill = pk.tag(tr, 'PxSpeedrunPill')
-      topRightUi.speedPill.setActive(false)
-
-      topRightUi.autoSaveTag = pk.tag(tr, 'PxAutoSaveTag')
-      topRightUi.autoSaveTag.setActive(false)
 
       // 联机结算退出投票面板
       const evG = pk.group(tr, 'PxExitVoteRoot')
@@ -978,11 +872,6 @@ export function createHudView(): HudView {
         smashModalOpen ||
         introScripted ||
         world.dialog.open ||
-        world.blessingDraft.open ||
-        world.blessingPanelOpen ||
-        world.upgradePanelOpen ||
-        world.enchantPanelOpen ||
-        world.expeditionPanelOpen ||
         world.charPanelOpen ||
         world.heroPanelOpen ||
         world.guidePanelOpen ||
@@ -1114,82 +1003,7 @@ export function createHudView(): HudView {
         row.hpBar.set(16, ry + 22, MP_ROW_W - 8, 6, ratio, t, barFill, barHi)
       }
 
-      // 1.5 左侧独立拾取记录
-      const logs = world.pickupLogs
-      const showPickupLog = !modalOpen && logs.length > 0
-      const pickupBaseY = showPartyRows ? 114 + Math.min(4, roster.length) * 34 + 8 : 114
-      if (pickupUi.header) {
-        if (showPickupLog !== pickupUi.headerOn) {
-          pickupUi.headerOn = showPickupLog
-          pickupUi.header.setActive(showPickupLog)
-          if (!showPickupLog) pickupUi.headerSig = ''
-        }
-        if (showPickupLog) {
-          const hSig = `${t.id}|${pickupBaseY}`
-          if (hSig !== pickupUi.headerSig) {
-            pickupUi.headerSig = hSig
-            pickupUi.header.set(
-              12,
-              pickupBaseY,
-              PICKUP_LOG_W,
-              24,
-              '◈ 拾取记录',
-              t.tagFill,
-              t.tagText,
-              t.border,
-              PX_FONT.BADGE
-            )
-          }
-        }
-      }
-      for (let li = 0; li < MAX_PICKUP_LOG_ROWS; li++) {
-        const row = pickupUi.rows[li]
-        const entry = showPickupLog ? logs[li] : undefined
-        if (entry === undefined) {
-          if (row.lastSig !== '') {
-            row.lastSig = ''
-            row.group.setActive(false)
-          }
-          continue
-        }
-        const py = pickupBaseY + 26 + li * 28
-        const sig = `${t.id}|${py}|${entry.kind}|${entry.label}|${entry.amount}|${entry.highValue ? 1 : 0}|${entry.isDuplicateWeapon === true ? 1 : 0}`
-        if (sig === row.lastSig) continue
-        row.lastSig = sig
-        row.group.setActive(true)
-        row.bg.set(12, py, PICKUP_LOG_W, 26, entry.highValue ? PICKUP_HIGH_BG : t.tagFill)
-        row.bar.set(14, py + 3, 4, 20, entry.highValue ? t.trim : STATUS_COLOR.info)
-        let rowText: string
-        if (entry.kind === 'coin') {
-          rowText = `● 金币 +${entry.amount}`
-        } else if (entry.kind === 'stone') {
-          rowText = `◆ 强化石 ×${entry.amount}`
-        } else if (entry.kind === 'weapon') {
-          rowText = entry.isDuplicateWeapon === true ? `◆ ${entry.label}` : `★ ${entry.label}`
-        } else if (entry.kind === 'enchant_scroll') {
-          rowText = entry.highValue
-            ? `★ ${entry.label} ×${entry.amount}`
-            : `✦ ${entry.label} ×${entry.amount}`
-        } else if (entry.highValue) {
-          rowText = `★ ${entry.label} ×${entry.amount}`
-        } else {
-          rowText = `◆ ${entry.label} ×${entry.amount}`
-        }
-        row.text.setRect(22, py, PICKUP_LOG_W - 14, 26)
-        row.text.setText(truncateDisplayName(rowText, 22))
-        row.text.setColor(
-          entry.highValue
-            ? BRIGHT_GOLD
-            : entry.kind === 'coin'
-              ? BRIGHT_COIN
-              : entry.kind === 'stone'
-                ? BRIGHT_CYAN
-                : BRIGHT_SILVER
-        )
-        row.text.setOutline(PX_TEXT_SHADOW)
-      }
-
-      // 2. 右上角：区域横幅、放弃挑战、深渊祝福、速通胶囊、自动保存、退出投票
+      // 2. 右上角：区域横幅、退出投票
       const mapLabel = world.currentMap.name
       const mapSig = `${t.id}|${mapLabel}`
       if (mapSig !== topRightUi.mapSig) {
@@ -1203,24 +1017,6 @@ export function createHudView(): HudView {
           topRightUi.mapText.setColor(t.title)
           topRightUi.mapText.setOutline(t.titleOutline)
         }
-      }
-
-      const inChallengeMap = !world.currentMap.isSafeZone
-      if (topRightUi.abandonBtn) {
-        if (inChallengeMap !== topRightUi.abandonOn) {
-          topRightUi.abandonOn = inChallengeMap
-          topRightUi.abandonBtn.setActive(inChallengeMap)
-        }
-        if (inChallengeMap && t.id !== topRightUi.abandonSig) {
-          topRightUi.abandonSig = t.id
-          topRightUi.abandonBtn.style(t, 'danger', 'idle', '放弃挑战 · 返回村落', PX_FONT.CAPTION)
-        }
-      }
-
-      if (topRightUi.autoSaveTag && topRightUi.autoSaveOn) {
-        topRightUi.autoSaveOn = false
-        topRightUi.autoSaveTag.setActive(false)
-        topRightUi.autoSaveSig = ''
       }
 
       const ev = world.mp.exitVote
@@ -1316,7 +1112,10 @@ export function createHudView(): HudView {
 
       if (topRightUi.chatDockCoverClick) {
         const coverActive = !world.showChatNotice
-        topRightUi.chatDockCoverClick.SetActive(coverActive)
+        if (coverActive !== topRightUi.coverActiveOn) {
+          topRightUi.coverActiveOn = coverActive
+          topRightUi.chatDockCoverClick.SetActive(coverActive)
+        }
         if (coverActive) {
           const { bottomLeftDockW, bottomLeftDockH } = getSafeInsets(
             world.viewW,
@@ -1338,89 +1137,7 @@ export function createHudView(): HudView {
         }
       }
 
-      // 3. 中上位置 Boss 血条
-      let activeBoss = undefined
-      let bossCount = 0
-      let totalBossHp = 0
-      let totalBossMaxHp = 0
-      for (let bi = 0; bi < world.monsters.length; bi++) {
-        const bm = world.monsters[bi]
-        if (bm.proto.isBoss) {
-          bossCount += 1
-          totalBossHp += Math.max(0, bm.hp)
-          totalBossMaxHp += Math.max(1, bm.maxHp)
-          if (activeBoss === undefined || bm.bossPhase === 2) {
-            activeBoss = bm
-          }
-        }
-      }
-      const hasBoss = activeBoss !== undefined
-      if (hasBoss !== bossUi.visible) {
-        bossUi.visible = hasBoss
-        bossUi.group?.setActive(hasBoss)
-        if (!hasBoss) bossUi.lastSig = ''
-      }
-      if (activeBoss !== undefined) {
-        const dispHp = bossCount > 1 ? totalBossHp : activeBoss.hp
-        const dispMaxHp = bossCount > 1 ? totalBossMaxHp : activeBoss.maxHp
-        const ratio = dispMaxHp > 0 ? Math.max(0, Math.min(1, dispHp / dispMaxHp)) : 0
-        const moveTag = activeBoss.bossWeakSpotExposed
-          ? '★ 弱点晶核暴露 ★'
-          : bossCount > 1
-            ? `双王协战 ×${bossCount}`
-            : ''
-        const resistPct = Math.round((activeBoss.proto.critResist ?? 0) * 100)
-        const resistTag = resistPct > 0 ? `·暴抗${resistPct}%` : ''
-        const phaseTag = activeBoss.bossPhase === 2 ? `P2狂暴${resistTag}` : `P1${resistTag}`
-        const enrageTag = ''
-        let debuffTag = ''
-        if ((activeBoss.armorBreakTimer ?? 0) > 0) {
-          debuffTag += ` ▼碎甲${activeBoss.armorBreakLv ?? 1}`
-        }
-        if ((activeBoss.frostSlowTimer ?? 0) > 0) {
-          debuffTag += ' ◇冰缓'
-        }
-        if ((activeBoss.shockStunTimer ?? 0) > 0) {
-          debuffTag += ' ✦麻痹'
-        }
-        if (world.currentMap.id === 'endless_abyss' && (activeBoss.arcaneExposeTimer ?? 0) > 0) {
-          debuffTag += ' ◎奥能破绽'
-        }
-        const nameStr = `${activeBoss.proto.name} [${phaseTag}] · ${moveTag}${debuffTag}${enrageTag}`
-        const qHp = Math.round(ratio * 280)
-        const bSig = `${t.id}|${nameStr}|${dispHp}/${dispMaxHp}|${qHp}|${activeBoss.bossPhase}`
-        if (bSig !== bossUi.lastSig) {
-          bossUi.lastSig = bSig
-          bossUi.frame?.set(340, 12, 600, 56, t, t.header, t.headerShade)
-          bossUi.tickL?.set(350, 24, 8, 4, t.trim)
-          bossUi.tickR?.set(922, 24, 8, 4, t.trim)
-          if (bossUi.nameText) {
-            bossUi.nameText.setRect(362, 14, 556, 24)
-            bossUi.nameText.setText(nameStr)
-            bossUi.nameText.setColor(t.title)
-            bossUi.nameText.setOutline(t.titleOutline)
-          }
-          const isP2 = activeBoss.bossPhase === 2
-          bossUi.hpBar?.set(
-            356,
-            40,
-            568,
-            18,
-            ratio,
-            t,
-            isP2 ? BOSS_P2_FILL : BOSS_P1_FILL,
-            isP2 ? BOSS_P2_HI : BOSS_P1_HI
-          )
-          if (bossUi.hpValText) {
-            bossUi.hpValText.setRect(356, 38, 568, 22)
-            bossUi.hpValText.setText(`${dispHp} / ${dispMaxHp}`)
-            bossUi.hpValText.setColor(PX_WHITE)
-            bossUi.hpValText.setOutline(PX_TEXT_SHADOW)
-          }
-        }
-      }
-
-      // 4. 屏幕中下：HP / SP / EXP 条
+      // 3. 屏幕中下：HP / SP / EXP 条
       const frameY = 642
       const hpRatio = p.maxHp > 0 ? Math.max(0, Math.min(1, p.hp / p.maxHp)) : 0
       const spRatio = p.maxSp > 0 ? Math.max(0, Math.min(1, p.sp / p.maxSp)) : 0
@@ -1511,7 +1228,7 @@ export function createHudView(): HudView {
           const pv = world.pvp.victim
           if (pv.guardBrokenTimer > 0) {
             statusSpecs.push({
-              iconId: UI_REF_CONSTANTS.ICON_FORGE_SHIELD_ID,
+              iconId: UI_REF_CONSTANTS.ICON_SHIELD_BREAK_ID,
               fallback: '破',
               label: `破${pv.guardBrokenTimer.toFixed(1)}s`,
               theme: 'red',
@@ -1524,7 +1241,7 @@ export function createHudView(): HudView {
           }
           if (pv.protectTimer > 0) {
             statusSpecs.push({
-              iconId: UI_REF_CONSTANTS.ICON_BLESSING_SHIELD_ID,
+              iconId: UI_REF_CONSTANTS.ICON_INVULN_SHIELD_ID,
               fallback: '无',
               label: `无${pv.protectTimer.toFixed(1)}s`,
               theme: 'emerald',
@@ -1553,7 +1270,7 @@ export function createHudView(): HudView {
           }
         } else if (p.invulnTimer > 0.45) {
           statusSpecs.push({
-            iconId: UI_REF_CONSTANTS.ICON_BLESSING_SHIELD_ID,
+            iconId: UI_REF_CONSTANTS.ICON_INVULN_SHIELD_ID,
             fallback: '无',
             label: `无${p.invulnTimer.toFixed(1)}s`,
             theme: 'emerald',

@@ -13,9 +13,3 @@ export function updateMonsters(ctx: WorldContext, dt: number): void {
     }
   }
 }
-
-export function updateLoots(_world: WorldContext['world'], _dt: number): void {}
-
-export function pickupLoot(_ctx: WorldContext, _lootIndex: number): boolean {
-  return false
-}

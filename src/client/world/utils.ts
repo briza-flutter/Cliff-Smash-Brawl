@@ -4,21 +4,12 @@
 
 import { CONFIG } from '../config'
 import type { NpcDef, PlatformDef, PortalDef } from '../maps'
-import type { FloatingTextKind, MapleWorld, MonsterEntity } from './types'
+import type { FloatingTextKind, MapleWorld } from './types'
 import { getCameraXRange } from './zones'
 
 /** 当前脚下/身旁可触发交互的目标类型 */
 export type InteractTargetKind =
-  | 'npc_hero'
-  | 'npc_guide'
-  | 'npc_expedition'
-  | 'npc_upgrade'
-  | 'npc_enchant'
-  | 'npc_pvp'
-  | 'npc_minigame'
-  | 'loot'
-  | 'portal'
-  | 'gimmick'
+  'npc_hero' | 'npc_guide' | 'npc_pvp' | 'npc_minigame' | 'portal' | 'gimmick'
 
 /** 当前身旁处于交互触发范围内的目标快照（供 tryInteract 与场景交互胶囊共用） */
 export interface ActiveInteractTarget {
@@ -26,19 +17,11 @@ export interface ActiveInteractTarget {
   readonly label: string
   readonly worldX: number
   readonly worldY: number
-  readonly isBossPortal: boolean
   readonly portal?: PortalDef
   readonly isLocked?: boolean
   readonly lockReason?: string
-  readonly lootIndex?: number
-  readonly isHighValueLoot?: boolean
   /** 场地机关 ID（kind 为 gimmick 时） */
   readonly gimmickId?: string
-}
-
-/** 传送门是否通往 Boss 战场（显式 `style: 'boss'` 或目标地图类别为 boss / challenge） */
-export function isBossPortal(pt: PortalDef): boolean {
-  return pt.style === 'boss'
 }
 
 export function clamp(v: number, minV: number, maxV: number): number {
@@ -86,7 +69,7 @@ export function computeEffectiveAtk(atk: number, targetDef = 0, atkCapBonus = 0)
 export function computeEffectiveCritRate(
   attackerCrit: number,
   critResist = 0,
-  maxCrit: number = CONFIG.COMBAT.PVE_MAX_EFFECTIVE_CRIT,
+  maxCrit = 1.0,
   minCrit = 0
 ): number {
   return clamp(attackerCrit - Math.max(0, critResist), minCrit, maxCrit)
@@ -160,19 +143,7 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
       kind: 'npc_hero',
       label: '切换角色',
       worldX: heroNpc.x + heroNpc.w * 0.5,
-      worldY: heroNpc.groundY - heroNpc.h * 0.55,
-      isBossPortal: false
-    }
-  }
-
-  const expNpc = findNearNpcAction(world, 'open_expedition', CONFIG.PLAYER.NPC_RADIUS)
-  if (expNpc !== undefined) {
-    return {
-      kind: 'npc_expedition',
-      label: '出征挑战',
-      worldX: expNpc.x + expNpc.w * 0.5,
-      worldY: expNpc.groundY - expNpc.h * 0.55,
-      isBossPortal: false
+      worldY: heroNpc.groundY - heroNpc.h * 0.55
     }
   }
 
@@ -182,30 +153,7 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
       kind: 'npc_guide',
       label: '新手指导',
       worldX: guideNpc.x + guideNpc.w * 0.5,
-      worldY: guideNpc.groundY - guideNpc.h * 0.55,
-      isBossPortal: false
-    }
-  }
-
-  const upgNpc = findNearNpcAction(world, 'open_upgrade', CONFIG.PLAYER.NPC_RADIUS)
-  if (upgNpc !== undefined) {
-    return {
-      kind: 'npc_upgrade',
-      label: '锻造强化',
-      worldX: upgNpc.x + upgNpc.w * 0.5,
-      worldY: upgNpc.groundY - upgNpc.h * 0.55,
-      isBossPortal: false
-    }
-  }
-
-  const enchNpc = findNearNpcAction(world, 'open_enchant', CONFIG.PLAYER.NPC_RADIUS)
-  if (enchNpc !== undefined) {
-    return {
-      kind: 'npc_enchant',
-      label: '魔法附魔',
-      worldX: enchNpc.x + enchNpc.w * 0.5,
-      worldY: enchNpc.groundY - enchNpc.h * 0.55,
-      isBossPortal: false
+      worldY: guideNpc.groundY - guideNpc.h * 0.55
     }
   }
 
@@ -215,8 +163,7 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
       kind: 'npc_pvp',
       label: '决斗竞技场',
       worldX: pvpNpc.x + pvpNpc.w * 0.5,
-      worldY: pvpNpc.groundY - pvpNpc.h * 0.55,
-      isBossPortal: false
+      worldY: pvpNpc.groundY - pvpNpc.h * 0.55
     }
   }
 
@@ -226,45 +173,13 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
       kind: 'npc_minigame',
       label: '奇趣游艺大厅',
       worldX: miniNpc.x + miniNpc.w * 0.5,
-      worldY: miniNpc.groundY - miniNpc.h * 0.55,
-      isBossPortal: false
+      worldY: miniNpc.groundY - miniNpc.h * 0.55
     }
   }
 
   const player = world.player
   const pcx = player.x + player.w * 0.5
   const pBottom = player.y + player.h
-
-  // 优先检测身旁的迷雾战利品，避免与胜利传送门重叠时按 F 误切图漏捡 Boss 掉落
-  let bestLootIdx = -1
-  let bestLootScore = 9999
-  for (let i = 0; i < world.loots.length; i++) {
-    const l = world.loots[i]
-    if (l.veiled !== true) continue
-    const lcx = l.x + l.w * 0.5
-    const dx = Math.abs(pcx - lcx)
-    const dy = Math.abs(pBottom - (l.y + l.h))
-    if (dx <= 92 && dy <= 90) {
-      const score = dx - (l.highValue === true ? 22 : 0)
-      if (score < bestLootScore) {
-        bestLootScore = score
-        bestLootIdx = i
-      }
-    }
-  }
-  if (bestLootIdx >= 0) {
-    const bestLoot = world.loots[bestLootIdx]
-    const isHigh = bestLoot.highValue === true
-    return {
-      kind: 'loot',
-      label: isHigh ? '揭开✦高价值迷雾' : '揭开神秘战利品',
-      worldX: bestLoot.x + bestLoot.w * 0.5,
-      worldY: bestLoot.y - 16,
-      isBossPortal: false,
-      lootIndex: bestLootIdx,
-      isHighValueLoot: isHigh
-    }
-  }
 
   let bestPortal: PortalDef | undefined = undefined
   let bestDist = CONFIG.PLAYER.PORTAL_RADIUS + 1
@@ -282,14 +197,12 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
   const bestLocked = false
   const bestLockReason = ''
   if (bestPortal !== undefined) {
-    const isBoss = isBossPortal(bestPortal)
     const baseLabel = bestPortal.label
     return {
       kind: 'portal',
       label: bestLocked ? `[未解锁] ${baseLabel}` : baseLabel,
       worldX: bestPortal.x,
       worldY: bestPortal.groundY - 68,
-      isBossPortal: isBoss,
       portal: bestPortal,
       ...(bestLocked ? { isLocked: true, lockReason: bestLockReason } : {})
     }
@@ -858,108 +771,4 @@ export function fitWrappedText(
     text: wrapTextByWidth(text, calcTextBoxMaxUnits(boxWidth, minFs, horizontalPadding)),
     fontSize: minFs
   }
-}
-
-/** 判断指定怪物释放的蓝毒池是否仍存在于场上 */
-export function hasActiveBluePoisonFromOwner(world: MapleWorld, ownerUid: number): boolean {
-  for (let i = 0; i < world.bossProjectiles.length; i++) {
-    const pr = world.bossProjectiles[i]
-    if (pr.kind === 'blue_poison' && pr.ownerUid === ownerUid && pr.life > 0) {
-      return true
-    }
-  }
-  return false
-}
-
-/** 在地面生成一滩蘑菇蓝毒池（带短暂前摇预警，随后持续造成蓝毒侵蚀伤害） */
-export function spawnBluePoisonPool(
-  world: MapleWorld,
-  cx: number,
-  groundY: number,
-  w: number,
-  lifeSec: number,
-  atk: number,
-  dmgMult = 0.55,
-  delaySec = 0.38,
-  ownerUid?: number
-): void {
-  const safeX = clamp(cx, 64, world.currentMap.width - 64)
-  if (delaySec > 0) {
-    world.bossTelegraphs.push({
-      x: safeX - w * 0.5,
-      y: groundY - 16,
-      w,
-      h: 16,
-      ttl: delaySec,
-      maxTtl: delaySec,
-      kind: 'ring'
-    })
-  }
-  world.bossProjectiles.push({
-    kind: 'blue_poison',
-    phase: 1,
-    x: safeX,
-    y: groundY,
-    targetY: groundY,
-    w,
-    h: 34,
-    vx: 0,
-    dir: 1,
-    delay: delaySec,
-    fallen: true,
-    life: lifeSec,
-    maxLife: lifeSec,
-    hit: false,
-    dmgMult,
-    atk,
-    tickTimer: 0,
-    ...(ownerUid !== undefined ? { ownerUid } : {})
-  })
-}
-
-export interface RangedMonsterProjSpec {
-  readonly isElite: boolean
-  readonly speed: number
-  readonly life: number
-  readonly w: number
-  readonly h: number
-  readonly startX: number
-  readonly y: number
-}
-
-/** 计算远程小怪/精英弹幕参数，供真实发射与前摇预警框严格共用 */
-export function getRangedMonsterProjSpec(m: MonsterEntity): RangedMonsterProjSpec {
-  const isElite = m.proto.isElite === true
-  const speed = isElite ? 430 : 360
-  const life = 1.05
-  const w = isElite ? 52 : 40
-  const h = isElite ? 32 : 24
-  const startX = m.x + m.w * 0.5 + m.dir * (m.w * 0.45)
-  const y = m.y + m.h * 0.22
-  return { isElite, speed, life, w, h, startX, y }
-}
-
-/** 按远程弹幕真实飞行高度与最远射程生成青蓝弹道预警光束 */
-export function pushRangedMonsterTelegraph(world: MapleWorld, m: MonsterEntity, ttl: number): void {
-  const spec = getRangedMonsterProjSpec(m)
-  const travelDist = spec.speed * spec.life
-  const mapW = world.currentMap.width
-  const leftEdge =
-    m.dir > 0 ? spec.startX - spec.w * 0.5 : Math.max(16, spec.startX - travelDist) - spec.w * 0.5
-  const rightEdge =
-    m.dir > 0
-      ? Math.min(mapW - 16, spec.startX + travelDist) + spec.w * 0.5
-      : spec.startX + spec.w * 0.5
-  const warnW = Math.max(spec.w, rightEdge - leftEdge)
-  world.bossTelegraphs.push({
-    x: leftEdge,
-    y: spec.y,
-    w: warnW,
-    h: spec.h,
-    ttl,
-    maxTtl: ttl,
-    kind: 'box',
-    dir: m.dir,
-    tone: 'cyan'
-  })
 }

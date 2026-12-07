@@ -1683,13 +1683,9 @@ export interface MapleWorld {
   viewH: number
   /** 当前所在地图数据 */
   currentMap: MapData
-  /** 当前存活怪物列表 */
+  /** 当前存活怪物列表（仅用于大乱斗受击代理） */
   monsters: MonsterEntity[]
-  /** 当前地面掉落物列表 */
-  loots: LootEntity[]
-  /** 迷雾战利品揭晓爆发特效队列 */
-  lootRevealBursts: LootRevealBurst[]
-  /** 左侧近期拾取记录队列（高价值战利品以金色标识） */
+  /** 左侧近期拾取记录队列 */
   pickupLogs: PickupLogEntry[]
   /** 拾取记录自增 ID */
   nextPickupLogId: number
@@ -1699,19 +1695,8 @@ export interface MapleWorld {
   heroProjectiles: HeroProjectileEntity[]
   /** 英雄领域与水爆特效列表（琴蒲公英之风 / 断流水爆） */
   heroFields: HeroFieldEntity[]
-  /** 兼容保留空队列 */
-  arcaneOrbs: ArcaneOrbEntity[]
-  evieSpells: EvieSpellEntity[]
   /** 当前刀光特效列表 */
   slashEffects: SlashEffect[]
-  /** Boss 地面红色预警区列表 */
-  bossTelegraphs: BossTelegraph[]
-  /** Boss 斩击/光柱/龙息/风阵特效列表 */
-  bossSlashes: BossSlashFx[]
-  /** Boss 霜刃/冰锥/风陨弹幕列表 */
-  bossProjectiles: BossHazardProj[]
-  /** 蘑菇/蓝毒怪临终膨胀蓄爆动画列表 */
-  poisonDeathAnims: PoisonDeathAnim[]
   /** 当前飘字列表 */
   floatingTexts: FloatingText[]
   /** 世界累计运行时间（秒，用于动画脉动采样） */
@@ -1722,16 +1707,8 @@ export interface MapleWorld {
   shakeTimer: number
   /** 相机微震最大振幅（像素） */
   shakeAmp: number
-  /** 铁匠/强化面板是否处于打开状态 */
-  upgradePanelOpen: boolean
-  /** 射手村布林「魔法附魔台」面板是否处于打开状态 */
-  enchantPanelOpen: boolean
-  /** 洛奇英雄传风格「出征布告栏」面板是否处于打开状态 */
-  expeditionPanelOpen: boolean
   /** 左上角点击/按 V（手柄技3）弹出的「角色信息（含预留背包）」面板是否处于打开状态 */
   charPanelOpen: boolean
-  /** 无尽深渊右上角胶囊 / 按 G（手柄技4）弹出的「深渊祝福 · 构筑与增益总览」面板开关 */
-  blessingPanelOpen: boolean
   /** 射手村「英雄小屋 · 角色切换名录」弹窗是否处于打开状态 */
   heroPanelOpen: boolean
   /** 射手村「新手指导 · 操作键位与出招表」弹窗是否处于打开状态 */
@@ -1795,22 +1772,8 @@ export interface MapleWorld {
   victoryPortalActive: boolean
   /** 故事模式章节通关进度与无尽最高层数 */
   storyProgress: StoryProgressState
-  /** 当前地图场地机关运行时状态（弩炮 / 船体 / 吞噬囚禁区；切图时重建） */
+  /** 当前地图场地机关运行时状态（切图时重建） */
   arena: ArenaRuntimeState
-  /** 当前 Boss 战绩统计与结算战报状态 */
-  readonly bossFight: BossFightState
-  /** Boss 挑战自选「作死契约」ID 列表 */
-  activePacts: BossPactId[]
-  /** 极速死斗契约倒计时（秒，<=0 触发契约狂暴） */
-  pactTimerSec: number
-  /** 极速死斗契约是否已超时狂暴 */
-  pactEnraged: boolean
-  /** 当前所在的无尽深渊层数（进入深渊默认第 1 层） */
-  endlessFloor: number
-  /** 当前无尽深渊局内构筑与 Boss 狂暴状态 */
-  readonly endlessRun: EndlessRunState
-  /** 深渊赐福三选一弹窗状态 */
-  readonly blessingDraft: BlessingDraftState
   /** 玩家当前是否处于重伤待复活状态（等待死亡选择弹窗处理或观战中） */
   playerDead: boolean
   /** 阵亡后是否正在观战同地图存活队友 */
@@ -1875,8 +1838,6 @@ export interface MapleWorld {
   nudgeChatNotice(this: void): void
   /** 响应全队同步进图/过门集结 */
   respondPartyGather(this: void, ready: boolean): void
-  /** 副本中点击「放弃挑战」按钮（弹出确认弹窗，确认后撤回射手村） */
-  requestAbandonChallenge(this: void): void
   /** 弹出顶层公共 Toast 提示条（默认 2.2 秒自动消失） */
   showToast(this: void, text: string, tone?: ToastTone, duration?: number): void
   /** 打开公共 Dialog 弹窗 */
@@ -1939,9 +1900,9 @@ export interface MapleWorld {
   toggleUpgradeScroll(this: void): void
   /** 中途取消当前正在进行的强化读条（不消耗任何材料） */
   cancelUpgradeCast(this: void): void
-  /** 调试：手动增减武器或防具强化等级（仅 CONFIG.DEBUG.MANUAL_UPGRADE 开启时有效） */
+  /** 调试：手动增减武器或防具强化等级 */
   debugAdjustUpgrade(this: void, target: 'weapon' | 'armor', delta: number): void
-  /** 调试：发放测试用金币、强化石与各档保护石（仅 CONFIG.DEBUG.MANUAL_UPGRADE 开启时有效） */
+  /** 调试：发放测试用金币、强化石与各档保护石 */
   debugGrantTestMats(this: void): void
   /** 调试：增减各档(+10~+15)强化保护石数量，用于验证保护石扣除与存档持久化 */
   debugAdjustProtectStones(this: void, delta: number): void
@@ -2002,25 +1963,8 @@ export interface MapleWorld {
   toggleWeaponLock(this: void, uid: number, heroId?: string): boolean
   /** 分解指定 UID 的未装备/未锁定武器实例换取金币与强化石 */
   salvageWeaponInstance(this: void, uid: number, heroId?: string): boolean
-  /** 关闭出征布告栏弹窗 */
-  closeExpeditionPanel(this: void): void
-  /** 切换出征布告栏顶部玩法页签（剧情模式 / Boss 挑战 / 深渊爬塔） */
-  selectExpeditionTab(this: void, tab: ExpeditionTab): void
-  /** 切换出征布告栏选中的条目（`delta` 为 `-1` 上一个或 `1` 下一个） */
-  selectExpedition(this: void, delta: number): void
-  /** 直接按索引选中出征战役（鼠标/触屏点击） */
-  selectExpeditionByIndex(this: void, idx: number): void
-  /** 确认出征并传送至当前选中的 Boss 战斗房间，成功返回 `true` */
-  departExpedition(this: void): boolean
-  /** 切换或指定深渊赐福三选一高亮卡片 */
-  selectBlessingOption(this: void, idxOrDelta: number, isDelta?: boolean): void
-  /** 确认并激活当前高亮的深渊赐福卡片 */
-  confirmBlessingOption(this: void, idx?: number): boolean
-  /** 一键随机抽满剩余开局/多层赐福（自动避开深渊献祭） */
-  /** 跳过本次深渊赐福三选一（领取少量金币补偿） */
-  skipBlessingDraft(this: void): boolean
-  autoFillBlessingDraft(this: void): boolean
   /** 手动领取当前英雄已达成的里程碑或挑战首通悬赏 */
+  claimHeroHonor(this: void, honorKey: string): boolean
   claimHeroHonor(this: void, honorKey: string): boolean
   /** 佩戴或卸下当前英雄已解锁的专属头顶称号（0 或重复点击卸下） */
   equipHeroTitle(this: void, titleCode: number): boolean

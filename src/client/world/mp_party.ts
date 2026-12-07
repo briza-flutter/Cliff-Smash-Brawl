@@ -2,7 +2,6 @@
  * 冒险岛风 2D RPG - 联机房间投票结算、全队集结进图/过门与全房喜报广播
  */
 
-import { CONFIG } from '../config'
 import { MAPS } from '../maps'
 import {
   allocInstanceId,
@@ -331,10 +330,6 @@ function preSyncGatheringRemotes(
     mapId === SMASH_ARENA_MAP_ID
   )
     return
-  const targetEndlessFloor =
-    mapId === 'endless_abyss' && segs.length >= 2
-      ? Math.max(1, Math.round(toNum(segs[1], world.endlessFloor)))
-      : 0
   const remotes = world.mp.remotes
   for (let i = 0; i < remotes.length; i++) {
     const r = remotes[i]
@@ -345,9 +340,6 @@ function preSyncGatheringRemotes(
     if (!joined) continue
     r.mapId = mapId
     r.instanceId = instanceId
-    if (targetEndlessFloor > 0) {
-      r.endlessFloor = targetEndlessFloor
-    }
   }
 }
 
@@ -526,7 +518,6 @@ export function startPartyGather(
   pg.responses = { [mp.localPid]: 'ready' }
   pg.dispatched = false
   pg.awaitingConfirm = false
-  world.expeditionPanelOpen = false
 
   emitMp(
     ctx,
@@ -710,22 +701,6 @@ export function handleMpPartyItem(
     return true
   }
 
-  if (kind === 'brep') {
-    if (remote !== undefined && isSameInstancePeer(world, remote)) {
-      const f = splitParts(data, ',')
-      world.bossFight.peerStats[fromPid] = {
-        pid: fromPid,
-        name: truncateDisplayName(remote.name, 10),
-        dmg: Math.max(0, Math.round(toNum(f[0], 0))),
-        maxHit: Math.max(0, Math.round(toNum(f[1], 0))),
-        dodges: Math.max(0, Math.round(toNum(f[2], 0))),
-        hits: Math.max(0, Math.round(toNum(f[3], 0))),
-        deaths: Math.max(0, Math.round(toNum(f[4], 0)))
-      }
-    }
-    return true
-  }
-
   if (kind === 'party' || kind === 'adv') {
     const barIdx = data.indexOf('|')
     const rawTarget = barIdx >= 0 ? data.slice(0, barIdx) : data
@@ -740,11 +715,7 @@ export function handleMpPartyItem(
     const bossName = barIdx >= 0 ? data.slice(barIdx + 1) : ''
     const targetMap = MAPS[mapId]
     if (targetMap === undefined) return true
-    const alreadySameEndless =
-      mapId === 'endless_abyss' &&
-      world.endlessFloor === (targetEndlessFloor ?? 1) &&
-      (targetEasterBossId === undefined || world.endlessRun.easterEggBossId === targetEasterBossId)
-    if (world.currentMap.id === mapId && (mapId !== 'endless_abyss' || alreadySameEndless)) {
+    if (world.currentMap.id === mapId) {
       return true
     }
     const senderName = truncateDisplayName(remote?.name ?? `P${fromPid}`, 12)
@@ -761,7 +732,7 @@ export function handleMpPartyItem(
       world.showToast(`已随队友【${senderName}】进入下一战区，继续保持战败观战`, 'info', 2.4)
       return true
     }
-    if (world.playerDead || world.blessingDraft.open) return true
+    if (world.playerDead) return true
     const label = bossName !== '' ? bossName : targetMap.name
     world.openDialog({
       id: 'mp_party_invite',
@@ -872,7 +843,7 @@ export function handleMpPartyItem(
       world.showToast(`队友「${senderName}」正在频道发言，请注意左下角消息`, 'info', 2.6)
       return true
     }
-    if (world.dialog.open || world.blessingDraft.open || world.playerDead) {
+    if (world.dialog.open || world.playerDead) {
       world.showToast(`队友「${senderName}」邀请你开启消息通知（设置 → 显示消息通知）`, 'info', 3.2)
       return true
     }
@@ -902,48 +873,6 @@ export function handleMpPartyItem(
         }
       ]
     })
-    return true
-  }
-
-  if (kind === 'er_go') {
-    const floorNo = Math.max(1, Math.round(toNum(data, world.endlessFloor)))
-    if (
-      world.currentMap.id !== 'endless_abyss' ||
-      remote === undefined ||
-      !isSameInstancePeer(world, remote) ||
-      world.endlessFloor !== floorNo
-    ) {
-      return true
-    }
-    if (world.dialog.open && world.dialog.config.id === 'player_death') {
-      world.closeDialog(false)
-    }
-    if (world.endlessRun.revivesLeft > 0) {
-      world.endlessRun.revivesLeft = Math.max(0, world.endlessRun.revivesLeft - 1)
-    }
-    world.playerDead = false
-    world.spectating = false
-    world.spectateTargetPid = 0
-    world.player.hp = world.player.maxHp
-    world.player.invulnTimer = Math.max(world.player.invulnTimer, CONFIG.REVIVE.INVULN_SEC)
-    world.player.actionState = 'idle'
-    world.player.actionTime = 0
-    if (handlers !== undefined) {
-      handlers.switchToMap(
-        'endless_abyss',
-        world.endlessFloor,
-        undefined,
-        undefined,
-        world.mp.instanceId > 0 ? world.mp.instanceId : undefined,
-        world.endlessRun.runSeed > 0 ? world.endlessRun.runSeed : undefined
-      )
-    }
-    world.playSfx('playerRevive')
-    const who = truncateDisplayName(
-      findRosterMember(world.mp, fromPid)?.name ?? remote.name ?? `P${fromPid}`,
-      12
-    )
-    world.showToast(`队友「${who}」发起了全队复活重打第 ${floorNo} 层！`, 'info', 2.4)
     return true
   }
 

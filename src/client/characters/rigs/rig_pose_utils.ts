@@ -255,7 +255,7 @@ export function finalizeRigWithTrailsAndHurt(
   const footY = p.y + p.h
   const trailLen = p.trailSamples.length
   if (trailLen > 0) {
-    const startTrail = trailLen > 3 ? trailLen - 3 : 0
+    const startTrail = trailLen > 1 ? trailLen - 1 : 0
     for (let i = startTrail; i < trailLen; i++) {
       const sample = p.trailSamples[i]
       const ageRatio = (i + 1) / trailLen

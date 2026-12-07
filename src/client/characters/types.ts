@@ -198,7 +198,7 @@ export interface MonsterProto {
   readonly def?: number
   /** 暴击率（0~1，攻击玩家时按 max(0, crit - player.critResist) 判定，缺省为 0） */
   readonly crit?: number
-  /** 暴击伤害倍率（缺省取 CONFIG.COMBAT.MONSTER_CRIT_MULT） */
+  /** 暴击伤害倍率（缺省取默认暴击倍率） */
   readonly critMult?: number
   readonly speed: number
   readonly coinMin: number

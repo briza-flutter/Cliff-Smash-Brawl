@@ -513,8 +513,7 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
       world.playSfx('jump')
     } else if (player.jumpsLeft > 0) {
       const hero = getHeroProto(player.heroId)
-      const bonus =
-        player.armorLv >= CONFIG.UPGRADE.ARMOR.TIER1_LV ? CONFIG.UPGRADE.ARMOR.TIER1_DJUMP_BONUS : 0
+      const bonus = player.armorLv >= 5 ? -60 : 0
       player.vy = hero.doubleJumpVel + bonus
       player.jumpsLeft = 0
       world.playSfx('doubleJump')

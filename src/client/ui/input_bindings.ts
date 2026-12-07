@@ -69,9 +69,6 @@ export function bindMapleInput(
       }
       return true
     }
-    if (world.blessingDraft.open) {
-      return true
-    }
     if (world.heroPanelOpen) {
       world.closeHeroPanel()
       return true
@@ -84,32 +81,8 @@ export function bindMapleInput(
       world.closeSettingsPanel()
       return true
     }
-    if (world.expeditionPanelOpen) {
-      world.closeExpeditionPanel()
-      return true
-    }
-    if (world.upgradePanelOpen) {
-      if (world.upgradeCast.active) {
-        world.cancelUpgradeCast()
-      } else {
-        world.closeUpgradePanel()
-      }
-      return true
-    }
-    if (world.enchantPanelOpen) {
-      if (world.enchantCast.active) {
-        world.cancelEnchantCast()
-      } else {
-        world.closeEnchantPanel()
-      }
-      return true
-    }
     if (world.charPanelOpen) {
       world.toggleCharPanel()
-      return true
-    }
-    if (world.blessingPanelOpen) {
-      world.closeBlessingPanel()
       return true
     }
     if (world.smash.rulesOpen) {
@@ -125,19 +98,14 @@ export function bindMapleInput(
 
   const hasAnyModalOpen = (): boolean =>
     world.dialog.open ||
-    world.blessingDraft.open ||
     world.playerDead ||
     world.pvp.phase === 'lobby' ||
     world.pvp.phase === 'match_end' ||
-    world.upgradePanelOpen ||
-    world.enchantPanelOpen ||
     world.charPanelOpen ||
-    world.blessingPanelOpen ||
     world.heroPanelOpen ||
     world.intro.phase === 'select' ||
     world.guidePanelOpen ||
     world.settingsPanelOpen ||
-    world.expeditionPanelOpen ||
     world.smash.hubOpen ||
     world.smash.rulesOpen ||
     world.smash.phase === 'lobby' ||
@@ -148,34 +116,14 @@ export function bindMapleInput(
       if (world.modalGuardTimer > 0) return true
       return world.confirmDialogOption()
     }
-    if (world.blessingDraft.open) {
-      return world.confirmBlessingOption()
-    }
     if (world.heroPanelOpen || world.intro.phase === 'select') {
       if (world.modalGuardTimer > 0) return true
       return world.confirmHeroSelect()
-    }
-    if (world.expeditionPanelOpen) {
-      if (world.modalGuardTimer > 0) return true
-      return world.departExpedition()
-    }
-    if (world.upgradePanelOpen) {
-      if (world.modalGuardTimer > 0) return true
-      if (!world.upgradeCast.active) world.confirmUpgrade()
-      return true
-    }
-    if (world.enchantPanelOpen) {
-      if (world.modalGuardTimer > 0) return true
-      if (!world.enchantCast.active && world.selectedEnchantScrollId > 0) {
-        world.tryApplyEnchant()
-      }
-      return true
     }
     if (
       world.guidePanelOpen ||
       world.settingsPanelOpen ||
       world.charPanelOpen ||
-      world.blessingPanelOpen ||
       world.smash.hubOpen ||
       world.smash.rulesOpen ||
       world.smash.phase === 'lobby' ||
@@ -253,16 +201,6 @@ export function bindMapleInput(
         input[field] = false
         return true
       }
-      if (world.blessingDraft.open) {
-        world.selectBlessingOption(expeditionDelta, true)
-        input[field] = false
-        return true
-      }
-      if (world.blessingPanelOpen) {
-        world.selectBlessingInspect(expeditionDelta, true)
-        input[field] = false
-        return true
-      }
       if (world.heroPanelOpen || world.intro.phase === 'select') {
         if (field !== 'down') {
           world.selectHero(expeditionDelta)
@@ -276,20 +214,6 @@ export function bindMapleInput(
         return true
       }
       if (world.settingsPanelOpen) {
-        input[field] = false
-        return true
-      }
-      if (world.expeditionPanelOpen) {
-        world.selectExpedition(expeditionDelta)
-        input[field] = false
-        return true
-      }
-      if (world.upgradePanelOpen) {
-        world.selectUpgrade(expeditionDelta, true)
-        input[field] = false
-        return true
-      }
-      if (world.enchantPanelOpen) {
         input[field] = false
         return true
       }
@@ -344,7 +268,7 @@ export function bindMapleInput(
 
   const onCharPanelDown = (): boolean => {
     if (introScripted()) return true
-    if (world.dialog.open || world.blessingDraft.open || world.playerDead) return true
+    if (world.dialog.open || world.playerDead) return true
     world.toggleCharPanel()
     return true
   }
@@ -419,16 +343,8 @@ export function bindMapleInput(
   )
   bindKey(keyEnum.ControllerCharacterSkill3KeyDown, () => {
     if (introScripted()) return true
-    if (world.dialog.open || world.blessingDraft.open || world.playerDead) return true
+    if (world.dialog.open || world.playerDead) return true
     world.toggleCharPanel()
-    return true
-  })
-  bindKey(keyEnum.ControllerCharacterSkill4KeyDown, () => {
-    if (introScripted()) return true
-    if (world.dialog.open || world.blessingDraft.open || world.playerDead) return true
-    if (world.currentMap.id === 'endless_abyss' || world.blessingPanelOpen) {
-      world.toggleBlessingPanel()
-    }
     return true
   })
   bindKey(keyEnum.ControllerJumpKeyDown, onControllerJumpOrConfirm)

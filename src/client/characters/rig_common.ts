@@ -134,11 +134,11 @@ export function pushShapeBox(
     out.push(slot)
   }
   slot.img = img
-  slot.x = worldX
-  slot.y = worldY
-  slot.w = w
-  slot.h = h
-  slot.rot = rot
+  slot.x = Math.round(worldX * 2) * 0.5
+  slot.y = Math.round(worldY * 2) * 0.5
+  slot.w = Math.round(w * 2) * 0.5
+  slot.h = Math.round(h * 2) * 0.5
+  slot.rot = Math.round(rot * 2) * 0.5
   slot.r = r
   slot.g = g
   slot.b = b

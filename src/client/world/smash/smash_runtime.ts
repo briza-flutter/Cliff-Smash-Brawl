@@ -411,11 +411,7 @@ export function prepareSmashLobbyFromGather(ctx: WorldContext, inviterPid: numbe
 /** 打开城镇「奇趣游艺大厅」弹窗，并互斥关闭其他面板 */
 export function openMinigameHub(ctx: WorldContext): void {
   const { world } = ctx
-  world.upgradePanelOpen = false
-  world.enchantPanelOpen = false
-  world.expeditionPanelOpen = false
   world.charPanelOpen = false
-  world.blessingPanelOpen = false
   world.heroPanelOpen = false
   world.guidePanelOpen = false
   world.settingsPanelOpen = false

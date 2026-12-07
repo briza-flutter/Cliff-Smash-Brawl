@@ -204,15 +204,10 @@ export default g.clientControlScript((lua) => {
       world.pvp.phase === 'lobby' ||
       world.pvp.phase === 'match_end' ||
       world.dialog.open ||
-      world.blessingDraft.open ||
-      world.blessingPanelOpen ||
       world.heroPanelOpen ||
       world.guidePanelOpen ||
       world.settingsPanelOpen ||
       world.mobileLayoutEditOpen ||
-      world.expeditionPanelOpen ||
-      world.upgradePanelOpen ||
-      world.enchantPanelOpen ||
       world.charPanelOpen ||
       world.smash.hubOpen ||
       world.smash.rulesOpen ||
@@ -245,16 +240,11 @@ export default g.clientControlScript((lua) => {
 
     if (
       world.dialog.open ||
-      world.blessingDraft.open ||
-      world.blessingPanelOpen ||
       world.heroPanelOpen ||
       world.intro.phase === 'select' ||
       world.guidePanelOpen ||
       world.settingsPanelOpen ||
       world.mobileLayoutEditOpen ||
-      world.expeditionPanelOpen ||
-      world.upgradePanelOpen ||
-      world.enchantPanelOpen ||
       world.smash.hubOpen ||
       world.smash.rulesOpen ||
       world.smash.phase === 'lobby' ||
@@ -271,11 +261,7 @@ export default g.clientControlScript((lua) => {
         stickNavCd = 0
       } else if (stickNavCd <= 0) {
         if (world.dialog.open) world.selectDialogOption(delta, true)
-        else if (world.blessingDraft.open) world.selectBlessingOption(delta, true)
-        else if (world.blessingPanelOpen) world.selectBlessingInspect(delta, true)
         else if (world.heroPanelOpen || world.intro.phase === 'select') world.selectHero(delta)
-        else if (world.expeditionPanelOpen) world.selectExpedition(delta)
-        else if (world.upgradePanelOpen) world.selectUpgrade(delta, true)
         else if (world.playerDead && world.spectating) world.cycleSpectateTarget(delta)
         stickNavCd = 0.22
       }
@@ -393,9 +379,6 @@ export default g.clientControlScript((lua) => {
         },
         onNudgeChatNotice() {
           world.nudgeChatNotice()
-        },
-        onRequestAbandonChallenge() {
-          world.requestAbandonChallenge()
         },
         onToggleChatNotice() {
           world.toggleChatNotice()

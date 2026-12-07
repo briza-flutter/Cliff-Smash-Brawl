@@ -33,7 +33,7 @@ export function mpOnLocalMapChange(ctx: WorldContext): void {
     ctx,
     0,
     'map',
-    `${world.currentMap.id},${Math.round(p.x)},${Math.round(p.y)},${mp.instanceId},${world.endlessFloor}`,
+    `${world.currentMap.id},${Math.round(p.x)},${Math.round(p.y)},${mp.instanceId},1`,
     true
   )
   mpBroadcastPlayerState(ctx, 'p', true)

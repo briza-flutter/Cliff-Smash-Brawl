@@ -15,31 +15,18 @@ import {
   getHeroKit,
   getHeroProto,
   getMoveDef,
-  getWeaponProto,
   SP_CONFIG,
   STAMINA_CONFIG,
-  type RigBox,
-  type SpritePart
+  type RigBox
 } from './characters/index'
 import { appendSuperArmorAuraBoxes } from './characters/rig_utils'
 import { CONFIG, UI_REF_CONSTANTS } from './config'
-import {
-  clamp01,
-  easeOutCubic,
-  fxGlow,
-  fxLightningBolt,
-  fxRing,
-  fxSparkBurst,
-  fxStarFlash,
-  type Rgb,
-  type ShapeEmit
-} from './fx_shapes'
+import { clamp01, type Rgb, type ShapeEmit } from './fx_shapes'
 import type { Rgba } from './maps/types'
 import type { RectHandle } from './scene_renderer'
 import {
   setBoxRect,
   type BoxSpec,
-  type IconHandle,
   type RotatedRectHandle,
   type ShapeSpriteHandle,
   type UiKit
@@ -55,12 +42,7 @@ import {
   SMASH_MATCH
 } from './world/smash/smash_rules'
 import type { DebugHitboxRect, PlayerState } from './world/types'
-import {
-  clamp,
-  isBossPortal as isBossPortalDef,
-  measureTextDisplayUnits,
-  truncateDisplayName
-} from './world/utils'
+import { clamp, measureTextDisplayUnits, truncateDisplayName } from './world/utils'
 import { findZoneAtX } from './world/zones'
 
 const FX_IMG_CIRCLE = UI_REF_CONSTANTS.SHAPE_CIRCLE_ID
@@ -70,24 +52,15 @@ const FX_IMG_RECT = UI_REF_CONSTANTS.SOLID_RECT_IMAGE_ID
 const FX_IMG_STAR5 = 100005
 
 const POOL = {
-  MONSTERS: 20,
-  MONSTER_PARTS: 160,
-  BOSS_TELEGRAPHS: 64,
-  BOSS_PARTS: 420,
-  BOSS_FX: 200,
-  /** 形状特效池（圆 / 三角 / 四角星 / 圆环 / 柔光），深渊流派与词缀特效专用 */
-  SHAPE_FX: 160,
-  LOOTS: 24,
-  LOOT_BURSTS: 4,
-  PORTALS: 4,
-  NPCS: 8,
-  NPC_PARTS: 180,
-  PLAYER_PARTS: 520,
+  BOSS_FX: 48,
+  /** 形状特效池（圆 / 三角 / 四角星 / 圆环 / 柔光） */
+  SHAPE_FX: 96,
+  PLAYER_PARTS: 340,
   REMOTE_PLAYERS: 3,
-  REMOTE_PLAYER_PARTS: 640,
+  REMOTE_PLAYER_PARTS: 540,
   WAVES: 6,
   DMG_TEXTS: 20,
-  DEBUG_EDGES: 64
+  DEBUG_EDGES: 16
 } as const
 
 /** 深渊流派形状特效配色 */
@@ -125,6 +98,17 @@ const DEBUG_PLAYER_COLORS: Record<DebugHitboxRect['phase'], Rgba> = {
   ready: [80, 230, 170, 150],
   windup: [255, 220, 80, 210],
   active: [60, 255, 130, 245]
+}
+
+function fitWorldLabelWidth(
+  text: string,
+  fontSize: number,
+  padX: number,
+  minW: number,
+  maxW: number
+): number {
+  const est = Math.ceil(measureTextDisplayUnits(text) * fontSize * 0.56) + padX
+  return clamp(est, minW, maxW)
 }
 
 function writeDebugEdge(
@@ -181,86 +165,19 @@ function appendDebugOutline(
   return count
 }
 
-const tintScratch: [number, number, number, number] = [0, 0, 0, 255]
 const C_MP_HP_BG: Rgba = [22, 26, 36, 220]
 const C_MP_HP_DEAD: Rgba = [180, 60, 70, 230]
 const C_MP_HP_HOST: Rgba = [255, 200, 70, 240]
 const C_MP_HP_ALIVE: Rgba = [90, 230, 150, 240]
 const C_PVP_STAMINA_BG: Rgba = [16, 20, 32, 225]
-const C_PVP_GUARD_FILL: Rgba = [76, 194, 255, 245]
 const C_PVP_DODGE_FILL: Rgba = [242, 206, 68, 245]
 const C_PVP_WARN_FILL: Rgba = [244, 134, 44, 245]
 const C_PVP_BROKEN_FILL: Rgba = [228, 56, 70, 245]
-
-function drawEntityParts(
-  pool: RectHandle[],
-  startIdx: number,
-  x: number,
-  y: number,
-  w: number,
-  facing: 1 | -1,
-  parts: readonly SpritePart[],
-  visible: boolean,
-  h = 0,
-  scaleX = 1,
-  scaleY = 1,
-  tint?: Rgba,
-  tintMix = 0
-): number {
-  let idx = startIdx
-  if (!visible) return idx
-  const scaledW = w * scaleX
-  const baseX = x + (w - scaledW) * 0.5
-  const baseY = h > 0 ? y + h * (1 - scaleY) : y
-  for (const part of parts) {
-    if (idx >= pool.length) break
-    const handle = pool[idx]
-    idx += 1
-    const pw = part.w * scaleX
-    const ph = part.h * scaleY
-    const px = facing > 0 ? baseX + part.dx * scaleX : baseX + scaledW - part.dx * scaleX - pw
-    const py = baseY + part.dy * scaleY
-    handle.SetActive(true)
-    handle.SetAnchoredPosition(px, -py)
-    handle.SetSizeDelta(pw, ph)
-    if (tint !== undefined && tintMix > 0) {
-      const isDark = part.color[0] + part.color[1] + part.color[2] < 135
-      const effMix = isDark ? tintMix * 0.22 : tintMix
-      const inv = 1 - effMix
-      tintScratch[0] = Math.round(part.color[0] * inv + tint[0] * effMix)
-      tintScratch[1] = Math.round(part.color[1] * inv + tint[1] * effMix)
-      tintScratch[2] = Math.round(part.color[2] * inv + tint[2] * effMix)
-      tintScratch[3] = part.color[3]
-      handle.setFillColor(tintScratch)
-    } else {
-      handle.setFillColor(part.color)
-    }
-  }
-  return idx
-}
-
-function fitWorldLabelWidth(
-  text: string,
-  fontSize: number,
-  pad = 24,
-  minW = 64,
-  maxW = 260
-): number {
-  const units = measureTextDisplayUnits(text)
-  return clamp(Math.ceil(units * fontSize * 0.56) + pad, minW, maxW)
-}
-
-/**
- * 隐藏对象池中本帧未使用的尾段，并返回本帧已用数量作为下一帧的高水位。
- * 只回收 `[fromIdx, prevUsed)` 区间：高水位之后的部件上一帧已是隐藏态，无需每帧全池扫描。
- */
-function hidePartPoolFrom(pool: RectHandle[], fromIdx: number, prevUsed: number): number {
-  const end = Math.min(prevUsed, pool.length)
-  for (let i = fromIdx; i < end; i++) {
-    pool[i].SetActive(false)
-  }
-  return fromIdx
-}
+const C_SMASH_LETHAL: Rgba = [248, 82, 82, 255]
+const C_SMASH_DANGER: Rgba = [251, 146, 60, 255]
+const C_SMASH_WARN: Rgba = [250, 204, 21, 255]
+const C_SMASH_SAFE: Rgba = [226, 238, 255, 255]
+const C_MP_BLUE: Rgba = [80, 210, 255, 240]
 
 /** 同步旋转骨骼池并返回本帧已用数量（下一帧作为 `prevUsed` 高水位传回，避免全池隐藏扫描） */
 function syncRotatedRigPool(
@@ -308,12 +225,8 @@ function syncShapeRigPool(
 
 /** 各对象池上一帧的已用数量（高水位）。池内部件创建时均为隐藏态，故初值为 0 */
 interface PoolUsage {
-  npcPart: number
-  monsterPart: number
   playerRig: number
   remoteRig: number
-  bossRig: number
-  bossTele: number
   bossFx: number
   shapeFx: number
   debugBox: number
@@ -381,14 +294,6 @@ interface PlayerLabelCache {
   colorKey: string
 }
 
-interface NpcLabelCache {
-  activeState: number
-  x: number
-  y: number
-  w: number
-  text: string
-}
-
 interface WorldBoxLabelCache {
   activeState: number
   x: number
@@ -450,22 +355,8 @@ function syncWorldBoxLabel(
 }
 
 interface EntityRendererState {
-  readonly portalCtrls: Array<ClientUITextBoxControl | undefined>
-  readonly npcPartPool: RectHandle[]
-  readonly npcCtrls: Array<ClientUITextBoxControl | undefined>
-  readonly monsterPartPool: RectHandle[]
-  readonly monsterCtrls: Array<ClientUITextBoxControl | undefined>
-  readonly lootVeilBeams: Array<IconHandle | undefined>
-  readonly lootVeilOuters: Array<IconHandle | undefined>
-  readonly lootVeilRings: Array<IconHandle | undefined>
-  readonly lootIcons: Array<IconHandle | undefined>
-  readonly lootVeilInners: Array<IconHandle | undefined>
-  readonly lootBurstRings: Array<IconHandle | undefined>
-  readonly lootBurstIcons: Array<IconHandle | undefined>
   readonly waveCtrls: Array<ClientUITextBoxControl | undefined>
   readonly dmgTexts: Array<ClientUITextBoxControl | undefined>
-  readonly bossTelePool: RotatedRectHandle[]
-  readonly bossRigPool: RotatedRectHandle[]
   readonly bossFxPool: RotatedRectHandle[]
   readonly shapeFxPool: ShapeSpriteHandle[]
   readonly shapeFxScratch: ShapeBox[]
@@ -476,28 +367,16 @@ interface EntityRendererState {
   readonly remoteHpFillPool: RectHandle[]
   readonly remoteStaminaBgPool: RectHandle[]
   readonly remoteStaminaFillPool: RectHandle[]
-  readonly dummyGuardBgPool: RectHandle[]
-  readonly dummyGuardFillPool: RectHandle[]
   readonly debugBoxPool: RotatedRectHandle[]
   readonly rigScratch: RigBox[]
   readonly remoteRigScratch: RigBox[]
   readonly remoteScratch: PlayerState
-  readonly bossTeleScratch: RigBox[]
-  readonly bossRigScratch: RigBox[]
   readonly bossFxScratch: RigBox[]
   readonly debugScratch: RigBox[]
-  readonly bossDebugRectsScratch: DebugHitboxRect[]
   readonly playerCtrls: Array<ClientUITextBoxControl | undefined>
   readonly slashFxCtrls: Array<ClientUITextBoxControl | undefined>
-  readonly veilRingColors: LuaColor[]
-  readonly burstGoldHaloRamp: LuaColor[]
-  readonly burstCyanHaloRamp: LuaColor[]
-  readonly burstGoldIconRamp: LuaColor[]
-  readonly burstCyanIconRamp: LuaColor[]
   readonly playerLabelCache: PlayerLabelCache
-  readonly npcLabelCaches: NpcLabelCache[]
-  readonly portalLabelCaches: WorldBoxLabelCache[]
-  readonly monsterLabelCaches: WorldBoxLabelCache[]
+  readonly remoteLabelCaches: WorldBoxLabelCache[]
   readonly used: PoolUsage
 }
 
@@ -576,22 +455,8 @@ function createRemotePlayerScratch(): PlayerState {
 
 function createEntityRendererState(): EntityRendererState {
   return {
-    portalCtrls: [],
-    npcPartPool: [],
-    npcCtrls: [],
-    monsterPartPool: [],
-    monsterCtrls: [],
-    lootVeilBeams: [],
-    lootVeilOuters: [],
-    lootVeilRings: [],
-    lootIcons: [],
-    lootVeilInners: [],
-    lootBurstRings: [],
-    lootBurstIcons: [],
     waveCtrls: [],
     dmgTexts: [],
-    bossTelePool: [],
-    bossRigPool: [],
     bossFxPool: [],
     shapeFxPool: [],
     shapeFxScratch: [],
@@ -602,24 +467,14 @@ function createEntityRendererState(): EntityRendererState {
     remoteHpFillPool: [],
     remoteStaminaBgPool: [],
     remoteStaminaFillPool: [],
-    dummyGuardBgPool: [],
-    dummyGuardFillPool: [],
     debugBoxPool: [],
     rigScratch: [],
     remoteRigScratch: [],
     remoteScratch: createRemotePlayerScratch(),
-    bossTeleScratch: [],
-    bossRigScratch: [],
     bossFxScratch: [],
     debugScratch: [],
-    bossDebugRectsScratch: [],
     playerCtrls: [],
     slashFxCtrls: [],
-    veilRingColors: [],
-    burstGoldHaloRamp: [],
-    burstCyanHaloRamp: [],
-    burstGoldIconRamp: [],
-    burstCyanIconRamp: [],
     playerLabelCache: {
       visibleState: -1,
       x: Number.NaN,
@@ -628,16 +483,10 @@ function createEntityRendererState(): EntityRendererState {
       text: '',
       colorKey: ''
     },
-    npcLabelCaches: [],
-    portalLabelCaches: [],
-    monsterLabelCaches: [],
+    remoteLabelCaches: [],
     used: {
-      npcPart: 0,
-      monsterPart: 0,
       playerRig: 0,
       remoteRig: 0,
-      bossRig: 0,
-      bossTele: 0,
       bossFx: 0,
       shapeFx: 0,
       debugBox: 0
@@ -732,128 +581,6 @@ function initEntityPools(
 ): void {
   const c = ui.colors
   const rectPrefabId = imagePrefabId ?? boxPrefabId
-  s.veilRingColors.length = 0
-  s.veilRingColors.push(ui.rgba(255, 218, 108, 125), ui.rgba(110, 232, 255, 110))
-  s.burstGoldHaloRamp.length = 0
-  s.burstCyanHaloRamp.length = 0
-  s.burstGoldIconRamp.length = 0
-  s.burstCyanIconRamp.length = 0
-  for (let step = 0; step < 12; step++) {
-    const k = 1 - step / 11
-    s.burstGoldHaloRamp.push(ui.rgba(255, 224, 124, Math.round(145 * k)))
-    s.burstCyanHaloRamp.push(ui.rgba(110, 234, 255, Math.round(125 * k)))
-    s.burstGoldIconRamp.push(ui.rgba(255, 224, 96, Math.round(255 * k)))
-    s.burstCyanIconRamp.push(ui.rgba(120, 240, 255, Math.round(255 * k)))
-  }
-
-  fillPartPool(ui, worldLayer, rectPrefabId, s.npcPartPool, POOL.NPC_PARTS, 'NpcPart')
-  fillRotatedPool(
-    ui,
-    worldLayer,
-    rectPrefabId,
-    s.bossTelePool,
-    POOL.BOSS_TELEGRAPHS,
-    'BossTelegraph'
-  )
-  fillPartPool(ui, worldLayer, rectPrefabId, s.monsterPartPool, POOL.MONSTER_PARTS, 'MonsterPart')
-  fillRotatedPool(ui, worldLayer, rectPrefabId, s.bossRigPool, POOL.BOSS_PARTS, 'BossPart')
-  fillBoxPool(ui, worldLayer, boxPrefabId, s.monsterCtrls, POOL.MONSTERS, 'Monster', {
-    w: 180,
-    h: 36,
-    bg: c.clear,
-    fontSize: 12,
-    fontColor: c.white
-  })
-  for (let i = 1; i <= POOL.LOOTS; i++) {
-    const beam = ui.createSpriteIcon(
-      worldLayer,
-      imagePrefabId,
-      boxPrefabId,
-      `LootVeilBeam_${i}`,
-      UI_REF_CONSTANTS.GLOW_SOFT_ID,
-      c.gold,
-      ''
-    )
-    if (beam) beam.SetActive(false)
-    s.lootVeilBeams.push(beam)
-
-    const outer = ui.createSpriteIcon(
-      worldLayer,
-      imagePrefabId,
-      boxPrefabId,
-      `LootVeilOuter_${i}`,
-      UI_REF_CONSTANTS.GLOW_SOFT_ID,
-      c.weakPurple,
-      ''
-    )
-    if (outer) outer.SetActive(false)
-    s.lootVeilOuters.push(outer)
-
-    const ring = ui.createSpriteIcon(
-      worldLayer,
-      imagePrefabId,
-      boxPrefabId,
-      `LootVeilRing_${i}`,
-      UI_REF_CONSTANTS.CIRCLE_RING_THIN_ID,
-      c.gold,
-      ''
-    )
-    if (ring) ring.SetActive(false)
-    s.lootVeilRings.push(ring)
-  }
-  for (let i = 1; i <= POOL.LOOTS; i++) {
-    const icon = ui.createSpriteIcon(
-      worldLayer,
-      imagePrefabId,
-      boxPrefabId,
-      `Loot_${i}`,
-      UI_REF_CONSTANTS.LOOT_COIN_ICON_ID,
-      c.coin,
-      '$'
-    )
-    if (icon) {
-      icon.SetActive(false)
-      s.lootIcons.push(icon)
-    }
-  }
-  for (let i = 1; i <= POOL.LOOTS; i++) {
-    const inner = ui.createSpriteIcon(
-      worldLayer,
-      imagePrefabId,
-      boxPrefabId,
-      `LootVeilInner_${i}`,
-      UI_REF_CONSTANTS.GLOW_SOFT_ID,
-      c.cyan,
-      ''
-    )
-    if (inner) inner.SetActive(false)
-    s.lootVeilInners.push(inner)
-  }
-  for (let i = 1; i <= POOL.LOOT_BURSTS; i++) {
-    const bRing = ui.createSpriteIcon(
-      worldLayer,
-      imagePrefabId,
-      boxPrefabId,
-      `LootBurstRing_${i}`,
-      UI_REF_CONSTANTS.GLOW_SOFT_ID,
-      c.gold,
-      ''
-    )
-    if (bRing) bRing.SetActive(false)
-    s.lootBurstRings.push(bRing)
-
-    const bIcon = ui.createSpriteIcon(
-      worldLayer,
-      imagePrefabId,
-      boxPrefabId,
-      `LootBurstIcon_${i}`,
-      UI_REF_CONSTANTS.LOOT_PROTECT_STONE_ICON_ID,
-      c.gold,
-      '✦'
-    )
-    if (bIcon) bIcon.SetActive(false)
-    s.lootBurstIcons.push(bIcon)
-  }
   fillShapeRigPool(ui, worldLayer, rectPrefabId, s.playerRigPool, POOL.PLAYER_PARTS, 'PlayerPart')
   fillShapeRigPool(
     ui,
@@ -881,8 +608,6 @@ function initEntityPools(
     POOL.REMOTE_PLAYERS,
     'RemoteStaminaFill'
   )
-  fillPartPool(ui, worldLayer, boxPrefabId, s.dummyGuardBgPool, 1, 'DummyGuardBg')
-  fillPartPool(ui, worldLayer, boxPrefabId, s.dummyGuardFillPool, 1, 'DummyGuardFill')
   fillBoxPool(ui, worldLayer, boxPrefabId, s.remoteNameCtrls, POOL.REMOTE_PLAYERS, 'RemoteName', {
     w: 200,
     h: 28,
@@ -901,31 +626,6 @@ function initEntityPools(
       }
     }
   }
-  fillBoxPool(ui, worldLayer, boxPrefabId, s.portalCtrls, POOL.PORTALS, 'Portal', {
-    w: 184,
-    h: 26,
-    bg: c.hudBg,
-    fontSize: 12,
-    fontColor: c.cyan
-  })
-  fillBoxPool(ui, worldLayer, boxPrefabId, s.npcCtrls, POOL.NPCS, 'Npc', {
-    w: 160,
-    h: 26,
-    bg: c.hudBg,
-    fontSize: 12,
-    fontColor: c.gold
-  })
-  s.npcLabelCaches.length = 0
-  for (let i = 0; i < POOL.NPCS; i++) {
-    s.npcLabelCaches.push({
-      activeState: -1,
-      x: Number.NaN,
-      y: Number.NaN,
-      w: -1,
-      text: ''
-    })
-  }
-
   s.playerCtrls.length = 0
   s.playerCtrls.push(
     ui.findOrSpawnBox(worldLayer, boxPrefabId, {
@@ -972,6 +672,12 @@ function initEntityPools(
   fillRotatedPool(ui, worldLayer, rectPrefabId, s.debugBoxPool, POOL.DEBUG_EDGES, 'DebugHitbox')
 }
 
+function calcRigEffTime(state: string, actionTime: number, duration: number): number {
+  if (state === 'idle') return Math.floor((actionTime % duration) * 15) / 15
+  if (state === 'run') return actionTime % duration
+  return Math.min(actionTime, duration)
+}
+
 function renderLocalPlayer(
   s: EntityRendererState,
   ui: UiKit,
@@ -985,10 +691,7 @@ function renderLocalPlayer(
   let rigCount = 0
   if (blinkVisible && !hideLocalInCamp) {
     const moveDef = getMoveDef(p.actionState, p.heroId)
-    const effTime =
-      p.actionState === 'idle' || p.actionState === 'run'
-        ? p.actionTime % moveDef.duration
-        : Math.min(p.actionTime, moveDef.duration)
+    const effTime = calcRigEffTime(p.actionState, p.actionTime, moveDef.duration)
     const heroProto = getHeroProto(p.heroId)
     const behavior = getHeroCombatBehavior(p.heroId)
     rigCount = appendHeroEntityRig(
@@ -1129,10 +832,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
         : 0.45
       : r.actionTime
     const moveDef = getMoveDef(remoteState, r.heroId)
-    const effTime =
-      remoteState === 'idle' || remoteState === 'run'
-        ? remoteActionTime % moveDef.duration
-        : Math.min(remoteActionTime, moveDef.duration)
+    const effTime = calcRigEffTime(remoteState, remoteActionTime, moveDef.duration)
     const behavior = getHeroCombatBehavior(r.heroId)
 
     const rs = s.remoteScratch
@@ -1192,29 +892,52 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       smashRemote !== undefined &&
       (world.smash.phase === 'countdown' || world.smash.phase === 'fighting')
     if (nameCtrl) {
-      nameCtrl.SetActive(true)
       const rawName = r.name !== '' ? r.name : `P${r.pid}`
       if (inSmashMatch && smashRemote !== undefined) {
-        setBoxRect(nameCtrl, rcx - 88, r.y - 44, 176, 26)
         const shortName = truncateDisplayName(rawName, 8)
         const pctVal = Math.round(smashRemote.knockPct)
         const tier = getSmashKnockTier(pctVal)
         const smashTeamTag =
           world.smash.matchType === 'team' ? (smashRemote.team === 'red' ? '[红] ' : '[蓝] ') : ''
-        nameCtrl.text = `${smashTeamTag}${shortName} ${pctVal}%`
-        nameCtrl.fontColor =
+        const labelText = `${smashTeamTag}${shortName} ${pctVal}%`
+        const cKey =
           smashRemote.respawnInvulnTimer > 0
-            ? c.cyan
+            ? 'cyan'
             : tier === 'lethal'
-              ? c.red
+              ? 'red'
               : tier === 'danger'
-                ? ui.rgba(251, 146, 60, 255)
+                ? 'orange'
                 : tier === 'warn'
+                  ? 'gold'
+                  : 'white'
+        const cVal =
+          cKey === 'cyan'
+            ? c.cyan
+            : cKey === 'red'
+              ? c.red
+              : cKey === 'orange'
+                ? c.critOrange
+                : cKey === 'gold'
                   ? c.gold
                   : c.white
+        syncWorldBoxLabel(
+          nameCtrl,
+          s.remoteLabelCaches,
+          remoteSlot,
+          true,
+          rcx - 88,
+          r.y - 44,
+          176,
+          26,
+          labelText,
+          cKey,
+          cVal
+        )
       } else {
-        setBoxRect(nameCtrl, rcx - 108, r.y - 46, 216, 28)
         const shortName = truncateDisplayName(rawName, r.dead ? 10 : 12)
+        let labelText: string
+        let cKey: string
+        let cVal: LuaColor
         if (inPvpMatch && pvpSlot !== undefined) {
           const tag =
             pvpSlot === 'red'
@@ -1234,25 +957,49 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
                   : r.pvpStatusTag === 3
                     ? ' [疲惫]'
                     : ''
-          nameCtrl.text = r.dead ? `[KO] ${shortName}` : `${tag} ${shortName}${pvpSuffix}`
-          nameCtrl.fontColor =
+          labelText = r.dead ? `[KO] ${shortName}` : `${tag} ${shortName}${pvpSuffix}`
+          cKey =
             r.dead || r.pvpStatusTag === 2
-              ? c.red
+              ? 'red'
               : r.pvpStatusTag === 1
-                ? c.emerald
+                ? 'emerald'
                 : r.pvpStatusTag === 4
-                  ? c.gold
+                  ? 'gold'
                   : pvpSlot === 'red'
-                    ? c.red
+                    ? 'red'
                     : pvpSlot === 'blue'
-                      ? c.cyan
+                      ? 'cyan'
                       : pvpSlot === 'spec'
-                        ? c.white
-                        : c.gold
+                        ? 'white'
+                        : 'gold'
+          cVal =
+            cKey === 'red'
+              ? c.red
+              : cKey === 'emerald'
+                ? c.emerald
+                : cKey === 'cyan'
+                  ? c.cyan
+                  : cKey === 'white'
+                    ? c.white
+                    : c.gold
         } else {
-          nameCtrl.text = r.dead ? `[战败] ${shortName}` : shortName
-          nameCtrl.fontColor = r.dead ? c.red : isHostPeer ? c.gold : c.white
+          labelText = r.dead ? `[战败] ${shortName}` : shortName
+          cKey = r.dead ? 'red' : isHostPeer ? 'gold' : 'white'
+          cVal = cKey === 'red' ? c.red : cKey === 'gold' ? c.gold : c.white
         }
+        syncWorldBoxLabel(
+          nameCtrl,
+          s.remoteLabelCaches,
+          remoteSlot,
+          true,
+          rcx - 108,
+          r.y - 46,
+          216,
+          28,
+          labelText,
+          cKey,
+          cVal
+        )
       }
     }
     const hpBg = s.remoteHpBgPool[remoteSlot]
@@ -1279,16 +1026,16 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       hpFill.SetSizeDelta(Math.max(inSmashMatch ? 2 : 1, (barW - 2) * ratio), barH - 2)
       const hpColor = inSmashMatch
         ? smashTier === 'lethal'
-          ? ([248, 82, 82, 255] as const)
+          ? C_SMASH_LETHAL
           : smashTier === 'danger'
-            ? ([251, 146, 60, 255] as const)
+            ? C_SMASH_DANGER
             : smashTier === 'warn'
-              ? ([250, 204, 21, 255] as const)
-              : ([226, 238, 255, 255] as const)
+              ? C_SMASH_WARN
+              : C_SMASH_SAFE
         : r.dead || (inPvpMatch && pvpSlot === 'red')
           ? C_MP_HP_DEAD
           : inPvpMatch && pvpSlot === 'blue'
-            ? ([80, 210, 255, 240] as const)
+            ? C_MP_BLUE
             : isHostPeer
               ? C_MP_HP_HOST
               : C_MP_HP_ALIVE
@@ -1305,10 +1052,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
     const aiActor = ai.actor
     const heroProto = getHeroProto(aiActor.heroId)
     const aiMoveDef = getMoveDef(aiActor.actionState, aiActor.heroId)
-    const effTime =
-      aiActor.actionState === 'idle' || aiActor.actionState === 'run'
-        ? aiActor.actionTime % aiMoveDef.duration
-        : Math.min(aiActor.actionTime, aiMoveDef.duration)
+    const effTime = calcRigEffTime(aiActor.actionState, aiActor.actionTime, aiMoveDef.duration)
     const behavior = getHeroCombatBehavior(aiActor.heroId)
     remoteRigCount = appendHeroEntityRig(
       s.remoteRigScratch,
@@ -1339,19 +1083,30 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
               : ''
     const nameCtrl = s.remoteNameCtrls[remoteSlot]
     if (nameCtrl) {
-      nameCtrl.SetActive(true)
-      setBoxRect(nameCtrl, acx - 108, aiActor.y - 46, 216, 30)
-      nameCtrl.text = `[${diffBadge}] ${heroProto.name}${stateBadge}`
-      nameCtrl.fontColor =
+      const labelText = `[${diffBadge}] ${heroProto.name}${stateBadge}`
+      const cKey =
         d.protectTimer > 0
-          ? c.cyan
+          ? 'cyan'
           : d.guardBrokenTimer > 0
-            ? c.red
-            : aiSuperArmor
-              ? c.gold
-              : ai.difficulty === 'master'
-                ? c.gold
-                : c.emerald
+            ? 'red'
+            : aiSuperArmor || ai.difficulty === 'master'
+              ? 'gold'
+              : 'emerald'
+      const cVal =
+        cKey === 'cyan' ? c.cyan : cKey === 'red' ? c.red : cKey === 'gold' ? c.gold : c.emerald
+      syncWorldBoxLabel(
+        nameCtrl,
+        s.remoteLabelCaches,
+        remoteSlot,
+        true,
+        acx - 108,
+        aiActor.y - 46,
+        216,
+        30,
+        labelText,
+        cKey,
+        cVal
+      )
     }
     const hpBg = s.remoteHpBgPool[remoteSlot]
     const hpFill = s.remoteHpFillPool[remoteSlot]
@@ -1405,10 +1160,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       if (f.isPlayer || f.isRemote || !f.alive || aiActor === undefined) continue
       const heroProto = getHeroProto(aiActor.heroId)
       const aiMoveDef = getMoveDef(aiActor.actionState, aiActor.heroId)
-      const effTime =
-        aiActor.actionState === 'idle' || aiActor.actionState === 'run'
-          ? aiActor.actionTime % aiMoveDef.duration
-          : Math.min(aiActor.actionTime, aiMoveDef.duration)
+      const effTime = calcRigEffTime(aiActor.actionState, aiActor.actionTime, aiMoveDef.duration)
       const behavior = getHeroCombatBehavior(aiActor.heroId)
       remoteRigCount = appendHeroEntityRig(
         s.remoteRigScratch,
@@ -1427,21 +1179,42 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
       const aiTag = dotIdx > 0 ? f.name.slice(0, dotIdx) : `AI${f.slot}`
       const nameCtrl = s.remoteNameCtrls[remoteSlot]
       if (nameCtrl) {
-        nameCtrl.SetActive(true)
-        setBoxRect(nameCtrl, acx - 80, aiActor.y - 44, 160, 26)
         const aiTeamTag =
           world.smash.matchType === 'team' ? (f.team === 'red' ? '[红] ' : '[蓝] ') : ''
-        nameCtrl.text = `${aiTeamTag}${aiTag} ${pctVal}%`
-        nameCtrl.fontColor =
+        const labelText = `${aiTeamTag}${aiTag} ${pctVal}%`
+        const cKey =
           f.respawnInvulnTimer > 0
-            ? c.cyan
+            ? 'cyan'
             : tier === 'lethal'
-              ? c.red
+              ? 'red'
               : tier === 'danger'
-                ? ui.rgba(251, 146, 60, 255)
+                ? 'orange'
                 : tier === 'warn'
+                  ? 'gold'
+                  : 'white'
+        const cVal =
+          cKey === 'cyan'
+            ? c.cyan
+            : cKey === 'red'
+              ? c.red
+              : cKey === 'orange'
+                ? c.critOrange
+                : cKey === 'gold'
                   ? c.gold
                   : c.white
+        syncWorldBoxLabel(
+          nameCtrl,
+          s.remoteLabelCaches,
+          remoteSlot,
+          true,
+          acx - 80,
+          aiActor.y - 44,
+          160,
+          26,
+          labelText,
+          cKey,
+          cVal
+        )
       }
       const barW = 54
       const barH = 5
@@ -1460,12 +1233,12 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
         hpFill.SetSizeDelta(Math.max(2, (barW - 2) * pctRatio), barH - 2)
         hpFill.setFillColor(
           tier === 'lethal'
-            ? [248, 82, 82, 255]
+            ? C_SMASH_LETHAL
             : tier === 'danger'
-              ? [251, 146, 60, 255]
+              ? C_SMASH_DANGER
               : tier === 'warn'
-                ? [250, 204, 21, 255]
-                : [226, 238, 255, 255]
+                ? C_SMASH_WARN
+                : C_SMASH_SAFE
         )
       }
       const stBg = s.remoteStaminaBgPool[remoteSlot]
@@ -1491,7 +1264,19 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
   }
 
   for (let i = remoteSlot; i < POOL.REMOTE_PLAYERS; i++) {
-    s.remoteNameCtrls[i]?.SetActive(false)
+    syncWorldBoxLabel(
+      s.remoteNameCtrls[i],
+      s.remoteLabelCaches,
+      i,
+      false,
+      0,
+      0,
+      0,
+      0,
+      '',
+      '',
+      c.white
+    )
     s.remoteHpBgPool[i]?.SetActive(false)
     s.remoteHpFillPool[i]?.SetActive(false)
     s.remoteStaminaBgPool[i]?.SetActive(false)
@@ -1505,349 +1290,7 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
   )
 }
 
-function renderPortalsAndNpcs(s: EntityRendererState, ui: UiKit, world: MapleWorld): void {
-  const c = ui.colors
-  const activeZone = getActiveCameraZone(world)
-  const portals = world.currentMap.portals
-  const victoryPortals =
-    world.currentMap.victoryPortals !== undefined && world.currentMap.victoryPortals.length > 0
-      ? world.currentMap.victoryPortals
-      : world.currentMap.victoryPortal !== undefined
-        ? [world.currentMap.victoryPortal]
-        : []
-  for (let i = 0; i < POOL.PORTALS; i++) {
-    const ctrl = s.portalCtrls[i]
-    const isVictorySlot = i >= portals.length && i < portals.length + victoryPortals.length
-    const rawData =
-      i < portals.length
-        ? portals[i]
-        : isVictorySlot
-          ? victoryPortals[i - portals.length]
-          : undefined
-    const data =
-      rawData !== undefined && isXInActiveZone(activeZone, rawData.x) ? rawData : undefined
-    if (ctrl) {
-      if (data === undefined) {
-        syncWorldBoxLabel(ctrl, s.portalLabelCaches, i, false, 0, 0, 0, 0, '', '', c.white)
-        continue
-      }
-      const isLocked = isVictorySlot && !world.victoryPortalActive
-      const isBossPortal = isBossPortalDef(data)
-      const isEndlessPortal = false
-      let labelText: string
-      let colorKey: string
-      let colorVal: LuaColor
-      if (isLocked) {
-        colorKey = 'red'
-        colorVal = c.red
-        labelText = `[未解锁] ${data.label}`
-      } else {
-        if (data.portalTint === 'crimson') {
-          colorKey = 'red'
-          colorVal = c.red
-        } else if (data.portalTint === 'shrine') {
-          colorKey = 'emerald'
-          colorVal = c.emerald
-        } else if (data.portalTint === 'gold') {
-          colorKey = 'gold'
-          colorVal = c.gold
-        } else if (data.portalTint === 'cyan') {
-          colorKey = 'cyan'
-          colorVal = c.cyan
-        } else if (isBossPortal || isEndlessPortal) {
-          colorKey = 'gold'
-          colorVal = c.gold
-        } else {
-          colorKey = 'cyan'
-          colorVal = c.cyan
-        }
-        const baseLabel = data.label
-        labelText =
-          data.portalSubLabel !== undefined && data.portalSubLabel !== ''
-            ? `${baseLabel}\n${data.portalSubLabel}`
-            : baseLabel
-      }
-      const hasSub = labelText.includes('\n')
-      const labelW = fitWorldLabelWidth(labelText, 12, 24, 96, 260)
-      const labelH = isLocked || hasSub ? 38 : 24
-      const labelY = isLocked || hasSub ? data.groundY - 144 : data.groundY - 130
-      syncWorldBoxLabel(
-        ctrl,
-        s.portalLabelCaches,
-        i,
-        true,
-        data.x - labelW * 0.5,
-        labelY,
-        labelW,
-        labelH,
-        labelText,
-        colorKey,
-        colorVal
-      )
-    }
-  }
-
-  const npcs = world.currentMap.npcs
-  for (let i = 0; i < POOL.NPCS; i++) {
-    const ctrl = s.npcCtrls[i]
-    const data = npcs[i]
-    if (ctrl) {
-      const cache = s.npcLabelCaches[i]
-      const active = data !== undefined
-      if (cache === undefined) {
-        ctrl.SetActive(active)
-        if (data !== undefined) {
-          const npcW = fitWorldLabelWidth(data.name, 12, 22, 64, 180)
-          const npcY = data.groundY - Math.max(data.h + 56, 128)
-          setBoxRect(ctrl, data.x + data.w * 0.5 - npcW * 0.5, npcY, npcW, 24)
-          ctrl.text = data.name
-        }
-      } else {
-        const nextActiveState = active ? 1 : 0
-        if (nextActiveState !== cache.activeState) {
-          cache.activeState = nextActiveState
-          ctrl.SetActive(active)
-        }
-        if (data !== undefined) {
-          const npcW = fitWorldLabelWidth(data.name, 12, 22, 64, 180)
-          const npcX = data.x + data.w * 0.5 - npcW * 0.5
-          const npcY = data.groundY - Math.max(data.h + 56, 128)
-          if (npcX !== cache.x || npcY !== cache.y || npcW !== cache.w) {
-            cache.x = npcX
-            cache.y = npcY
-            cache.w = npcW
-            setBoxRect(ctrl, npcX, npcY, npcW, 24)
-          }
-          if (data.name !== cache.text) {
-            cache.text = data.name
-            ctrl.text = data.name
-          }
-        }
-      }
-    }
-  }
-  s.used.npcPart = hidePartPoolFrom(s.npcPartPool, 0, s.used.npcPart)
-}
-
-function renderMonstersAndBossFx(s: EntityRendererState, ui: UiKit, world: MapleWorld): void {
-  const c = ui.colors
-  const activeZone = getActiveCameraZone(world)
-  const inEndlessAbyss = false
-  const hasNonEliteMobs = false
-  let monsterPartIdx = 0
-  let bossRigCount = 0
-  let dummyGuardVisible = false
-  for (let i = 0; i < POOL.MONSTERS; i++) {
-    const ctrl = s.monsterCtrls[i]
-    const rawM = world.monsters[i]
-    const isHiddenPvpProxy =
-      rawM !== undefined &&
-      ((rawM.pvpOwnerPid !== undefined && rawM.pvpOwnerPid > 0) ||
-        (rawM.proto.pvpTarget === true && world.pvp.ai.active) ||
-        rawM.proto.smashTarget === true)
-    const m =
-      rawM !== undefined && !isHiddenPvpProxy && isXInActiveZone(activeZone, rawM.x + rawM.w * 0.5)
-        ? rawM
-        : undefined
-    if (m !== undefined) {
-      {
-        let drawX = m.x
-        let drawY = m.y
-        let sx = 1
-        let sy = 1
-        let tint: Rgba | undefined
-        let tintMix = 0
-        if (m.hurtFlashTimer > 0) {
-          const fu = clamp(m.hurtFlashTimer / 0.085, 0, 1)
-          drawX -= m.dir * 2.5 * fu
-          sx = 1 - 0.06 * fu
-          sy = 1 + 0.06 * fu
-          tint = [255, 212, 192, 255]
-          tintMix = 0.34 * fu
-        } else if (m.atkState === 'windup') {
-          if (m.bossFiredMask.ranged === true) {
-            drawY -= 5 + Math.sin(world.worldTime * 26) * 2
-            sx = 0.92
-            sy = 1.14
-            tint = [103, 232, 249, 255]
-            tintMix = 0.52 + 0.24 * Math.sin(world.worldTime * 30)
-          } else if (m.bossFiredMask.poison === true) {
-            drawY -= 3
-            sx = 1.08
-            sy = 0.88
-            tint = [56, 189, 248, 255]
-            tintMix = 0.48 + 0.22 * Math.sin(world.worldTime * 26)
-          } else {
-            drawX -= m.dir * 5
-            sx = 1.12
-            sy = 0.82
-            tint = [255, 95, 70, 255]
-            tintMix = 0.45 + 0.2 * Math.sin(world.worldTime * 28)
-          }
-        } else if (m.atkState === 'strike') {
-          drawX += m.dir * 7
-          sx = 1.16
-          sy = 0.9
-        }
-        monsterPartIdx = drawEntityParts(
-          s.monsterPartPool,
-          monsterPartIdx,
-          drawX,
-          drawY,
-          m.w,
-          m.dir,
-          m.proto.parts,
-          true,
-          m.h,
-          sx,
-          sy,
-          tint,
-          tintMix
-        )
-      }
-    }
-    if (ctrl) {
-      const isBossTag = m !== undefined && m.proto.bossKind !== undefined
-      const showCtrl =
-        m !== undefined && (world.showMonsterHp || (isBossTag && m.bossWeakSpotExposed))
-      if (!showCtrl || m === undefined) {
-        syncWorldBoxLabel(ctrl, s.monsterLabelCaches, i, false, 0, 0, 0, 0, '', '', c.white)
-      } else {
-        const hasAffix = m.proto.affixes !== undefined && m.proto.affixes.length > 0
-        let statusTag = ''
-        if ((m.armorBreakTimer ?? 0) > 0) statusTag += ` ▼碎甲${m.armorBreakLv ?? 1}`
-        if ((m.frostSlowTimer ?? 0) > 0) statusTag += ' ◇冰缓'
-        if ((m.shockStunTimer ?? 0) > 0) statusTag += ' ✦麻痹'
-        if (hasNonEliteMobs && m.proto.isElite === true) statusTag += ' ◈共生盾'
-        if (inEndlessAbyss && world.endlessRun.timeCollapseExpired && m.proto.pvpTarget !== true) {
-          statusTag += ' ▲狂暴'
-        }
-        const boxW = isBossTag ? 264 : hasAffix || statusTag !== '' ? 256 : 204
-        const boxH = isBossTag ? 44 : 38
-        const yOff = isBossTag ? -56 : -34
-        const isElite = m.proto.isElite === true
-        const nameTag = isElite && !hasAffix ? `[精英] ${m.proto.name}` : m.proto.name
-        const isLatchedTentacle = m.proto.drainsGimmick !== undefined && m.bossMove === 'latched'
-        let nextColorKey: string
-        let nextColor: LuaColor
-        let nextText: string
-        if (m.proto.pvpTarget === true) {
-          const d = world.pvp.dummy
-          const stateBadge = d.downed
-            ? ' [重置中]'
-            : d.protectTimer > 0
-              ? ' [受身无敌]'
-              : d.guardBrokenTimer > 0
-                ? ' [破盾]'
-                : ''
-          nextColorKey = d.protectTimer > 0 ? 'cyan' : d.guardBrokenTimer > 0 ? 'red' : 'gold'
-          nextColor = d.protectTimer > 0 ? c.cyan : d.guardBrokenTimer > 0 ? c.red : c.gold
-          nextText = `${m.proto.name}${stateBadge}\n${m.hp}/${m.maxHp}`
-          if (d.behavior === 'guard') {
-            dummyGuardVisible = true
-            const dcx = m.x + m.w * 0.5
-            const barW = 54
-            const barH = 4
-            const broken = d.guardBrokenTimer > 0
-            const gRatio = broken
-              ? clamp(d.guardBrokenTimer / PVP_GLOBAL.GUARD.BREAK_STUN_SEC, 0, 1)
-              : clamp(d.guardStamina / PVP_GLOBAL.GUARD.MAX_STAMINA, 0, 1)
-            const gBg = s.dummyGuardBgPool[0]
-            const gFill = s.dummyGuardFillPool[0]
-            if (gBg !== undefined) {
-              gBg.SetActive(true)
-              gBg.SetAnchoredPosition(dcx - barW * 0.5, -(m.y - 4))
-              gBg.SetSizeDelta(barW, barH)
-              gBg.setFillColor(C_PVP_STAMINA_BG)
-            }
-            if (gFill !== undefined) {
-              gFill.SetActive(gRatio > 0)
-              gFill.SetAnchoredPosition(dcx - barW * 0.5 + 1, -(m.y - 3))
-              gFill.SetSizeDelta(Math.max(1, (barW - 2) * gRatio), barH - 2)
-              gFill.setFillColor(broken ? C_PVP_BROKEN_FILL : C_PVP_GUARD_FILL)
-            }
-          }
-        } else if (isBossTag) {
-          nextColorKey = 'gold'
-          nextColor = c.gold
-          if (!world.showMonsterHp) {
-            nextText = `▼ 弱点暴露 ▼${statusTag}`
-          } else {
-            nextText = m.bossWeakSpotExposed
-              ? `${m.proto.name}${statusTag}\n▼ 弱点暴露 ${m.hp}/${m.maxHp} ▼`
-              : `${m.proto.name} [P${m.bossPhase}]${statusTag}\n${m.hp}/${m.maxHp}`
-          }
-        } else if (isLatchedTentacle) {
-          nextColorKey = 'red'
-          nextColor = c.red
-          nextText = `${nameTag} [攀附船体!]${statusTag}\n${m.hp}/${m.maxHp}`
-        } else if (m.atkState === 'windup') {
-          nextColorKey = 'red'
-          nextColor = c.red
-          nextText = `${nameTag} [!]${statusTag}\n${m.hp}/${m.maxHp}`
-        } else {
-          nextColorKey = isElite ? 'gold' : statusTag !== '' ? 'cyan' : 'white'
-          nextColor = isElite ? c.gold : statusTag !== '' ? c.cyan : c.white
-          nextText = `${nameTag}${statusTag}\n${m.hp}/${m.maxHp}`
-        }
-        syncWorldBoxLabel(
-          ctrl,
-          s.monsterLabelCaches,
-          i,
-          true,
-          m.x + m.w * 0.5 - boxW * 0.5,
-          m.y + yOff,
-          boxW,
-          boxH,
-          nextText,
-          nextColorKey,
-          nextColor
-        )
-      }
-    }
-  }
-  if (!dummyGuardVisible) {
-    s.dummyGuardBgPool[0]?.SetActive(false)
-    s.dummyGuardFillPool[0]?.SetActive(false)
-  }
-  for (let ai = 0; ai < world.poisonDeathAnims.length; ai++) {
-    const anim = world.poisonDeathAnims[ai]
-    const p = clamp(anim.elapsed / Math.max(0.01, anim.duration), 0, 1)
-    const pulse = Math.sin(world.worldTime * 36) * 0.08 * p
-    let sx = 1 + p * 0.48 + pulse
-    let sy = Math.max(0.68, 1.06 - p * 0.22 - pulse * 0.65)
-    if (p > 0.84) {
-      sx *= 1.18
-      sy *= 1.24
-    }
-    const tintCol: Rgba = [72, 208, 255, 255]
-    monsterPartIdx = drawEntityParts(
-      s.monsterPartPool,
-      monsterPartIdx,
-      anim.x,
-      anim.y,
-      anim.w,
-      anim.dir,
-      anim.parts,
-      true,
-      anim.h,
-      sx,
-      sy,
-      tintCol,
-      0.38 + p * 0.58
-    )
-  }
-  s.used.monsterPart = hidePartPoolFrom(s.monsterPartPool, monsterPartIdx, s.used.monsterPart)
-  s.used.bossRig = syncRotatedRigPool(s.bossRigPool, s.bossRigScratch, bossRigCount, s.used.bossRig)
-
-  const bossTeleCount = 0
-  s.used.bossTele = syncRotatedRigPool(
-    s.bossTelePool,
-    s.bossTeleScratch,
-    bossTeleCount,
-    s.used.bossTele
-  )
-
+function renderSmashAndHeroFx(s: EntityRendererState, _ui: UiKit, world: MapleWorld): void {
   let bossFxCount = 0
   let shapeFxCount = 0
   const emitShape: ShapeEmit = (img, x, y, w, h, rot, r, g, b, a) => {
@@ -1942,66 +1385,6 @@ function renderMonstersAndBossFx(s: EntityRendererState, ui: UiKit, world: Maple
     // 尾迹风痕
     emit(-16, -halfH * 0.26, 22, 3, -6, 125, 240, 255, Math.round(140 * alpha))
     emit(-20, halfH * 0.24, 18, 3, 6, 125, 240, 255, Math.round(140 * alpha))
-  }
-
-  // 雷霆收割（落雷 + 贴地电弧冲击环） / 重势破阵（贴地冲击环 + 两侧气浪 + 碎石）
-  const bursts = world.endlessRun.thunderBursts
-  for (let bi = 0; bi < bursts.length; bi++) {
-    const tb = bursts[bi]
-    const p = clamp01(tb.elapsed / Math.max(0.01, tb.duration))
-    const fade = 1 - p
-    const ease = easeOutCubic(p)
-    if (tb.kind === 'heavy') {
-      const dist = 24 + (tb.radius - 24) * ease
-      fxRing(emitShape, tb.x, tb.y - 4, dist * 2, 0.26, FXC.HEAVY, 220 * fade)
-      fxGlow(emitShape, tb.x, tb.y - 8, dist * 1.2, FXC.HEAVY, 90 * fade)
-      for (const dir of [-1, 1] as const) {
-        emitShape(
-          FX_IMG_TRI,
-          tb.x + dir * dist,
-          tb.y - 14,
-          16,
-          30 * (1 - p * 0.4),
-          dir * 90,
-          FXC.HEAVY_LIGHT[0],
-          FXC.HEAVY_LIGHT[1],
-          FXC.HEAVY_LIGHT[2],
-          Math.round(230 * fade)
-        )
-      }
-      fxSparkBurst(
-        emitShape,
-        tb.x,
-        tb.y - 8,
-        p,
-        6,
-        tb.radius * 0.7,
-        bi * 1.3,
-        FXC.HEAVY_LIGHT,
-        200,
-        9,
-        40
-      )
-    } else {
-      if (p < 0.5) {
-        const seed = bi * 7 + Math.floor(world.worldTime * 30)
-        fxLightningBolt(
-          emitShape,
-          tb.x,
-          tb.y - 170,
-          tb.y + 8,
-          4,
-          16,
-          seed,
-          FXC.STORM,
-          240 * (1 - p / 0.5),
-          10
-        )
-      }
-      fxRing(emitShape, tb.x, tb.y + 8, 20 + tb.radius * 2 * ease, 0.3, FXC.STORM, 220 * fade)
-      fxStarFlash(emitShape, tb.x, tb.y, 40 * fade + 10, 45, FXC.STORM_CORE, 230 * fade)
-      fxSparkBurst(emitShape, tb.x, tb.y, p, 6, tb.radius * 0.7, bi * 2.1, FXC.STORM_CORE, 210, 12)
-    }
   }
 
   // PVP 对局缩圈毒雾边界幕墙
@@ -2341,143 +1724,6 @@ function renderMonstersAndBossFx(s: EntityRendererState, ui: UiKit, world: Maple
   s.used.shapeFx = syncShapePool(s.shapeFxPool, s.shapeFxScratch, shapeFxCount, s.used.shapeFx)
 }
 
-function renderLootsAndBursts(s: EntityRendererState, ui: UiKit, world: MapleWorld): void {
-  const c = ui.colors
-  for (let i = 0; i < POOL.LOOTS; i++) {
-    const icon = s.lootIcons[i]
-    const beam = s.lootVeilBeams[i]
-    const outer = s.lootVeilOuters[i]
-    const ring = s.lootVeilRings[i]
-    const inner = s.lootVeilInners[i]
-    const l = world.loots[i]
-    const isVeiled = l !== undefined && l.veiled === true
-    if (beam !== undefined) beam.SetActive(isVeiled)
-    if (outer !== undefined) outer.SetActive(isVeiled)
-    if (ring !== undefined) ring.SetActive(isVeiled)
-    if (inner !== undefined) inner.SetActive(isVeiled)
-    if (icon !== undefined) {
-      icon.SetActive(l !== undefined)
-      if (l !== undefined) {
-        const bobY = l.grounded ? Math.sin(world.worldTime * 5 + i * 1.3) * 2.5 : 0
-        const lcx = l.x + l.w * 0.5
-        const lcy = l.y + l.h * 0.5 + bobY
-        if (isVeiled) {
-          const isHigh = l.highValue === true
-          const pulse = 0.5 + 0.5 * Math.sin(world.worldTime * (isHigh ? 5.2 : 3.2) + i * 1.7)
-          const driftX = Math.sin(world.worldTime * 2.4 + i) * 7
-          const driftY = Math.cos(world.worldTime * 2.9 + i * 0.8) * 3
-          if (beam !== undefined) {
-            beam.SetCenterPose(
-              lcx,
-              lcy - (isHigh ? 56 : 26),
-              isHigh ? 44 + pulse * 10 : 30 + pulse * 4,
-              isHigh ? 142 + pulse * 24 : 74 + pulse * 10
-            )
-            beam.SetTint(isHigh ? c.gold : c.wave)
-          }
-          if (outer !== undefined) {
-            outer.SetCenterPose(
-              lcx + driftX,
-              lcy + driftY,
-              isHigh ? 64 + pulse * 12 : 50 + pulse * 6,
-              isHigh ? 48 + pulse * 8 : 38 + pulse * 4
-            )
-            outer.SetTint(isHigh ? c.critOrange : c.weakPurple)
-          }
-          if (ring !== undefined) {
-            ring.SetCenterPose(
-              lcx,
-              lcy,
-              isHigh ? 46 + pulse * 6 : 38 + pulse * 4,
-              isHigh ? 46 + pulse * 6 : 38 + pulse * 4,
-              world.worldTime * (isHigh ? 75 : -45)
-            )
-            ring.SetTint(isHigh ? (s.veilRingColors[0] ?? c.gold) : (s.veilRingColors[1] ?? c.cyan))
-          }
-          if (inner !== undefined) {
-            inner.SetCenterPose(
-              lcx - driftX * 0.75,
-              lcy - 3 - driftY * 0.6,
-              isHigh ? 42 + pulse * 8 : 34 + pulse * 4,
-              isHigh ? 32 + pulse * 6 : 26 + pulse * 4
-            )
-            inner.SetTint(isHigh ? c.weakCritGold : c.stone)
-          }
-          icon.SetSprite(
-            UI_REF_CONSTANTS.SHAPE_SPARK_ID,
-            isHigh ? c.gold : c.weakPurple,
-            isHigh ? '★' : '？'
-          )
-          icon.SetCenterPose(lcx, lcy, isHigh ? 28 : 24, isHigh ? 28 : 24, 0, 1 + pulse * 0.14)
-        } else {
-          if (l.kind === 'coin') {
-            icon.SetSprite(UI_REF_CONSTANTS.LOOT_COIN_ICON_ID, c.coin, '$')
-          } else if (l.kind === 'protect_stone') {
-            const tier = l.protectTier ?? 10
-            const pCol = tier >= 12 ? c.gold : c.red
-            icon.SetSprite(UI_REF_CONSTANTS.LOOT_PROTECT_STONE_ICON_ID, pCol, `+${tier}`)
-          } else if (l.kind === 'upgrade_scroll') {
-            const tier = l.protectTier ?? 10
-            icon.SetSprite(UI_REF_CONSTANTS.LOOT_SCROLL_ICON_ID, c.gold, `卷+${tier}`)
-          } else if (l.kind === 'enchant_scroll') {
-            icon.SetSprite(UI_REF_CONSTANTS.LOOT_SCROLL_ICON_ID, c.cyan, '附魔')
-          } else if (l.kind === 'weapon') {
-            const wProto = getWeaponProto(l.weaponId)
-            icon.SetSprite(wProto?.iconId ?? UI_REF_CONSTANTS.EQUIP_SWORD_ICON_ID, c.gold, '⚔')
-          } else {
-            icon.SetSprite(UI_REF_CONSTANTS.LOOT_STONE_ICON_ID, c.stone, '◆')
-          }
-          icon.SetRect(l.x - 3, l.y - 5 + bobY, l.w + 6, l.h + 6)
-        }
-      }
-    }
-  }
-
-  for (let bi = 0; bi < POOL.LOOT_BURSTS; bi++) {
-    const bRing = s.lootBurstRings[bi]
-    const bIcon = s.lootBurstIcons[bi]
-    const burst = world.lootRevealBursts[bi]
-    const active = burst !== undefined && burst.duration > 0
-    if (bRing !== undefined) bRing.SetActive(active)
-    if (bIcon !== undefined) bIcon.SetActive(active)
-    if (active) {
-      const u = clamp(burst.elapsed / burst.duration, 0, 1)
-      const inv = 1 - u
-      const fadeIdx = Math.min(11, Math.max(0, Math.round((1 - inv * inv) * 11)))
-      const haloSize = (burst.highValue ? 54 : 40) + (burst.highValue ? 46 : 30) * u
-      if (bRing !== undefined) {
-        bRing.SetCenterPose(burst.x, burst.y - 12 * u, haloSize, haloSize, 0)
-        const haloTint = burst.highValue
-          ? (s.burstGoldHaloRamp[fadeIdx] ?? c.gold)
-          : (s.burstCyanHaloRamp[fadeIdx] ?? c.cyan)
-        bRing.SetTint(haloTint)
-      }
-      if (bIcon !== undefined) {
-        const iconId =
-          burst.kind === 'weapon'
-            ? (burst.weaponIconId ?? UI_REF_CONSTANTS.EQUIP_SWORD_ICON_ID)
-            : burst.kind === 'upgrade_scroll' || burst.kind === 'enchant_scroll'
-              ? UI_REF_CONSTANTS.LOOT_SCROLL_ICON_ID
-              : UI_REF_CONSTANTS.LOOT_PROTECT_STONE_ICON_ID
-        const iconFallback =
-          burst.kind === 'weapon'
-            ? '⚔'
-            : burst.kind === 'enchant_scroll'
-              ? '附魔'
-              : burst.kind === 'upgrade_scroll'
-                ? `卷+${burst.tier}`
-                : `+${burst.tier}`
-        const iconTint = burst.highValue
-          ? (s.burstGoldIconRamp[fadeIdx] ?? c.gold)
-          : (s.burstCyanIconRamp[fadeIdx] ?? c.cyan)
-        bIcon.SetSprite(iconId, iconTint, iconFallback)
-        bIcon.SetTint(iconTint)
-        bIcon.SetCenterPose(burst.x, burst.y - 34 * u, 26 + inv * 8, 26 + inv * 8)
-      }
-    }
-  }
-}
-
 function renderWavesAndDmgTexts(s: EntityRendererState, ui: UiKit, world: MapleWorld): void {
   const c = ui.colors
   const slashFxCtrl = s.slashFxCtrls[0]
@@ -2595,9 +1841,7 @@ export function createEntityRenderer(): EntityRenderer {
     render(ui: UiKit, world: MapleWorld, blinkVisible: boolean): void {
       renderLocalPlayer(s, ui, world, blinkVisible)
       renderRemotePlayers(s, ui, world)
-      renderPortalsAndNpcs(s, ui, world)
-      renderMonstersAndBossFx(s, ui, world)
-      renderLootsAndBursts(s, ui, world)
+      renderSmashAndHeroFx(s, ui, world)
       renderWavesAndDmgTexts(s, ui, world)
       renderDebugHitboxes(s, world)
     }

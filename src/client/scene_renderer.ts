@@ -15,7 +15,6 @@ import {
   type RectSpec,
   type RotatedRectHandle
 } from './scene_rects'
-import { isBossPortal } from './world/utils'
 
 export { getChatDockRect }
 export type { RectHandle, RotatedRectHandle } from './scene_rects'
@@ -143,24 +142,6 @@ const C_PORTAL_MID: Rgba = [112, 206, 255, 182]
 const C_PORTAL_INNER: Rgba = [186, 242, 255, 224]
 const C_PORTAL_CORE: Rgba = [242, 252, 255, 246]
 const C_PORTAL_RUNE: Rgba = [72, 226, 252, 255]
-const C_BOSS_PORTAL_DARK: Rgba = [48, 36, 58, 255]
-const C_BOSS_PORTAL_MID: Rgba = [76, 56, 88, 255]
-const C_BOSS_PORTAL_HI: Rgba = [116, 86, 128, 255]
-const C_BOSS_PORTAL_HALO: Rgba = [216, 48, 72, 62]
-const C_BOSS_PORTAL_OUTER: Rgba = [172, 42, 92, 128]
-const C_BOSS_PORTAL_MID_SWIRL: Rgba = [238, 92, 62, 184]
-const C_BOSS_PORTAL_INNER: Rgba = [255, 180, 88, 226]
-const C_BOSS_PORTAL_CORE: Rgba = [255, 242, 204, 246]
-const C_BOSS_PORTAL_RUNE: Rgba = [255, 114, 68, 255]
-const C_ENDLESS_PORTAL_DARK: Rgba = [40, 26, 68, 255]
-const C_ENDLESS_PORTAL_MID: Rgba = [68, 42, 112, 255]
-const C_ENDLESS_PORTAL_HI: Rgba = [118, 76, 182, 255]
-const C_ENDLESS_PORTAL_HALO: Rgba = [139, 92, 246, 70]
-const C_ENDLESS_PORTAL_OUTER: Rgba = [124, 58, 237, 134]
-const C_ENDLESS_PORTAL_MID_SWIRL: Rgba = [168, 85, 247, 188]
-const C_ENDLESS_PORTAL_INNER: Rgba = [216, 180, 254, 228]
-const C_ENDLESS_PORTAL_CORE: Rgba = [250, 245, 255, 246]
-const C_ENDLESS_PORTAL_RUNE: Rgba = [192, 132, 252, 255]
 const C_LOCK_STONE_DARK: Rgba = [42, 46, 56, 255]
 const C_LOCK_STONE_MID: Rgba = [66, 72, 86, 255]
 const C_LOCK_STONE_HI: Rgba = [96, 104, 122, 255]
@@ -222,30 +203,10 @@ export function buildPortalLockMask(
 }
 
 function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): void {
-  const isBoss = isBossPortal(pt)
-  const isEndless = pt.style === 'endless' || pt.toMap === 'endless_abyss'
   const tint = pt.portalTint
-  const cDark = locked
-    ? C_LOCK_STONE_DARK
-    : isEndless
-      ? C_ENDLESS_PORTAL_DARK
-      : isBoss
-        ? C_BOSS_PORTAL_DARK
-        : C_PORTAL_STONE_DARK
-  const cMid = locked
-    ? C_LOCK_STONE_MID
-    : isEndless
-      ? C_ENDLESS_PORTAL_MID
-      : isBoss
-        ? C_BOSS_PORTAL_MID
-        : C_PORTAL_STONE_MID
-  const cHi = locked
-    ? C_LOCK_STONE_HI
-    : isEndless
-      ? C_ENDLESS_PORTAL_HI
-      : isBoss
-        ? C_BOSS_PORTAL_HI
-        : C_PORTAL_STONE_HI
+  const cDark = locked ? C_LOCK_STONE_DARK : C_PORTAL_STONE_DARK
+  const cMid = locked ? C_LOCK_STONE_MID : C_PORTAL_STONE_MID
+  const cHi = locked ? C_LOCK_STONE_HI : C_PORTAL_STONE_HI
   const cHalo = locked
     ? C_LOCK_HALO
     : tint === 'crimson'
@@ -256,11 +217,7 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
           ? C_CYAN_HALO
           : tint === 'gold'
             ? C_GOLD_HALO
-            : isEndless
-              ? C_ENDLESS_PORTAL_HALO
-              : isBoss
-                ? C_BOSS_PORTAL_HALO
-                : C_PORTAL_HALO
+            : C_PORTAL_HALO
   const cOuter = locked
     ? C_LOCK_VOID
     : tint === 'crimson'
@@ -271,11 +228,7 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
           ? C_CYAN_OUTER
           : tint === 'gold'
             ? C_GOLD_OUTER
-            : isEndless
-              ? C_ENDLESS_PORTAL_OUTER
-              : isBoss
-                ? C_BOSS_PORTAL_OUTER
-                : C_PORTAL_OUTER
+            : C_PORTAL_OUTER
   const cSwirl = locked
     ? C_LOCK_VOID
     : tint === 'crimson'
@@ -286,11 +239,7 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
           ? C_CYAN_MID
           : tint === 'gold'
             ? C_GOLD_MID
-            : isEndless
-              ? C_ENDLESS_PORTAL_MID_SWIRL
-              : isBoss
-                ? C_BOSS_PORTAL_MID_SWIRL
-                : C_PORTAL_MID
+            : C_PORTAL_MID
   const cInner = locked
     ? C_LOCK_STONE_DARK
     : tint === 'crimson'
@@ -301,11 +250,7 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
           ? C_CYAN_INNER
           : tint === 'gold'
             ? C_GOLD_INNER
-            : isEndless
-              ? C_ENDLESS_PORTAL_INNER
-              : isBoss
-                ? C_BOSS_PORTAL_INNER
-                : C_PORTAL_INNER
+            : C_PORTAL_INNER
   const cCore = locked
     ? C_LOCK_STONE_MID
     : tint === 'crimson'
@@ -316,11 +261,7 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
           ? C_CYAN_CORE
           : tint === 'gold'
             ? C_GOLD_CORE
-            : isEndless
-              ? C_ENDLESS_PORTAL_CORE
-              : isBoss
-                ? C_BOSS_PORTAL_CORE
-                : C_PORTAL_CORE
+            : C_PORTAL_CORE
   const cRune = locked
     ? C_LOCK_CHAIN_HI
     : tint === 'crimson'
@@ -331,11 +272,7 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
           ? C_CYAN_RUNE
           : tint === 'gold'
             ? C_GOLD_RUNE
-            : isEndless
-              ? C_ENDLESS_PORTAL_RUNE
-              : isBoss
-                ? C_BOSS_PORTAL_RUNE
-                : C_PORTAL_RUNE
+            : C_PORTAL_RUNE
   const px = pt.x
   const gy = pt.groundY
 
