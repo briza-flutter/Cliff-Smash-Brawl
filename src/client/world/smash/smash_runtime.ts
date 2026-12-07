@@ -511,19 +511,10 @@ function createSmashAiActor(
     moveSpeed: hero.moveSpeed,
     attackW: hero.attackW,
     maxTargets: hero.maxTargets,
-    coins: 0,
-    stones: 0,
-    protectStones: { 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0 },
-    upgradeScrolls: { 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0 },
     equippedWeaponId: starter.id,
     equippedWeaponUid: 0,
-    weaponLvs: { [starter.id]: PVP_TEMPLATE.WEAPON_LV },
     weaponLv: PVP_TEMPLATE.WEAPON_LV,
-    weaponPrefixId: 0,
-    weaponSuffixId: 0,
-    armorLv: PVP_TEMPLATE.ARMOR_LV,
-    armorPrefixId: 0,
-    armorSuffixId: 0
+    armorLv: PVP_TEMPLATE.ARMOR_LV
   }
   applyBalancedTemplateToActor(actor, heroId)
   return actor
@@ -547,11 +538,6 @@ function buildSmashProxyProto(
     def,
     critResist,
     speed: 0,
-    coinMin: 0,
-    coinMax: 0,
-    stoneChance: 0,
-    exp: 0,
-    isBoss: false,
     smashTarget: true,
     fallbackColor: [120, 200, 255, 255],
     parts: DUMMY_PROXY_PARTS

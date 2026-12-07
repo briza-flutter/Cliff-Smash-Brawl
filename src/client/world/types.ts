@@ -5,13 +5,11 @@
 import type { SfxKey } from '../audio_config'
 import type {
   ActionStateId,
-  EasterEggBossId,
   HeroId,
   HitWindowDef,
   MonsterProto,
   ProtectStoneTier,
-  SpritePart,
-  UltBossControl
+  SpritePart
 } from '../characters/index'
 import type { MapData, PlatformDef } from '../maps'
 import type { BindableActionId, KeybindingProfileSet, KeyCodeId } from '../ui/keybindings'
@@ -32,345 +30,9 @@ export type StoryProgressState = { readonly clearedChapters: Record<string, bool
 export type ArenaRuntimeState = { readonly phase: string }
 export type IntroState = { readonly active: boolean; readonly phase: string }
 
-export type { EasterEggBossId }
-
-/** 出征布告栏顶部玩法页签 */
-export type ExpeditionTab = 'story' | 'boss' | 'tower'
-
 /** 飘字类型 */
 export type FloatingTextKind =
   'normal' | 'crit' | 'weak' | 'weakCrit' | 'playerHit' | 'info' | 'loot' | 'highLoot' | 'sp'
-
-/** 无尽深渊局内赐福 ID（6 大动作流派 × 30 张卡） */
-export type AbyssBlessingId =
-  | 'dodge_counter'
-  | 'shadow_slash'
-  | 'mirage_step'
-  | 'evasive_momentum'
-  | 'phantom_poise'
-  | 'heavy_mastery'
-  | 'fury_overdrive'
-  | 'aegis_riposte'
-  | 'crushing_blow'
-  | 'titan_charge'
-  | 'seismic_launch'
-  | 'swift_combo'
-  | 'combo_frenzy'
-  | 'trinity_resonance'
-  | 'wind_feather'
-  | 'tempo_surge'
-  | 'gale_stride'
-  | 'arcane_inscribe'
-  | 'chain_detonate'
-  | 'overload_fuse'
-  | 'arcane_reflux'
-  | 'crit_rampage'
-  | 'execute_blade'
-  | 'iron_bastion'
-  | 'thorn_aegis'
-  | 'vital_surge'
-  | 'unwavering_oath'
-  | 'bloodlust'
-  | 'berserk_heart'
-  | 'abyss_pact'
-  | 'crimson_frenzy'
-  // ── 流派升华（流派[4阶]且已持有卡全部满层后出现，每局限 1 次）
-  | 'shadow_reserve'
-  | 'pressure_quake'
-  | 'bulwark_release'
-  | 'blood_surge'
-  | 'ult_sp_ascend'
-  | 'dodge_ascend'
-  | 'combo_ascend'
-  | 'heavy_ascend'
-  | 'bastion_ascend'
-  | 'blood_ascend'
-  // ── 深渊烙印（普通赐福池不足 3 张时补位，线性小幅成长）
-  | 'brand_power'
-  | 'brand_crit'
-  | 'brand_mark_dmg'
-  | 'brand_mark_decay'
-  | 'brand_shadow'
-  | 'brand_gale'
-  | 'brand_pressure'
-  | 'brand_bulwark'
-  | 'brand_blood'
-  // ── 深渊契约（31F+ 单人，强增益 + 此后每层永久附加环境异变）
-  | 'contract_storm'
-  | 'contract_tide'
-
-/** 无尽深渊赐福动作流派 ID */
-export type BlessingSchoolId = 'dodge' | 'heavy' | 'combo' | 'ult_sp' | 'bastion' | 'blood_pact'
-
-/** 无尽深渊每层环境词缀 ID */
-export type EndlessFloorMutatorId =
-  | 'ion_storm'
-  | 'ice_floor'
-  | 'time_collapse'
-  | 'shield_link'
-  | 'low_gravity'
-  | 'blood_mist'
-  | 'ember_trail'
-  | 'mana_tide'
-
-/** 无尽深渊清场岔路分支预报项 */
-export interface EndlessBranchOption {
-  branchIdx: 0 | 1
-  targetFloor: number
-  roomKind: EndlessRoomKind
-  mutators: EndlessFloorMutatorId[]
-  rewardHint: string
-  portalTint: 'crimson' | 'gold' | 'shrine' | 'endless' | 'cyan'
-}
-
-/** 无尽深渊流派羁绊 / 词缀场内特效实体 */
-export interface EndlessFieldFx {
-  kind:
-    | 'lightning_clone'
-    | 'aftershock'
-    | 'cyclone'
-    | 'frost_nova'
-    | 'thorn_burst'
-    | 'shield_arc'
-    | 'petal_burst'
-    | 'petal_chain'
-    | 'shadow_echo'
-    | 'pressure_burst'
-    | 'guard_burst'
-    | 'perfect_flash'
-    | 'storm_bolt'
-  x: number
-  y: number
-  w: number
-  dir: 1 | -1
-  timer: number
-  duration: number
-  tickAccum: number
-  targetX?: number
-  targetY?: number
-  detonated?: boolean
-  /** 奥能印记：落花引爆 / 飞花牵引的目标怪物 UID */
-  targetUid?: number
-  /** 奥能印记：引爆层数（petal_burst）或传导伤害倍率（petal_chain 共振） */
-  power?: number
-  /** 奥能印记：引爆来源（大招引爆 / 过载自爆 / 连锁传导 / 升华共振） */
-  variant?: 'ult' | 'fuse' | 'chain' | 'reso'
-  /** 奥能印记：触发该引爆的玩家招式序号（奥能回流每次大招限 1 次） */
-  seq?: number
-  /** 奥能崩解：本次引爆触发了首领打断（用于放大视觉） */
-  big?: boolean
-}
-
-/** 无尽深渊追踪弹幕（追风翎羽 / 伊菲奥术飞弹） */
-export interface EndlessHomingMissile {
-  kind: 'wind_feather' | 'arcane_missile'
-  x: number
-  y: number
-  vx: number
-  vy: number
-  mult: number
-  life: number
-}
-
-/** 熔火余烬（燎原）地面火池：随时间扩大，同时灼烧玩家与敌人 */
-export interface EndlessEmberZone {
-  /** 房主分配的同步 ID（联机移除/对齐用） */
-  id: number
-  x: number
-  groundY: number
-  w: number
-  timer: number
-  warnSec: number
-  duration: number
-  /** 房主：灼烧敌人的结算累计（秒） */
-  tickAccum: number
-  /** 房主：本火池已触发过「击退入火」爆燃的怪物 UID */
-  burstUids: Record<number, boolean>
-}
-
-/** 沸血迷雾血球：玩家拾取回血，敌人吞噬后回血并狂暴 */
-export interface EndlessBloodOrb {
-  /** 房主分配的同步 ID */
-  id: number
-  x: number
-  y: number
-  vy: number
-  groundY: number
-  life: number
-}
-
-/** 雷暴磁场（引雷）：已预警、待落下的雷点 */
-export interface EndlessStormStrike {
-  x: number
-  groundY: number
-  ttl: number
-}
-
-/** 无尽深渊「三选一赐福」弹窗运行态 */
-export interface BlessingDraftState {
-  open: boolean
-  reason: 'clear' | 'checkpoint'
-  options: AbyssBlessingId[]
-  selectedIdx: number
-  pendingDraws: number
-  totalDraws: number
-  completedDraws: number
-  openElapsed: number
-  openDelay: number
-}
-
-/** 无尽深渊房间类型 */
-export type EndlessRoomKind = 'normal' | 'boss' | 'horde' | 'gold_rush' | 'elite_duel' | 'shrine'
-
-/** 单轮无尽深渊运行态（进村或切出无尽时重置） */
-export interface EndlessRunState {
-  /** 本轮累计拾取赐福层数 */
-  blessings: Partial<Record<AbyssBlessingId, number>>
-  /** 本轮共选择过的赐福总次数 */
-  totalBlessingPicks: number
-  /** 本轮爬塔剩余免费复活次数（每次复活满血重置并重打本层） */
-  revivesLeft: number
-  /** 当前 Boss 层狂暴倒计时（秒，<= 0 且 enrageActive 时生效） */
-  bossEnrageTimer: number
-  /** 当前层 Boss 是否已触发限时狂暴 */
-  bossEnraged: boolean
-  /** 极限闪避/格挡攻击后触发的「极意闪反」强化剩余窗口（秒） */
-  dodgeCounterTimer: number
-  /** 极意闪反触发内置冷却剩余时间（秒） */
-  dodgeCounterCdTimer: number
-  /** 嗜血战意（攻击吸血）内置冷却剩余时间（秒） */
-  bloodlustCdTimer: number
-  /** 第 31 层玩家选择的彩蛋首领原型 ID */
-  easterEggBossId: EasterEggBossId
-  /** 当前层房间类型 */
-  roomKind: EndlessRoomKind
-  /** 特殊房倒计时（例如黄金狂欢房 22s 倒计时，秒） */
-  roomTimer: number
-  /** 无双怪潮房剩余待刷波次数 */
-  hordeWavesLeft: number
-  /** 本轮从安全区踏入深渊时的起始层数（用于防跳层捆绑白嫖里程碑） */
-  startFloor: number
-  /** 当前层累计战斗耗时（秒，用于速通跳层判定） */
-  floorElapsedSec: number
-  /** 清场后进入下一层传送门时前进的层数（默认 1，速通触发时为 2） */
-  pendingFloorSkip: number
-  /** 深渊奇遇房祭坛事件是否已完成 */
-  shrineResolved: boolean
-  /** 若进入祭坛层时仍有开局赐福队列未抽完，则延后至赐福全部结束后再弹出祭坛对话 */
-  shrinePending: boolean
-  /** 不屈铁壁：深渊护盾是否已就绪（可完全抵挡下一次受击） */
-  abyssShieldReady: boolean
-  /** 不屈铁壁：深渊护盾充能剩余时间（秒） */
-  abyssShieldTimer: number
-  /** 雷霆收割 / 重势破阵：触发的扩散环特效列表 */
-  thunderBursts: Array<{
-    x: number
-    y: number
-    radius: number
-    elapsed: number
-    duration: number
-    kind?: 'thunder' | 'heavy'
-  }>
-  /** 单局确定性随机种子（1..999999，保障联机主机与客机同层房型、词缀完全一致） */
-  runSeed: number
-  /** 当前层激活的环境词缀列表（0~2 个） */
-  activeMutators: EndlessFloorMutatorId[]
-  /** 下一跳分岔路口候选分支列表（1~2 个，供门头预报与过门跳转） */
-  branchOptions: EndlessBranchOption[]
-  /** 上一层房型（防止怪潮连续出现） */
-  lastRoomKind: EndlessRoomKind
-  /** 最近一次进入黄金狂欢房的层数（用于至少间隔 3 层冷却） */
-  recentGoldFloor: number
-  /** 最近一次进入深渊奇遇房的层数（用于至少间隔 4 层冷却） */
-  recentShrineFloor: number
-  /** 选门或联机同步指定下一层的房型与词缀 */
-  forcedNextRoomKind: EndlessRoomKind | ''
-  hasForcedNextMutators: boolean
-  forcedNextMutators: EndlessFloorMutatorId[]
-  /** 环境词缀运行时状态 */
-  ionStormTimer: number
-  timeCollapseSec: number
-  timeCollapseMaxSec: number
-  timeCollapseExpired: boolean
-  collapseDrainAccum: number
-  manaTideTimer: number
-  /** 熔火余烬：闪避穿火后「燎原附魔」剩余时长（秒，期间攻击点燃敌人） */
-  emberEnchantTimer: number
-  emberTickCd: number
-  iceGlideTimer: number
-  iceGlideVx: number
-  /** 雷暴磁场：待落雷点与「引雷闪反」后下一击视作弱点 */
-  stormStrikes: EndlessStormStrike[]
-  stormWeakNext: boolean
-  /** 凛冬冰面：玩家连续静止时长与冻伤结算累计（秒） */
-  iceStillSec: number
-  frostbiteAccum: number
-  /** 失重裂隙：距下次重力脉冲（秒）与脉冲预警剩余（秒，>0 表示预警中）、失重冲击冷却 */
-  gravPulseTimer: number
-  gravPulseWarn: number
-  gravSlamCd: number
-  /** 奥能潮汐：潮汐带中心 X、移动方向与房主同步累计 */
-  tideX: number
-  tideDir: 1 | -1
-  tideSyncAccum: number
-  /** 环境异变挑战：对应词缀（'' 表示本层无挑战）、进度、目标与是否已结算 */
-  envTaskMutator: EndlessFloorMutatorId | ''
-  envTaskProgress: number
-  envTaskTarget: number
-  /** 房主：环境实体同步 ID 自增 */
-  envEntitySeq: number
-  /** 六大流派羁绊与新赐福运行时状态 */
-  dodgeSpeedTimer: number
-  dodgeCloneCd: number
-  dodgeHeavyBoostTimer: number
-  /** 疾影·残影：当前层数、完美闪防叠层内置冷却、最近消耗残影的招式序号、升华幻舞剩余时长 */
-  shadowStacks: number
-  shadowGainCd: number
-  shadowConsumeSeq: number
-  shadowDanceTimer: number
-  shadowDanceSeq: number
-  ghostStepTimer: number
-  evasiveMomentumTimer: number
-  aftershockCd: number
-  /** 重钧·承压：压力值（0~100）、未受击时长、最近释放压力的招式序号 */
-  pressure: number
-  pressureIdle: number
-  pressureSeq: number
-  /** 坚毅·盾能：盾能值（0~100）与最近释放盾能的招式序号 */
-  shieldEnergy: number
-  shieldSeq: number
-  /** 狂渊·血涌反扑：重伤后增伤窗口剩余时长（秒）；血祭升华最近回血的招式序号 */
-  bloodSurgeTimer: number
-  bloodAscendSeq: number
-  /** 疾风·风势：风势值（0~100）、未积累时长、爆发剩余与已延长时长、上一招类型与序号、最近命中目标 */
-  galeMeter: number
-  galeIdle: number
-  galeBurstTimer: number
-  galeBurstExtend: number
-  galeLastType: string
-  galeLastSeq: number
-  galeLastHitUid: number
-  /** 上一个招式是否为闪避类（闪避后出招算作换招） */
-  lastActionWasDodge: boolean
-  windFeatherCd: number
-  /** 奥能印记：玩家每进入一个新招式自增，用于「每个招式只叠 1 层」去重 */
-  arcaneActionSeq: number
-  /** 奥能回流：最近一次结算回能的大招招式序号 */
-  arcaneRefluxSeq: number
-  /** 奥能回流：过载自爆回能的内置冷却（秒） */
-  arcaneRefluxFuseCd: number
-  frostNovaCd: number
-  thornAegisCd: number
-  undyingRageUsed: boolean
-  undyingRageTimer: number
-  undyingDrainAccum: number
-  crimsonFrenzyBoostActive: boolean
-  /** 场内流派特效 / 追踪弹 / 余烬火池 / 沸血血球 */
-  fieldFx: EndlessFieldFx[]
-  homingMissiles: EndlessHomingMissile[]
-  emberZones: EndlessEmberZone[]
-  bloodOrbs: EndlessBloodOrb[]
-}
 
 /** 运行时输入设备类型（键鼠/键盘、移动端触屏、手柄） */
 export type InputDeviceKind = 'kbm' | 'mobile' | 'controller'
@@ -591,30 +253,14 @@ export interface PlayerState {
   /** 默认最大同时命中目标数 */
   maxTargets: number
 
-  /** 当前持有金币数量 */
-  coins: number
-  /** 当前持有强化石数量 */
-  stones: number
-  /** 按保护石最高保护等级分档统计的持有数量（+10~+15） */
-  protectStones: Record<ProtectStoneTier, number>
-  /** +1N 100% 强化卷持有数量（+10~+15，仅可在强化至对应等级时使用） */
-  upgradeScrolls: Record<ProtectStoneTier, number>
   /** 当前已装备武器 ID */
   equippedWeaponId: string
   /** 当前已装备武器实例 UID（支持同名多把武器独立强化与附魔） */
   equippedWeaponUid: number
-  /** 当前角色已拥有武器的强化等级映射（兼容字段，同步最高或当前装备武器等级） */
-  weaponLvs: Record<string, number>
   /** 当前装备武器强化等级 */
   weaponLv: number
-  /** 当前装备武器前缀 / 后缀附魔 ID（0 = 无） */
-  weaponPrefixId: number
-  weaponSuffixId: number
   /** 防具强化等级 */
   armorLv: number
-  /** 防具前缀 / 后缀附魔 ID（0 = 无） */
-  armorPrefixId: number
-  armorSuffixId: number
 }
 
 /** 英雄武器库中的独立武器实例（支持多刷同名武器，各自独立强化与附魔） */
@@ -625,10 +271,6 @@ export interface WeaponInstance {
   protoId: string
   /** 强化等级 0~15 */
   lv: number
-  /** 前缀附魔 ID（0 = 无） */
-  prefixId: number
-  /** 后缀附魔 ID（0 = 无） */
-  suffixId: number
   /** 是否锁定（锁定武器不可分解） */
   locked: boolean
 }
@@ -640,22 +282,13 @@ export interface HeroSaveProfile {
   level: number
   exp: number
   nextExp: number
-  /** 兼容保留字段（实际金币已升级为全账号共享 world.sharedCoins） */
-  coins: number
-  stones: number
   armorLv: number
-  armorPrefixId: number
-  armorSuffixId: number
   /** 当前装备武器 ID */
   equippedWeaponId: string
   /** 当前装备武器实例 UID */
   equippedWeaponUid: number
-  /** 武器实例库（每把武器独立强化 + 独立前后缀附魔，最多 MAX_WEAPONS_PER_HERO 把） */
+  /** 武器实例库（每把武器独立强化，最多 MAX_WEAPONS_PER_HERO 把） */
   weapons: WeaponInstance[]
-  /** 兼容旧映射（自动由 weapons 同步） */
-  weaponLvs: Record<string, number>
-  protectStones: Record<ProtectStoneTier, number>
-  upgradeScrolls: Record<ProtectStoneTier, number>
   /** 本英雄已达成（可手动领取）的深渊里程碑层数（按角色独立） */
   reachedEndlessMilestones: Record<number, boolean>
   /** 本英雄已领取的深渊里程碑层数（按角色独立） */
@@ -672,16 +305,11 @@ export interface HeroSaveProfile {
   mobileLayout: MobileLayoutProfile
 }
 
-/** 常规怪物行为与攻击状态 */
-export type MonsterAtkState = 'patrol' | 'windup' | 'strike' | 'recover'
-
-/** 怪物运行时实体状态 */
+/** 对战受击代理运行时实体状态 */
 export interface MonsterEntity {
   /** 运行时唯一实体 ID */
   uid: number
-  /** 所属刷怪区索引 */
-  zoneIdx: number
-  /** 怪物原型配置 */
+  /** 代理原型配置 */
   proto: MonsterProto
   /** 绑定的巡逻平台定义 */
   plat: PlatformDef
@@ -711,103 +339,8 @@ export interface MonsterEntity {
   hitstunTimer: number
   /** 受击视觉高亮剩余时间（秒，独立于物理硬直，极短衰减避免常驻泛白） */
   hurtFlashTimer: number
-  /** 常规怪物攻击状态机阶段 */
-  atkState: MonsterAtkState
-  /** 常规怪物当前攻击阶段剩余计时器（秒） */
-  atkTimer: number
-  /** 常规怪物攻击冷却时间（秒） */
-  atkCooldown: number
-  /** 常规怪物当前出招挥击是否已结算过伤害 */
-  atkHitDone: boolean
-  /** 被重击砸地波及或挑空时的闪烁/受击标记计时器（秒） */
-  slamTimer: number
-  /** Boss 战斗阶段（1 为常规态，2 为半血狂暴态） */
-  bossPhase: 1 | 2
-  /** Boss 当前正在执行的招式状态机 ID */
-  bossMove: string
-  /** Boss 当前招式已播放时间（秒） */
-  bossTime: number
-  /** Boss 招式轮换索引 */
-  bossAiQueueIdx: number
-  /** Boss 跃扑或俯冲目标 X 坐标（像素） */
-  bossTargetX: number
-  /** Boss 追击锁定的目标平台地面 Y 坐标（像素，风魔龙可追击各层高台） */
-  bossTargetY: number
-  /** Boss 跃扑起跳点 X 坐标（像素） */
-  bossStartX: number
-  /** 风魔龙颈背紫色弱点晶核当前是否处于暴露易伤窗口 */
-  bossWeakSpotExposed: boolean
-  /** 当前招式各阶段触发掩码，防止同段多次触发预警或判定 */
-  bossFiredMask: Record<string, boolean>
-  /** 持续吐息/风阵等按频率结算伤害的最近一次命中时间戳（秒） */
-  bossLastTickTime: number
-  /** 冲刺/俯冲高速残影队列 */
-  bossTrails: BossTrailSample[]
-  /** 残影采样累积计时器（秒） */
-  bossTrailAccum: number
-  /** 专有 Boss 被英雄大招打断后的受控剩余时长（秒，大于 0 时暂停招式状态机） */
-  bossCcTimer: number
-  /** 专有 Boss 当前受控程度（决定是否受击退/重力击飞） */
-  bossCcMode: UltBossControl
-  /** 本帧是否有待处理的大招打断（由 Boss AI 更新时重置招式并清理预警） */
-  bossInterruptPending: boolean
-  /** 压制大招定身压制剩余时间（秒，大于 0 时 Boss 定身无法行动） */
-  bossSuppressTimer: number
-  /** 压制破防易伤剩余时间（秒，大于 0 时受击伤害提高） */
-  bossSuppressVulnTimer: number
-  /** 压制抗性免疫剩余时间（秒，大于 0 时不再被重复定身压制） */
-  bossSuppressImmuneTimer: number
-  /** Boss 专属跨招式持久计数（用于黄金水灵分阶段爆金、开场台词触发等） */
-  bossMetaCount: number
-  /** 非主机本地预测扣血的有效截止时间（世界时间，秒）；期间同步血量只取更低值 */
-  mpPredHpUntil: number
-  /** 非主机 60fps 平滑收敛剩余水平误差（像素） */
-  mpCorrX?: number
-  /** 非主机 60fps 平滑收敛剩余垂直误差（像素） */
-  mpCorrY?: number
-  /** 非主机本地受击物理预测截止时间（世界时间，秒）；期间不被在途旧快照覆盖击飞/击退 */
-  mpLocalPhysUntil?: number
-  /** 非主机最近一次发送本地命中（hit）的世界时间戳（秒，用于收到 dm 时实测 RTT） */
-  mpHitSentAt?: number
-  /** 非主机本地挑飞抛物线超前房主快照的实测相位差（秒） */
-  mpJuggleLeadSec?: number
-  /** 非主机本地浮空落地后的防二次弹跳宽限截止时间（世界时间，秒） */
-  mpLandedGraceUntil?: number
-  /** 非主机收到即时前摇广播（me）后的防回退截止时间（世界时间，秒） */
-  mpWindupUntil?: number
-  /** 词缀/职能技能冷却计时器（秒，如雷暴落雷、远程齐射等） */
-  affixTimer: number
-  /** 狂怒词缀是否已触发半血爆发 */
-  frenzyTriggered: boolean
-  /** 碎甲重锤：破甲剩余时长（秒）与叠加等级 */
-  armorBreakTimer?: number
   /** 悬崖击飞大乱斗 AI 槽位索引（1..3） */
   smashSlot?: number
-  armorBreakLv?: number
-  /** 奥能印记：当前层数、未被命中累计时长（秒）与最近叠层的招式序号 */
-  arcaneMarks?: number
-  arcaneMarkIdle?: number
-  arcaneMarkSeq?: number
-  /** 奥能升华·共振：剩余时长（秒）与最近传导的招式序号 */
-  arcaneResonanceTimer?: number
-  arcaneResonanceSeq?: number
-  /** 重钧升华·崩山：同一首领的打断冷却（秒） */
-  heavyCollapseCd?: number
-  /** 奥能崩解：奥能破绽剩余时长（秒，期间本地玩家攻击视作弱点）与同目标冷却 */
-  arcaneExposeTimer?: number
-  arcaneCollapseCd?: number
-  /** 凛冬冰面：冻结值（0~100）与冻结剩余时长（秒） */
-  frostMeter?: number
-  frozenTimer?: number
-  /** 熔火余烬：被本地玩家点燃的剩余时长与跳伤累计（秒） */
-  igniteTimer?: number
-  igniteAccum?: number
-  /** 沸血迷雾：吞噬血球后的狂暴剩余时长（秒） */
-  mistEnrageTimer?: number
-  /** 凛冬反震：寒冰减速剩余时长（秒，-35% 移速与攻速） */
-  frostSlowTimer?: number
-  /** 雷影替身 / 雷暴磁场 / 共生破盾：麻痹眩晕剩余时长（秒） */
-  shockStunTimer?: number
   /** PVP 远端对手代理实体所属玩家 PID（木桩为 undefined） */
   pvpOwnerPid?: number
 }
@@ -1069,30 +602,6 @@ export interface DebugHitboxRect {
   h: number
   /** 阶段标识（就绪范围 / 前摇预警 / 生效判定） */
   phase: 'ready' | 'windup' | 'active'
-}
-
-/** 铁匠铺强化进度条读条状态 */
-export interface UpgradeCastState {
-  active: boolean
-  target: 'weapon' | 'armor'
-  elapsed: number
-  duration: number
-  useProtect: boolean
-  useScroll: boolean
-}
-
-/** 铁匠铺熔炉强化结果动画类型 */
-export type UpgradeResultKind = 'none' | 'success' | 'fail' | 'shatter' | 'protected'
-
-/** 铁匠铺熔炉强化结算表现动画状态 */
-export interface UpgradeResultState {
-  kind: UpgradeResultKind
-  target: 'weapon' | 'armor'
-  fromLv: number
-  toLv: number
-  elapsed: number
-  duration: number
-  label: string
 }
 
 export interface MpTransport {
@@ -1719,20 +1228,6 @@ export interface MapleWorld {
   mobileLayoutEditOpen: boolean
   /** 深渊祝福总览面板当前高亮检视的祝福索引（对应有序图鉴列表 0..N-1） */
   selectedBlessingInspectIdx: number
-  /** 出征布告栏当前选中的玩法页签（剧情模式 / Boss 挑战 / 深渊爬塔） */
-  expeditionTab: ExpeditionTab
-  /** 出征布告栏当前页签内选中的条目索引 */
-  selectedExpeditionIdx: number
-  /** 铁匠铺强化弹窗当前选中的强化项（0 武器 / 1 防具） */
-  selectedUpgradeIdx: 0 | 1
-  /** 铁匠铺是否勾选使用强化保护石 */
-  useProtectStone: boolean
-  /** 铁匠铺是否勾选使用对应等级 +1N 100% 强化卷 */
-  useUpgradeScroll: boolean
-  /** 铁匠铺当前强化进度条状态 */
-  upgradeCast: UpgradeCastState
-  /** 铁匠铺熔炉强化成功/失败表现动画状态 */
-  readonly upgradeResult: UpgradeResultState
   /** 按英雄维度独立隔离的资源与武器档案表 */
   heroProfiles: Record<HeroId, HeroSaveProfile>
   /** 角色切换名录当前选中的可用角色索引 */
@@ -1788,8 +1283,6 @@ export interface MapleWorld {
   readonly toast: ToastEntry
   /** 公共 Dialog 确认/选择弹窗运行态（`dialog.open` 控制显隐） */
   readonly dialog: DialogState
-  /** 铁匠铺：消耗共享金币开启神秘盲盒（可开出保护石/必成卷/附魔卷/太古武器） */
-  openForgeMysteryBox(this: void): boolean
   /** 开关「角色档案与专属背包」弹窗 */
   toggleCharPanel(this: void): void
   /** 为指定英雄（缺省为当前出战英雄）装备已拥有的武器 */
@@ -1886,77 +1379,10 @@ export interface MapleWorld {
   playSfx(this: void, key: SfxKey): void
   /** 推进一帧世界模拟（物理、连段、命中、掉落、刷怪与相机） */
   step(this: void, dt: number, input: InputSnapshot): void
-  /** 获取下一级武器强化所需金币与强化石 */
-  getWeaponUpgradeCost(this: void): { coins: number; stones: number }
-  /** 获取下一级防具强化所需金币与强化石 */
-  getArmorUpgradeCost(this: void): { coins: number; stones: number }
-  /** 尝试强化武器，成功返回 `true` */
-  tryUpgradeWeapon(this: void): boolean
-  /** 尝试强化防具，成功返回 `true` */
-  tryUpgradeArmor(this: void): boolean
-  /** 开关铁匠铺强化保护石勾选状态 */
-  toggleProtectStone(this: void): void
-  /** 开关铁匠铺对应等级 +1N 100% 强化卷勾选状态 */
-  toggleUpgradeScroll(this: void): void
-  /** 中途取消当前正在进行的强化读条（不消耗任何材料） */
-  cancelUpgradeCast(this: void): void
-  /** 调试：手动增减武器或防具强化等级 */
-  debugAdjustUpgrade(this: void, target: 'weapon' | 'armor', delta: number): void
-  /** 调试：发放测试用金币、强化石与各档保护石 */
-  debugGrantTestMats(this: void): void
-  /** 调试：增减各档(+10~+15)强化保护石数量，用于验证保护石扣除与存档持久化 */
-  debugAdjustProtectStones(this: void, delta: number): void
   /** 调试：为角色面板当前检视英雄解锁全部 Boss 武器，方便试玩与强化验证 */
   debugUnlockAllWeapons(this: void): void
   /** 调试：手动调整当前角色等级（1 ~ MAX_HERO_LEVEL） */
   debugAdjustLevel(this: void, delta: number): void
-  /** 全账号角色共享金币余额（与 world.player.coins 保持双向同步） */
-  sharedCoins: number
-  /** 全账号角色共享附魔卷轴背包（enchantId -> count） */
-  enchantScrolls: Record<number, number>
-  /** 附魔连败保底计数（按级位 '9级' / '8级' / '7级' 累计，成功归零） */
-  enchantPity: Record<string, number>
-  /** 附魔台当前选中目标（'armor' 或武器实例 UID，>= 0 表示武器 UID，-1 表示防具） */
-  selectedEnchantTargetUid: number
-  /** 附魔台当前选中的附魔卷轴 ID（0 表示未选） */
-  selectedEnchantScrollId: number
-  /** 附魔台读条状态（读条期间可随时取消且不消耗材料） */
-  enchantCast: {
-    active: boolean
-    targetUid: number
-    scrollId: number
-    elapsed: number
-    duration: number
-  }
-  /** 附魔台结果反馈（与铁匠铺类似，供 UI 短暂高亮成功/失败） */
-  enchantResult: {
-    kind: 'none' | 'success' | 'fail'
-    elapsed: number
-    duration: number
-    label: string
-  }
-  /** 切换或指定铁匠铺选中强化槽位（`0` 武器 / `1` 防具） */
-  selectUpgrade(this: void, idxOrDelta: number, isDelta?: boolean): void
-  /** 执行铁匠铺当前高亮选中的强化项目 */
-  confirmUpgrade(this: void): boolean
-  /** 关闭铁匠铺强化弹窗 */
-  closeUpgradePanel(this: void): void
-  /** 打开布林魔法附魔台弹窗 */
-  openEnchantPanel(this: void): void
-  /** 关闭布林魔法附魔台弹窗 */
-  closeEnchantPanel(this: void): void
-  /** 选中附魔目标（-1 表示防具，>= 0 表示武器实例 UID） */
-  selectEnchantTarget(this: void, targetUid: number): void
-  /** 选中附魔卷轴 ID */
-  selectEnchantScroll(this: void, scrollId: number): void
-  /** 执行附魔（目标装备 + 选中卷轴），成功开始读条返回 true */
-  tryApplyEnchant(this: void, targetUid?: number, scrollId?: number): boolean
-  /** 取消正在进行的附魔读条（不消耗卷轴与金币） */
-  cancelEnchantCast(this: void): void
-  /** 分解 1 张指定附魔卷轴换取金币 */
-  salvageEnchantScroll(this: void, scrollId: number): boolean
-  /** 调试：发放测试用全套附魔卷轴 */
-  debugGrantTestEnchants(this: void): void
   /** 装备指定 UID 的武器实例 */
   equipWeaponInstance(this: void, uid: number, heroId?: string): boolean
   /** 切换指定 UID 武器的锁定状态（防误分解） */

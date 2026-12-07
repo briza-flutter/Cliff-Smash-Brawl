@@ -6,7 +6,6 @@ import { getHeroKit, type UltBossControl } from '../characters/index'
 import { getHeroProfile } from './hero_profiles'
 import type {
   MapleWorld,
-  MonsterAtkState,
   MonsterEntity,
   MpRosterMember,
   MultiplayerState,
@@ -201,20 +200,6 @@ export function toNum(raw: string | undefined, fallback = 0): number {
   if (raw === undefined || raw === '') return fallback
   const n = Number(raw)
   return n === n && n !== Infinity && n !== -Infinity ? n : fallback
-}
-
-export function encodeAtkState(state: MonsterAtkState): number {
-  if (state === 'windup') return 1
-  if (state === 'strike') return 2
-  if (state === 'recover') return 3
-  return 0
-}
-
-export function decodeAtkState(code: number): MonsterAtkState {
-  if (code === 1) return 'windup'
-  if (code === 2) return 'strike'
-  if (code === 3) return 'recover'
-  return 'patrol'
 }
 
 export function encodeUltControl(ctrl: UltBossControl | undefined): number {

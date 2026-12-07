@@ -438,19 +438,10 @@ function createRemotePlayerScratch(): PlayerState {
     moveSpeed: 240,
     attackW: 72,
     maxTargets: 3,
-    coins: 0,
-    stones: 0,
-    protectStones: { 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0 },
-    upgradeScrolls: { 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0 },
     equippedWeaponId: 'tartaglia_bow',
     equippedWeaponUid: 0,
-    weaponLvs: { tartaglia_bow: 0 },
     weaponLv: 0,
-    weaponPrefixId: 0,
-    weaponSuffixId: 0,
-    armorLv: 0,
-    armorPrefixId: 0,
-    armorSuffixId: 0
+    armorLv: 0
   }
 }
 

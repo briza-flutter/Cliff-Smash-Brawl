@@ -408,7 +408,6 @@ export function createFighterProxyMonster(
 ): MonsterEntity {
   const ent: MonsterEntity = {
     uid,
-    zoneIdx: -1,
     proto,
     plat,
     x,
@@ -423,34 +422,7 @@ export function createFighterProxyMonster(
     hp: Math.max(1, hp),
     maxHp: Math.max(1, maxHp),
     hitstunTimer: 0,
-    hurtFlashTimer: 0,
-    atkState: 'patrol',
-    atkTimer: 0,
-    atkCooldown: 0,
-    atkHitDone: false,
-    slamTimer: 0,
-    bossPhase: 1,
-    bossMove: '',
-    bossTime: 0,
-    bossAiQueueIdx: 0,
-    bossTargetX: x + w * 0.5,
-    bossTargetY: plat.y,
-    bossStartX: x + w * 0.5,
-    bossWeakSpotExposed: false,
-    bossFiredMask: {},
-    bossLastTickTime: -10,
-    bossTrails: [],
-    bossTrailAccum: 0,
-    bossCcTimer: 0,
-    bossCcMode: 'none',
-    bossInterruptPending: false,
-    bossSuppressTimer: 0,
-    bossSuppressVulnTimer: 0,
-    bossSuppressImmuneTimer: 0,
-    bossMetaCount: 0,
-    mpPredHpUntil: 0,
-    affixTimer: 0,
-    frenzyTriggered: false
+    hurtFlashTimer: 0
   }
   if (tag.pvpOwnerPid !== undefined) {
     ent.pvpOwnerPid = tag.pvpOwnerPid
