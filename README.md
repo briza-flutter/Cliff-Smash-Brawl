@@ -361,3 +361,4 @@ Notes:
 When type hints are not enough, search in `node_modules/genshin-ts`:
 - Node functions and event definitions: `node_modules/genshin-ts/dist/src/definitions/`
 - Use keywords (event name, function name, Chinese alias) to locate comments and params.
+# Cliff-Smash-Brawl
