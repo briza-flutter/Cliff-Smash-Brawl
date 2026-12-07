@@ -9,7 +9,8 @@ import { createHeroHookContext } from './hero_hook_ctx'
 import { mpSendWave } from './multiplayer'
 import { pvpDamageProxy, pvpTriggerRiptideOnAi } from './pvp'
 import { pvpCheckAiProjectileHit } from './pvp_ai'
-import { computeSmashHitSpGain } from './smash/smash_rules'
+import { computeSmashHitSpGain, SMASH_MAIN_ISLAND, SMASH_MATCH } from './smash/smash_rules'
+import { hitKothPillarIfOverlap } from './smash/smash_interactions'
 import {
   smashCheckHeroProjectileHit,
   smashCheckRemoteWaveHit,
@@ -148,6 +149,16 @@ export function executeAttackHitWindow(
   const rangeScale = kit.hooks.getHitRangeScale?.(player, actionState) ?? 1
   const hitRect = computeHitWindowRect(origin, h, 'active', rangeScale)
 
+  const inSmashFight = world.smash.phase === 'fighting' || world.smash.prepSparring
+  if (inSmashFight && world.smash.arenaMode === 'koth') {
+    for (let fi = 0; fi < world.smash.fighters.length; fi++) {
+      if (world.smash.fighters[fi].isPlayer) {
+        hitKothPillarIfOverlap(world, world.smash.fighters[fi].team, hitRect)
+        break
+      }
+    }
+  }
+
   const candidates: Array<{ uid: number; dist: number; cx: number }> = []
   for (const m of world.monsters) {
     if (aabbOverlap(hitRect.x, hitRect.y, hitRect.w, hitRect.h, m.x, m.y, m.w, m.h)) {
@@ -173,10 +184,17 @@ export function executeAttackHitWindow(
 
   let hadCritOrWeak = false
   let hadRealCrit = false
+  let hitOutsideMain = false
   for (let i = world.monsters.length - 1; i >= 0; i--) {
     const m = world.monsters[i]
     if (hitUids[m.uid]) {
       const mcx = m.x + m.w * 0.5
+      if (
+        m.smashSlot !== undefined &&
+        (mcx < SMASH_MAIN_ISLAND.X0 + 40 || mcx > SMASH_MAIN_ISLAND.X1 - 40)
+      ) {
+        hitOutsideMain = true
+      }
       let dir: 1 | -1 = h.area === 'both' ? (mcx >= pcx ? 1 : -1) : origin.facing
       let knockMag = h.knockX
       if (h.offsetX !== undefined && h.knockX < 0) {
@@ -222,7 +240,11 @@ export function executeAttackHitWindow(
 
   if (h.sp > 0) {
     const inSmash = world.smash.phase === 'fighting' || world.smash.prepSparring
-    const spGain = inSmash ? computeSmashHitSpGain(h.sp) : h.sp
+    let spGain = inSmash ? computeSmashHitSpGain(h.sp) : h.sp
+    if (inSmash && world.smash.arenaMode === 'smash' && hitOutsideMain) {
+      spGain = Math.max(1, Math.round(spGain * SMASH_MATCH.EDGE_PRESSURE_SP_MULT))
+      addFloatingText(world, pcx, player.y - 44, '✦ 悬崖压制 +50%能', 'sp')
+    }
     player.sp = Math.min(player.maxSp, player.sp + spGain)
     addFloatingText(world, pcx, player.y - 24, `+${spGain} 能量`, 'sp')
   }
@@ -436,7 +458,54 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
           break
         }
       }
+      if (f.infusedElem === undefined || f.infusedElem === '') {
+        let nextInfuse: '' | 'pyro' | 'hydro' = ''
+        for (let pi = 0; pi < world.heroProjectiles.length; pi++) {
+          const pr = world.heroProjectiles[pi]
+          const prCx = pr.x + pr.w * 0.5
+          const prCy = pr.y + pr.h * 0.5
+          if (Math.abs(prCx - f.x) < f.radius && Math.abs(prCy - f.y) < 110) {
+            if (pr.kind === 'dawn_phoenix' || pr.kind === 'item_bomb') {
+              nextInfuse = 'pyro'
+              break
+            }
+            if (
+              pr.kind === 'hydro_arrow' ||
+              pr.kind === 'riptide_arrow' ||
+              pr.kind === 'burst_arrow'
+            ) {
+              nextInfuse = 'hydro'
+              break
+            }
+          }
+        }
+        if (nextInfuse === '') {
+          for (let fi = 0; fi < world.smash.fighters.length; fi++) {
+            const sf = world.smash.fighters[fi]
+            if (!sf.alive || sf.elemAura === '') continue
+            const ent = sf.isPlayer ? world.player : sf.actor
+            if (ent === undefined) continue
+            const ex = ent.x + ent.w * 0.5
+            const ey = ent.y + ent.h
+            if (Math.abs(ex - f.x) < f.radius && Math.abs(ey - f.y) < 95) {
+              nextInfuse = sf.elemAura
+              break
+            }
+          }
+        }
+        if (nextInfuse !== '') {
+          f.infusedElem = nextInfuse
+          addFloatingText(
+            world,
+            f.x,
+            f.y - 68,
+            nextInfuse === 'pyro' ? '★ 领域·火染!' : '★ 领域·水染!',
+            nextInfuse === 'pyro' ? 'crit' : 'sp'
+          )
+        }
+      }
       const isKoth = world.smash.arenaMode === 'koth'
+      const tickFired = f.healAccum >= 0.5
       for (let fi = 0; fi < world.smash.fighters.length; fi++) {
         const sf = world.smash.fighters[fi]
         if (!sf.alive) continue
@@ -451,19 +520,37 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
             sf.slot === ownerSlot ||
             (world.smash.matchType === 'team' && ownerTeam !== 'ffa' && sf.team === ownerTeam)
           if (isAlly) {
-            if (f.healAccum >= 0.5) {
+            if (tickFired) {
               ent.hp = Math.min(ent.maxHp, ent.hp + (isKoth ? 22 : 16))
               if (!isKoth) {
                 sf.knockPct = Math.max(0, sf.knockPct - 2)
+              }
+              if (f.infusedElem === 'hydro') {
+                ent.sp = Math.min(ent.maxSp, ent.sp + 6)
               }
             }
           } else {
             const pushDir = dx >= 0 ? 1 : -1
             ent.vx += pushDir * 220 * dt
+            if (f.infusedElem === 'hydro') {
+              ent.vx *= Math.max(0.5, 1 - dt * 4.5)
+            }
+            if (tickFired) {
+              if (f.infusedElem === 'pyro') {
+                ent.hp = Math.max(1, ent.hp - 18)
+                if (!isKoth) sf.knockPct = Math.min(SMASH_MATCH.MAX_KNOCK_PCT, sf.knockPct + 4)
+                sf.elemAura = 'pyro'
+                sf.elemAuraTimer = SMASH_MATCH.ELEM_AURA_SEC
+                addFloatingText(world, ex, ent.y - 16, '火灼 -18', 'playerHit')
+              } else if (f.infusedElem === 'hydro') {
+                sf.elemAura = 'hydro'
+                sf.elemAuraTimer = SMASH_MATCH.ELEM_AURA_SEC
+              }
+            }
           }
         }
       }
-      if (f.healAccum >= 0.5) f.healAccum = 0
+      if (tickFired) f.healAccum = 0
     }
     if (f.age >= f.maxAge) {
       world.heroFields.splice(i, 1)

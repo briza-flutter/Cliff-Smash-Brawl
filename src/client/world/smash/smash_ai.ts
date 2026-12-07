@@ -50,6 +50,11 @@ import type {
 import { addFloatingText, clamp, findLandingPlatform } from '../utils'
 import { getKothAiObjectivePoint, isBoxInsideKothZone } from './koth_logic'
 import {
+  applyNoelleAllyGuard,
+  applySmashGaleSuction,
+  trySmashAirRecoveryDodge
+} from './smash_interactions'
+import {
   computeSmashHitSpGain,
   KOTH_ARENA_MAP_ID,
   SMASH_ARENA_MAP_ID,
@@ -155,32 +160,7 @@ function createSmashAiHookCtx(
       })
     },
     applyGaleSuction(dt: number): void {
-      const acx = actor.x + actor.w * 0.5
-      const afootY = actor.y + actor.h
-      const anchorX = acx + actor.facing * 56
-      const anchorY = afootY - 26
-      for (let i = 0; i < world.smash.fighters.length; i++) {
-        const sf = world.smash.fighters[i]
-        if (sf.slot === fighter.slot || !sf.alive) continue
-        if (world.smash.matchType === 'team' && fighter.team !== 'ffa' && sf.team === fighter.team)
-          continue
-        const ent = sf.isPlayer ? world.player : sf.actor
-        if (ent === undefined) continue
-        const ecx = ent.x + ent.w * 0.5
-        const efootY = ent.y + ent.h
-        const dx = ecx - acx
-        if (
-          dx * actor.facing >= -18 &&
-          dx * actor.facing <= 210 &&
-          Math.abs(efootY - afootY) <= 98
-        ) {
-          const dvx = (anchorX - ecx) * 7.5
-          const dvy = (anchorY - (efootY - ent.h * 0.5)) * 6.0 - 20
-          ent.vx += (dvx - ent.vx) * Math.min(1, dt * 12)
-          ent.vy += (dvy - ent.vy) * Math.min(1, dt * 10)
-          ent.grounded = false
-        }
-      }
+      applySmashGaleSuction(world, fighter.slot, actor, dt)
     }
   }
 }
@@ -233,6 +213,9 @@ function enterSmashAiActionState(
   actor.firedHitMask = {}
   actor.bufferedInput = ''
   actor.bufferTimer = 0
+  if (state !== 'a3' && state !== 'm3') {
+    actor.isAirSpike = false
+  }
 
   if (def.lockFacingOnEnter !== true) {
     if (input.left && !input.right) actor.facing = -1
@@ -266,6 +249,9 @@ function enterSmashAiActionState(
   const prevPr = world.heroProjectiles.length
   const prevF = world.heroFields.length
   kit.hooks.onEnterAction?.(createSmashAiHookCtx(world, fighter, ctx), state, input)
+  if (actor.heroId === 'noelle' && state === 'skill') {
+    applyNoelleAllyGuard(world, fighter.slot, actor)
+  }
   tagSpawnedSmashEntities(world, fighter.slot, prevWaves, prevPr, prevF)
 }
 
@@ -277,7 +263,14 @@ function dispatchSmashAiInput(
 ): void {
   const { world } = ctx
   const actor = fighter.actor!
-  if (actor.actionState === 'hurt') return
+  if (actor.actionState === 'hurt') {
+    if (kind === 'D') {
+      trySmashAirRecoveryDodge(world, fighter, actor, input, () =>
+        enterSmashAiActionState(world, fighter, 'dodge', input, ctx)
+      )
+    }
+    return
+  }
   if (
     actor.actionState === 'ult' ||
     actor.actionState === 'burst_bow' ||
@@ -335,6 +328,19 @@ function dispatchSmashAiInput(
     if (actor.bufferedInput === '') {
       actor.bufferedInput = kind
       actor.bufferTimer = AI_BUFFER_TTL_SEC
+    }
+    return
+  }
+
+  if (kind === 'A' && !actor.grounded && input.down) {
+    actor.isAirSpike = true
+    actor.vy = Math.max(actor.vy, 220)
+    if (actor.heroId === 'tartaglia') {
+      const rt = actor.heroRuntime as { stance?: 'bow' | 'melee' }
+      if (rt.stance === 'bow') rt.stance = 'melee'
+      enterSmashAiActionState(world, fighter, 'm3', input, ctx)
+    } else {
+      enterSmashAiActionState(world, fighter, 'a3', input, ctx)
     }
     return
   }
@@ -434,6 +440,7 @@ function pickSmashTarget(
       readonly footY: number
       readonly knockPct: number
       readonly grounded: boolean
+      readonly hasNoelleShield: boolean
     }
   | undefined {
   const selfActor = self.actor!
@@ -446,6 +453,7 @@ function pickSmashTarget(
         readonly footY: number
         readonly knockPct: number
         readonly grounded: boolean
+        readonly hasNoelleShield: boolean
       }
     | undefined
 
@@ -463,14 +471,27 @@ function pickSmashTarget(
       }
     }
     const dist = Math.abs(cx - scx) + Math.abs(footY - (selfActor.y + selfActor.h)) * 0.7
+    let bonus = 0
+    if (f.suctionHoldTimer > 0 && f.suctionOwnerSlot !== self.slot) bonus += 125
+    if (selfActor.heroId === 'diluc' && f.elemAura === 'hydro') bonus += 95
+    else if (selfActor.heroId === 'tartaglia' && f.elemAura === 'pyro') bonus += 85
+    else if ((selfActor.heroId === 'jean' || selfActor.heroId === 'noelle') && f.elemAura !== '') {
+      bonus += 60
+    }
+    const fActor = f.isPlayer ? world.player : f.actor
+    const hasNoelleShield =
+      fActor !== undefined &&
+      fActor.heroId === 'noelle' &&
+      ((fActor.heroRuntime as { readonly shieldTimer?: number } | undefined)?.shieldTimer ?? 0) >
+        0
     let score: number
     if (smash.arenaMode === 'koth') {
-      const fActor = f.isPlayer ? world.player : f.actor
       const hpRatio = fActor !== undefined && fActor.maxHp > 0 ? fActor.hp / fActor.maxHp : 1
       const inZone = isBoxInsideKothZone(fa, getKothAiObjectivePoint(smash, self).activeZone)
       score =
         (1 - hpRatio) * 140 +
-        (inZone ? 95 : 0) -
+        (inZone ? 95 : 0) +
+        bonus -
         dist * 0.22 +
         (f.slot === self.targetSlot ? 24 : 0)
     } else {
@@ -479,11 +500,25 @@ function pickSmashTarget(
         Math.abs(SMASH_MAIN_ISLAND.X1 - cx)
       )
       const edgeBonus = edgeDist < 180 ? (180 - edgeDist) * 0.45 : 0
-      score = f.knockPct * 1.25 + edgeBonus - dist * 0.22 + (f.slot === self.targetSlot ? 24 : 0)
+      const leadBonus = f.slot === smash.leadSlot ? 55 : 0
+      score =
+        f.knockPct * 1.25 +
+        edgeBonus +
+        leadBonus +
+        bonus -
+        dist * 0.22 +
+        (f.slot === self.targetSlot ? 24 : 0)
     }
     if (score > bestScore) {
       bestScore = score
-      bestTarget = { slot: f.slot, cx, footY, knockPct: f.knockPct, grounded: fa.grounded }
+      bestTarget = {
+        slot: f.slot,
+        cx,
+        footY,
+        knockPct: f.knockPct,
+        grounded: fa.grounded,
+        hasNoelleShield
+      }
     }
   }
   return bestTarget
@@ -1016,7 +1051,35 @@ function computeSmashAiInput(
 ): InputSnapshot {
   const input = createEmptyInput()
   const actor = fighter.actor!
-  if (!fighter.alive || actor.actionState === 'hurt' || actor.knockbackTimer > 0) return input
+  if (!fighter.alive) return input
+  if (actor.actionState === 'hurt' || actor.knockbackTimer > 0) {
+    const isMasterRecover = smash.difficulty === 'master'
+    const acxHurt = actor.x + actor.w * 0.5
+    const offCliffHurt =
+      smash.arenaMode === 'smash' &&
+      (acxHurt < SMASH_MAIN_ISLAND.X0 + 20 || acxHurt > SMASH_MAIN_ISLAND.X1 - 20)
+    const canTryRecover =
+      actor.actionState === 'hurt' &&
+      fighter.airRecoverCdTimer <= 0 &&
+      actor.stamina >= STAMINA_CONFIG.DODGE_COST &&
+      (!actor.grounded || fighter.comboHitsTaken >= 2) &&
+      (fighter.comboHitsTaken >= (isMasterRecover ? 2 : 3) ||
+        (offCliffHurt && actor.actionTime >= 0.24))
+    if (canTryRecover && Math.random() < (isMasterRecover ? 0.18 : 0.07)) {
+      const dir =
+        smash.arenaMode === 'smash'
+          ? acxHurt < SMASH_MAIN_ISLAND.CENTER_X
+            ? 1
+            : -1
+          : acxHurt < 1200
+            ? 1
+            : -1
+      if (dir > 0) input.right = true
+      else input.left = true
+      input.dodgePressed = true
+    }
+    return input
+  }
 
   fighter.thinkTimer = Math.max(0, fighter.thinkTimer - dt)
   fighter.atkCdTimer = Math.max(0, fighter.atkCdTimer - dt)
@@ -1073,12 +1136,26 @@ function computeSmashAiInput(
             )
         : kothObj.x
       : 0
+  const offstageEdgeGuard =
+    !isKoth &&
+    smash.difficulty === 'master' &&
+    target !== undefined &&
+    !target.grounded &&
+    (target.cx < SMASH_MAIN_ISLAND.X0 + 30 || target.cx > SMASH_MAIN_ISLAND.X1 - 30)
   const navX = useKothNav
     ? kothGuardX
-    : target !== undefined
-      ? target.cx
-      : SMASH_MAIN_ISLAND.CENTER_X
-  const navY = useKothNav ? kothObj.y : target !== undefined ? target.footY : SMASH_MAIN_ISLAND.Y
+    : offstageEdgeGuard && target !== undefined
+      ? clamp(target.cx, SMASH_MAIN_ISLAND.X0 + 55, SMASH_MAIN_ISLAND.X1 - 55)
+      : target !== undefined
+        ? target.cx
+        : SMASH_MAIN_ISLAND.CENTER_X
+  const navY = useKothNav
+    ? kothObj.y
+    : offstageEdgeGuard
+      ? SMASH_MAIN_ISLAND.Y
+      : target !== undefined
+        ? target.footY
+        : SMASH_MAIN_ISLAND.Y
   const navAbsDx = Math.abs(navX - acx)
   const navAbsDy = Math.abs(navY - aFoot)
   const combatX = target !== undefined ? target.cx : navX
@@ -1102,39 +1179,58 @@ function computeSmashAiInput(
 
   if (actor.actionState === 'hurt') return input
 
-  // 3. 检测是否去抢道具球（悬崖与矿点均生效；仅当手头无道具且可达时拾取）
-  if (fighter.heldOrb === '') {
-    let chaseOrbX: number | undefined
-    let chaseOrbY: number | undefined
-    for (let oi = 0; oi < smash.orbs.length; oi++) {
-      const orb = smash.orbs[oi]
-      const od = Math.abs(orb.x - acx) + Math.abs(orb.y - (aFoot - actor.h * 0.5))
-      const urgentNectar =
-        orb.kind === 'nectar' &&
-        (fighter.knockPct >= 85 || actor.hp <= actor.maxHp * 0.6) &&
-        od < 560
-      if (!urgentNectar && target !== undefined && absDx <= 115 && absDy <= 75) {
-        continue
-      }
-      if (urgentNectar || od < 320) {
-        const reach = canReachKothOrSmashPoint(world, fighter, orb.x, orb.y)
-        if (!reach.reachable) continue
-        chaseOrbX = orb.x
-        chaseOrbY = reach.navY
-        break
-      }
+  // 3. 检测是否去抢道具球（结晶球满手也可顺路拾取；常规道具仅手空时拾取）
+  let chaseOrbX: number | undefined
+  let chaseOrbY: number | undefined
+  for (let oi = 0; oi < smash.orbs.length; oi++) {
+    const orb = smash.orbs[oi]
+    if (orb.kind !== 'crystal' && fighter.heldOrb !== '') continue
+    const od = Math.abs(orb.x - acx) + Math.abs(orb.y - (aFoot - actor.h * 0.5))
+    const urgentNectar =
+      orb.kind === 'nectar' &&
+      (fighter.knockPct >= 85 || actor.hp <= actor.maxHp * 0.6) &&
+      od < 560
+    const nearCrystal = orb.kind === 'crystal' && fighter.crystalShield <= 0 && od < 260
+    if (!urgentNectar && !nearCrystal && target !== undefined && absDx <= 115 && absDy <= 75) {
+      continue
     }
-    if (chaseOrbX !== undefined && chaseOrbY !== undefined) {
-      navigatePlatformsToward(world, fighter, chaseOrbX, chaseOrbY, input, isKoth)
-      return input
+    if (urgentNectar || nearCrystal || od < 320) {
+      const reach = canReachKothOrSmashPoint(world, fighter, orb.x, orb.y)
+      if (!reach.reachable) continue
+      chaseOrbX = orb.x
+      chaseOrbY = reach.navY
+      break
     }
+  }
+  if (chaseOrbX !== undefined && chaseOrbY !== undefined) {
+    navigatePlatformsToward(world, fighter, chaseOrbX, chaseOrbY, input, isKoth)
+    return input
   }
 
   // 3.5 若持有道具：寻找合适战机主动发射或解放使用
   if (fighter.heldOrb !== '') {
     const ho = fighter.heldOrb
     if (ho === 'nectar') {
+      let allyNeedsNectar = false
+      for (let ai = 0; ai < smash.fighters.length; ai++) {
+        const af = smash.fighters[ai]
+        if (af.slot === fighter.slot || !af.alive || af.team !== fighter.team) continue
+        const aa = getFighterView(world, af)
+        const aActor = af.isPlayer ? world.player : af.actor
+        if (aa === undefined || aActor === undefined) continue
+        const ddx = aa.x + aa.w * 0.5 - acx
+        const ddy = aa.y + aa.h - aFoot
+        if (
+          ddx * ddx + ddy * ddy <=
+            SMASH_MATCH.NECTAR_AURA_RADIUS * SMASH_MATCH.NECTAR_AURA_RADIUS &&
+          (aActor.hp <= aActor.maxHp * 0.65 || (!isKoth && af.knockPct >= 75))
+        ) {
+          allyNeedsNectar = true
+          break
+        }
+      }
       if (
+        allyNeedsNectar ||
         (!isKoth && fighter.knockPct >= 65) ||
         actor.hp <= actor.maxHp * 0.65 ||
         (isKoth && absDx <= 190)
@@ -1212,7 +1308,27 @@ function computeSmashAiInput(
     }
   }
 
-  // 7. 发起主动进攻
+  // 7. 发起主动进攻（含守崖空中陨击与破盾反制）
+  if (
+    !isKoth &&
+    isMaster &&
+    target !== undefined &&
+    !target.grounded &&
+    !actor.grounded &&
+    target.footY - aFoot >= 24 &&
+    absDx <= 115 &&
+    fighter.atkCdTimer <= 0 &&
+    !isCombatBusy(actor.actionState) &&
+    (target.cx < SMASH_MAIN_ISLAND.X0 + 30 || target.cx > SMASH_MAIN_ISLAND.X1 - 30)
+  ) {
+    if (dirToTarget > 0) input.right = true
+    else input.left = true
+    input.down = true
+    input.attackPressed = true
+    fighter.atkCdTimer = 0.42
+    return input
+  }
+
   const attackRangeX = isBowStance ? 260 : 112
   if (
     fighter.atkCdTimer <= 0 &&
@@ -1246,6 +1362,7 @@ function computeSmashAiInput(
       const swCd = rt.switchCd ?? 0
       if (
         swCd <= 0 &&
+        !target.hasNoelleShield &&
         ((isBowStance && absDx < 105) || (!isBowStance && absDx > 160)) &&
         Math.random() < 0.72
       ) {
@@ -1273,7 +1390,7 @@ function computeSmashAiInput(
       if (
         ((rt.skillCd ?? 0) <= 0 || (rt.skillChainWindow ?? 0) > 0) &&
         safeForDash &&
-        Math.random() < 0.62
+        (target.hasNoelleShield || Math.random() < 0.62)
       ) {
         input.skillPressed = true
         fighter.pendingCombo = ['E', 'E']
@@ -1283,11 +1400,16 @@ function computeSmashAiInput(
       }
       return input
     }
-    // 琴：聚怪长按 E 吹飞或三连风涡挑飞
-    if ((rt.skillCd ?? 0) <= 0 && absDx <= 155 && safeForDash && Math.random() < 0.55) {
+    // 琴：聚怪长按 E 吹飞或蓄满破盾
+    if (
+      (rt.skillCd ?? 0) <= 0 &&
+      absDx <= 155 &&
+      safeForDash &&
+      (target.hasNoelleShield || Math.random() < 0.55)
+    ) {
       input.skillPressed = true
       input.skillHeld = true
-      fighter.skillHoldTimer = isMaster ? 0.75 : 0.42
+      fighter.skillHoldTimer = target.hasNoelleShield ? 0.9 : isMaster ? 0.75 : 0.42
     } else {
       input.attackPressed = true
       fighter.pendingCombo = ['A', 'A']
@@ -1469,6 +1591,7 @@ export function stepSmashAiFighter(
         else actor.comboChainContext = 0
         actor.actionState = 'idle'
         actor.actionTime = 0
+        actor.isAirSpike = false
         if (actor.guardHitTimer <= 0) actor.trailSamples.length = 0
       }
     }

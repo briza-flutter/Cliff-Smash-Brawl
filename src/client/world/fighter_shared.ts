@@ -121,6 +121,7 @@ export function enterFighterHurtState(actor: PlayerState, stunSec: number): void
   actor.bufferedInput = ''
   actor.bufferTimer = 0
   actor.firedHitMask = {}
+  actor.isAirSpike = false
 }
 
 /**

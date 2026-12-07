@@ -14,6 +14,7 @@ import {
 } from '../characters/index'
 import { hasSameMapPeers } from './multiplayer'
 import { recalcPlayerStats } from './progression'
+import { applySmashGaleSuction } from './smash/smash_interactions'
 import type { InputSnapshot, MapleWorld, WorldContext } from './types'
 import { addFloatingText } from './utils'
 
@@ -82,6 +83,17 @@ export function createHeroHookContext(
         overrides.applyGaleSuction(dt)
         return
       }
+      let ownerSlot = 0
+      for (let i = 0; i < world.smash.fighters.length; i++) {
+        if (world.smash.fighters[i].isPlayer) {
+          ownerSlot = world.smash.fighters[i].slot
+          break
+        }
+      }
+      if (world.smash.phase === 'fighting' || world.smash.prepSparring) {
+        applySmashGaleSuction(world, ownerSlot, player, dt)
+        return
+      }
       const pcx = player.x + player.w * 0.5
       const pfootY = player.y + player.h
       const anchorX = pcx + player.facing * 56
@@ -98,17 +110,6 @@ export function createHeroHookContext(
         ) {
           const dvx = (anchorX - mcx) * 7.5
           const dvy = (anchorY - (mfootY - m.h * 0.5)) * 6.0 - 20
-          if (m.smashSlot !== undefined) {
-            for (let fi = 0; fi < world.smash.fighters.length; fi++) {
-              const sf = world.smash.fighters[fi]
-              if (sf.slot === m.smashSlot && sf.actor !== undefined && sf.alive) {
-                sf.actor.vx += (dvx - sf.actor.vx) * Math.min(1, dt * 12)
-                sf.actor.vy += (dvy - sf.actor.vy) * Math.min(1, dt * 10)
-                sf.actor.grounded = false
-                break
-              }
-            }
-          }
           m.vx += (dvx - m.vx) * Math.min(1, dt * 12)
           m.vy += (dvy - m.vy) * Math.min(1, dt * 10)
           m.grounded = false

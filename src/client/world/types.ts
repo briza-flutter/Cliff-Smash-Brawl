@@ -191,6 +191,8 @@ export interface PlayerState {
   riptideTimer: number
   /** 预留冷却字段 */
   suppressCdTimer: number
+  /** 当前是否处于空中下砸陨击状态 */
+  isAirSpike?: boolean
 
   /** 当前所处动作状态 ID */
   actionState: ActionStateId
@@ -521,6 +523,7 @@ export interface HeroProjectileEntity {
   multiHitInterval?: number
   hitTick: number
   hitUids: Record<number, boolean>
+  reflected?: boolean
   remoteVisualOnly?: boolean
   ownerPid?: number
   smashOwnerSlot?: number
@@ -528,7 +531,15 @@ export interface HeroProjectileEntity {
 }
 
 export type HeroFieldKind =
-  'dandelion_field' | 'riptide_burst' | 'item_bomb_blast' | 'item_gale_burst' | 'item_nectar_aura'
+  | 'dandelion_field'
+  | 'riptide_burst'
+  | 'item_bomb_blast'
+  | 'item_gale_burst'
+  | 'item_nectar_aura'
+  | 'vaporize_burst'
+  | 'swirl_burst'
+  | 'clash_spark'
+  | 'just_dodge_ring'
 
 export interface HeroFieldEntity {
   kind: HeroFieldKind
@@ -541,6 +552,7 @@ export interface HeroFieldEntity {
   ownerPid?: number
   remoteVisualOnly?: boolean
   healAccum: number
+  infusedElem?: '' | 'pyro' | 'hydro'
 }
 
 export type EvieSpellKind = string

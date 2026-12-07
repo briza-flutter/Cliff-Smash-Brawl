@@ -81,7 +81,40 @@ export const SMASH_MATCH = {
   GUARD_REGEN_DELAY_SEC: 1.1,
   GUARD_BREAK_STUN_SEC: 1.2,
   GUARD_BLOCK_PCT_RATIO: 0.2,
-  GUARD_BREAK_BONUS_PCT: 25
+  GUARD_BREAK_BONUS_PCT: 25,
+  ELEM_AURA_SEC: 6.0,
+  VAPORIZE_MULT: 1.35,
+  SWIRL_MULT: 1.18,
+  SWIRL_RADIUS: 175,
+  CRYSTAL_SHIELD_SEC: 8.0,
+  CRYSTAL_DMG_REDUCE: 0.55,
+  CRYSTAL_KNOCK_REDUCE: 0.45,
+  ALLY_GUARD_SEC: 2.5,
+  ALLY_GUARD_RADIUS: 240,
+  ALLY_GUARD_DMG_REDUCE: 0.8,
+  ALLY_GUARD_KNOCK_REDUCE: 0.75,
+  COOP_SUCTION_MULT: 1.22,
+  JUST_DODGE_WINDOW_SEC: 0.18,
+  JUST_DODGE_STAMINA_REFUND: 22,
+  JUST_DODGE_COUNTER_SEC: 2.5,
+  JUST_DODGE_COUNTER_MULT: 1.3,
+  CLASH_CD_SEC: 0.45,
+  CLASH_PUSH_VX: 280,
+  AIR_SPIKE_VY: 560,
+  EDGE_PRESSURE_SP_MULT: 1.5,
+  WEATHER_INTERVAL_SEC: 24.0,
+  WEATHER_WARN_SEC: 3.5,
+  WEATHER_DURATION_SEC: 7.0,
+  WEATHER_WIND_PUSH_VX: 85,
+  WEATHER_WIND_KNOCK_MULT: 1.3,
+  LEAD_KO_TEAM_SP: 25,
+  COMBO_RESET_SEC: 1.35,
+  COMBO_PROTECT_HITS: 5,
+  COMBO_PROTECT_INVULN_SEC: 0.95,
+  AIR_RECOVER_MIN_HURT_SEC: 0.16,
+  AIR_RECOVER_CD_SEC: 3.5,
+  AIR_RECOVER_INVULN_SEC: 0.42,
+  AIR_RECOVER_UP_VY: -210
 } as const
 
 /** 职业体重抗击飞系数（越重越稳） */
@@ -197,6 +230,7 @@ export function getSmashOrbLabel(kind: SmashOrbKind): string {
   if (kind === 'bomb') return '✦ 高爆炎弹'
   if (kind === 'lance') return '◈ 雷晶飞矛'
   if (kind === 'gale') return '★ 狂风战魂'
+  if (kind === 'crystal') return '◆ 元素结晶'
   return '◆ 圣泉宝瓶'
 }
 
@@ -204,6 +238,7 @@ export function getSmashOrbShortVerb(kind: SmashOrbKind): string {
   if (kind === 'bomb') return '投掷'
   if (kind === 'lance') return '发射'
   if (kind === 'gale') return '解放'
+  if (kind === 'crystal') return '护盾'
   return '饮用'
 }
 
@@ -217,6 +252,9 @@ export function getSmashOrbDetailDesc(kind: SmashOrbKind): string {
   if (kind === 'gale') {
     return '持握即+15%移速；按[F]/道具钮释放狂风震波进入10s超载：击飞×1.55、伤害×1.30、移速+25%！'
   }
+  if (kind === 'crystal') {
+    return '触碰即刻获得8s元素结晶护盾：抵挡下一次攻击的45%伤害与55%击飞！'
+  }
   return '持握每秒+4能量；按[F]/道具钮饮用展开220px圣泉光环：清65%击飞值/大幅回血(矿坑奶队友)+4.5s减伤25%！'
 }
 
@@ -228,36 +266,34 @@ export interface SmashRuleSection {
 /** 玩法与击飞规则页签文本（仅使用白名单 BMP 符号） */
 export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
   {
-    title: '● 胜负与双轨击溃规则（方案 A）',
+    title: '● 2v2 红蓝推崖规则与核心悬赏',
     lines: [
-      '1. 受击会同时扣减「血量 HP」并累积「击飞值 %」（最高 300%）；跌出四向深渊边界算 KO。',
-      '2. 若血量率先被打空，触发【破防击溃】：眩晕 1.2s、立即暴增 +40% 击飞值，随后血量回满！',
-      '3. 连续 5 秒未受击将进入脱战回血，每秒恢复 6% 最大生命值；能量主要通过命中敌人与圣泉道具积攒。',
-      '4. 默认每人 3 命，120 秒内最后存活者胜出；超时按 剩余命数 > KO数 > 低击飞值 判定。'
+      '1. 本模式采用 2v2 红蓝组队对抗：受击扣减 HP 并累积「击飞值 %」(最高300%)，跌出四向边界算 KO。',
+      '2. 血量打空触发【破防击溃】：眩晕1.2s、+40%击飞值并回满血；脱战5秒每秒回6%HP。',
+      '3. 领先队核心成员头顶带有 ★ 皇冠标记，将其击飞 KO 可为击杀方全队立刻充能 +25 能量！'
     ]
   },
   {
-    title: '● 击飞值计算、体力条与闪避',
+    title: '● 极限闪避、拼刀、收身与连击保护',
     lines: [
-      '· 增量公式：基础(倍率×10) × 招式系数(普攻0.85 / 战技1.10 / 大招1.25)，暴击×1.20、破招×1.15。',
-      '· 体力条上限 100，每次闪避消耗 35 体力并附带无敌帧，防止无限闪避！',
-      '· 色阶提示：0~49% 白(安全) · 50~99% 金(警戒) · 100~159% 橙(危险) · 160%+ 红(斩杀)。'
+      '· 极限闪避：受击前 0.18s 内闪避返 22 体力、重置冷却，下一次攻击变为 1.3 倍暴击反击！',
+      '· 拼刀弹开与下砸：近战互击弹开重置僵直；空中按「下 + 普攻」发动陨击重砸拍入深渊。',
+      '· 收身闪避与保护：浮空或连受 2 击按闪避可立即收身脱困(CD 3.5s)；连受 5 击强制触发 0.95s 金身保护！'
     ]
   },
   {
-    title: '● 战略大图机关与主动道具（按 F 使用）',
+    title: '● 角色元素反应与技能物理互克',
     lines: [
-      '· 2560px 大图设 4 个苍风弹簧垫；每 10.5 秒最多刷新 3 个道具球，拾取后自带周身特效，按 F 或点道具槽发射/触发！',
-      '· ✦高爆炎弹(抛投大爆破) · ◈雷晶飞矛(超高速远程狙击麻痹) · ★狂风战魂(风压震退+10s超载) · ◆圣泉宝瓶(清65%击飞+群奶减伤)。'
+      '· 水火蒸发(×1.35强击飞)、风扩散传染附着(×1.18)、岩结晶掉落一次性减伤护盾球！',
+      '· 琴 E 可吸附队友合击(+22%伤害)并反射飞行道具，Q 蒲公英领域可火染灼烧/水染回能；',
+      '· 诺艾尔开 E 为附近队友提供 2.5s 护心余晖减伤并拦截箭矢，重击(A3/E3/蓄满E/大招)可 2.5 倍破盾！'
     ]
   },
   {
-    title: '● 四位参战角色定位（已平衡调优）',
+    title: '● 气象事件、副岛秘宝与悬崖压制',
     lines: [
-      '· 达达利亚(体重0.98)：远距水弓风筝+近战双刃，断流引爆兼具高血伤与强击飞！',
-      '· 诺艾尔(体重0.88)：E护心铠4.5s岩盾(有220点耐久可击碎，CD 8.5s)，Q大扫除6s黄金巨剑。',
-      '· 迪卢克(体重0.94)：E逆焰3连突进挑飞，Q黎明不死鸟中远距火凤压制+6s火附魔。',
-      '· 琴(体重1.00)：E风压剑蓄力吸人吹飞(受击打断)，Q蒲公英领域持续回血/降击飞并弹退敌人。'
+      '· 每 24 秒触发气象事件：单向狂风(顺风击飞×1.30)或左右副岛降临高能秘宝；在主岛外压制命中额外 +50% 能量！',
+      '· ✦高爆炎弹 · ◈雷晶飞矛 · ★狂风战魂 · ◆圣泉宝瓶(清击飞/奶队友) · ◆元素结晶(触碰即得护盾)。'
     ]
   }
 ]

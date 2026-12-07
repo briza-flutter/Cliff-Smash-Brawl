@@ -13,7 +13,11 @@ export type SmashPhase =
 
 export type SmashDifficulty = 'entry' | 'master'
 
-export type SmashOrbKind = 'bomb' | 'lance' | 'gale' | 'nectar'
+export type SmashOrbKind = 'bomb' | 'lance' | 'gale' | 'nectar' | 'crystal'
+
+export type SmashElementAura = '' | 'hydro' | 'pyro'
+
+export type SmashWeatherEventKind = '' | 'wind_left' | 'wind_right' | 'island_drop'
 
 export type SmashLobbyTab = 'config' | 'rules'
 
@@ -79,6 +83,22 @@ export interface SmashFighterState {
   dodgeChainCount: number
   dodgeChainResetTimer: number
   riptideTimer: number
+  elemAura: SmashElementAura
+  elemAuraTimer: number
+  crystalShield: number
+  crystalShieldTimer: number
+  allyGuardTimer: number
+  suctionHoldTimer: number
+  suctionOwnerSlot: number
+  justDodgeCounterTimer: number
+  justDodgeTriggered: boolean
+  clashCdTimer: number
+  kothEjectCdTimer: number
+  wasInKothZone: boolean
+  comboHitsTaken: number
+  comboResetTimer: number
+  comboProtectTimer: number
+  airRecoverCdTimer: number
   eliminatedOrder: number
   actor?: PlayerState
   proxyUid?: number
@@ -121,6 +141,16 @@ export interface KothMatchState {
   zoneState: KothZoneOwner
   overtime: boolean
   overtimeTimer: number
+  pillarActive: boolean
+  pillarZoneIdx: 0 | 1 | 2
+  pillarX: number
+  pillarY: number
+  pillarProgress: number
+  pillarCapTeam: '' | 'red' | 'blue'
+  pillarSpawnTimer: number
+  redBoostTimer: number
+  blueBoostTimer: number
+  contestLeader: '' | 'red' | 'blue'
 }
 
 export interface SmashState {
@@ -152,6 +182,11 @@ export interface SmashState {
   orbs: SmashOrbState[]
   springs: SmashSpringPadState[]
   koth: KothMatchState
+  eventKind: SmashWeatherEventKind
+  eventTimer: number
+  eventWarnTimer: number
+  eventCdTimer: number
+  leadSlot: number
   winnerSlot: number
   winnerTeam: 'red' | 'blue' | ''
   koBannerText: string

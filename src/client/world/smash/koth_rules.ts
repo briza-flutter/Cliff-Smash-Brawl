@@ -32,7 +32,18 @@ export const KOTH_MATCH = {
   OVERTIME_SEC: 20,
   RED_SPAWN_X: 130,
   BLUE_SPAWN_X: 2270,
-  SPAWN_Y: 740
+  SPAWN_Y: 740,
+  CONTESTED_ADVANTAGE_RATE_MULT: 0.4,
+  EJECT_BONUS_SCORE: 3,
+  EJECT_CD_SEC: 4.0,
+  PILLAR_INITIAL_DELAY_SEC: 7.0,
+  PILLAR_RESPAWN_DELAY_SEC: 16.0,
+  PILLAR_RADIUS: 92,
+  PILLAR_CAP_RATE_PER_SEC: 46,
+  PILLAR_HIT_PROGRESS: 26,
+  PILLAR_TEAM_SP_GAIN: 35,
+  PILLAR_BOOST_SEC: 8.0,
+  PILLAR_BOOST_CAP_MULT: 1.5
 } as const
 
 export const KOTH_SPRINGS: readonly {
@@ -61,38 +72,47 @@ export function createInitialKothState(): KothMatchState {
     zoneTimer: KOTH_MATCH.ZONE_ROTATE_SEC,
     zoneState: 'idle',
     overtime: false,
-    overtimeTimer: 0
+    overtimeTimer: 0,
+    pillarActive: false,
+    pillarZoneIdx: 0,
+    pillarX: 430,
+    pillarY: 580,
+    pillarProgress: 0,
+    pillarCapTeam: '',
+    pillarSpawnTimer: KOTH_MATCH.PILLAR_INITIAL_DELAY_SEC,
+    redBoostTimer: 0,
+    blueBoostTimer: 0,
+    contestLeader: ''
   }
 }
 
 export const KOTH_RULE_SECTIONS: readonly SmashRuleSection[] = [
   {
-    title: '● 矿脉抢点 · 2v2 胜负规则',
+    title: '● 矿脉抢点 · 2v2 胜负与压制规则',
     lines: [
-      '1. 采用 2v2 红蓝组队对抗，率先达到 100 分的队伍获胜（单局最长 180 秒）。',
-      '2. 若超时平分，进入 20 秒加时绝杀：率先取得净领先的一方直接获胜！'
+      '1. 采用 2v2 红蓝对抗，率先达到 100 分获胜(最长180s)；超时平分进20s加时绝杀。',
+      '2. 仅单方在圈 +4分/s；2v1 占优时以 40% 速率继续压制涨分；把敌人击飞出圈立刻奖 +3 分！'
     ]
   },
   {
-    title: '● 30 秒矿点轮换与占点判定',
+    title: '● 侧翼共振晶柱与转点分工',
     lines: [
-      '· A(左低台) / B(中主台) / C(右高台) 每 30 秒轮换激活，切换前 5 秒提前预告下一个点位。',
-      '· 圈内仅有一方存活单位时 +4 分/秒；双方同时在圈内进入【争夺中】并暂停加分！'
+      '· 主矿点激活后会在其余矿台刷新「共振晶柱」，站圈或攻击充能满即可全队 +35 能量且 8s 占点 ×1.5！',
+      '· 推荐 1 名重装/控场守主点 + 1 名机动位抢晶柱或高台支援；切点前 5s 预告下一矿台。'
     ]
   },
   {
-    title: '● 血量击杀、4 秒复活与地形配合',
+    title: '● 元素反应、技能互克与博弈',
     lines: [
-      '· 本模式启用标准血量与攻防伤害，血量归零阵亡后在本方出生点等待 4 秒复活（2 秒无敌）。',
-      '· 连续 5 秒未受击将进入脱战回血，每秒恢复 6% 最大生命值，拉扯撤退可重整状态！',
-      '· 利用诺艾尔岩盾/琴领域守圈、或用重击把敌人踹下高台，制造 4 秒无干扰占点窗口！'
+      '· 水火蒸发(×1.35)、风扩散传染元素、岩结晶掉护盾；琴 E 可反射箭矢并吸附给队友合击(+22%)。',
+      '· 诺艾尔 E 为队友挂护心余晖并挡箭，蓄满风压/迪卢克E3/炎弹/空中下砸可 2.5 倍击碎岩盾！'
     ]
   },
   {
-    title: '● 地图弹簧垫、道具拾取与转点策略',
+    title: '● 极限闪避、拼刀、收身与战略道具',
     lines: [
-      '· 底层 3 个苍风弹簧垫可弹射抢台；每 10.5 秒在 A/B/C 上方与中路刷新战略道具，拾取后自带光效按 F 发射/使用！',
-      '· 高爆炎弹与雷晶飞矛可轰飞/麻痹守圈敌人；狂风战魂暴走强攻，圣泉宝瓶范围奶队友+减伤逆转团战！'
+      '· 受击前 0.18s 闪避触发【极限闪避】；近战互击火花弹开；浮空按闪避收身脱困(3.5s CD)、5击连击保护！',
+      '· 底层 3 个弹簧垫快速抢台；拾取爆弹/飞矛/战魂/圣泉/结晶扭转团战局势！'
     ]
   }
 ]

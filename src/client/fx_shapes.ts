@@ -13,6 +13,8 @@ export const FX_IMG = {
   TRI: UI_REF_CONSTANTS.SHAPE_TRIANGLE_ID,
   STAR4: UI_REF_CONSTANTS.SHAPE_SPARK_ID,
   RING: UI_REF_CONSTANTS.SHAPE_RING_ID,
+  DISC: UI_REF_CONSTANTS.PURE_CIRCLE_DISC_ID,
+  THIN_RING: UI_REF_CONSTANTS.THIN_RING_ID,
   GLOW: UI_REF_CONSTANTS.GLOW_SOFT_ID
 } as const
 
@@ -80,7 +82,7 @@ export function fxGlow(
   }
 }
 
-/** 扩散环：flat < 1 时压扁成贴地透视椭圆 */
+/** 细环：flat < 1 时压扁成贴地透视椭圆 */
 export function fxRing(
   emit: ShapeEmit,
   x: number,
@@ -91,7 +93,7 @@ export function fxRing(
   a: number
 ): void {
   if (a <= 4 || diameter <= 1) return
-  emit(FX_IMG.RING, x, y, diameter, diameter * flat, 0, c[0], c[1], c[2], alpha(a))
+  emit(FX_IMG.THIN_RING, x, y, diameter, diameter * flat, 0, c[0], c[1], c[2], alpha(a))
 }
 
 /** 星光闪：四角星 + 柔光底 */
@@ -127,10 +129,10 @@ export function fxStreak(
   const len = Math.sqrt(dx * dx + dy * dy)
   if (len < 1) return
   const rot = (Math.atan2(dy, dx) * 180) / Math.PI
-  emit(FX_IMG.CIRCLE, (x1 + x2) * 0.5, (y1 + y2) * 0.5, len, width, rot, c[0], c[1], c[2], alpha(a))
+  emit(FX_IMG.DISC, (x1 + x2) * 0.5, (y1 + y2) * 0.5, len, width, rot, c[0], c[1], c[2], alpha(a))
 }
 
-/** 花瓣：椭圆，size 为长轴 */
+/** 花瓣：纯圆拉扁椭圆，size 为长轴 */
 export function fxPetal(
   emit: ShapeEmit,
   x: number,
@@ -141,7 +143,7 @@ export function fxPetal(
   a: number
 ): void {
   if (a <= 4 || size <= 1) return
-  emit(FX_IMG.CIRCLE, x, y, size, size * 0.46, rot, c[0], c[1], c[2], alpha(a))
+  emit(FX_IMG.DISC, x, y, size, size * 0.46, rot, c[0], c[1], c[2], alpha(a))
 }
 
 /**
@@ -257,11 +259,11 @@ export function fxShield(
   a: number
 ): void {
   if (a <= 4 || size <= 1) return
-  emit(FX_IMG.CIRCLE, x, y - size * 0.12, size, size * 0.8, 0, c[0], c[1], c[2], alpha(a))
+  emit(FX_IMG.DISC, x, y - size * 0.12, size, size * 0.8, 0, c[0], c[1], c[2], alpha(a))
   emit(FX_IMG.TRI, x, y + size * 0.36, size * 0.92, size * 0.62, 180, c[0], c[1], c[2], alpha(a))
   const lc = lighten(c, 0.7)
   emit(
-    FX_IMG.CIRCLE,
+    FX_IMG.DISC,
     x,
     y - size * 0.18,
     size * 0.34,
@@ -299,4 +301,98 @@ export function fxFlame(
     lc[2],
     alpha(a)
   )
+}
+
+/** 锐利棱晶/菱片（背靠背双三角拼出，支持旋转） */
+export function fxDiamond(
+  emit: ShapeEmit,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rot: number,
+  c: Rgb,
+  a: number
+): void {
+  if (a <= 4 || w <= 1 || h <= 1) return
+  const rad = (rot * Math.PI) / 180
+  const nx = Math.sin(rad) * (h * 0.25)
+  const ny = -Math.cos(rad) * (h * 0.25)
+  const al = alpha(a)
+  emit(FX_IMG.TRI, x + nx, y + ny, w, h * 0.5, rot, c[0], c[1], c[2], al)
+  emit(FX_IMG.TRI, x - nx, y - ny, w, h * 0.5, rot + 180, c[0], c[1], c[2], al)
+}
+
+/** 动漫感 X 型交叉锋利斩痕（主色拉长菱芒 + 亮白刃心） */
+export function fxCrossSlash(
+  emit: ShapeEmit,
+  x: number,
+  y: number,
+  len: number,
+  width: number,
+  baseRot: number,
+  c: Rgb,
+  coreC: Rgb,
+  a: number
+): void {
+  if (a <= 4 || len <= 1) return
+  const al = alpha(a)
+  emit(FX_IMG.STAR4, x, y, len, width, baseRot + 38, c[0], c[1], c[2], al)
+  emit(FX_IMG.STAR4, x, y, len, width, baseRot - 38, c[0], c[1], c[2], al)
+  emit(FX_IMG.STAR4, x, y, len * 0.72, Math.max(2, width * 0.45), baseRot + 38, coreC[0], coreC[1], coreC[2], al)
+  emit(FX_IMG.STAR4, x, y, len * 0.72, Math.max(2, width * 0.45), baseRot - 38, coreC[0], coreC[1], coreC[2], al)
+}
+
+/** 水滴徽标：圆底 + 尖顶 + 微高光 */
+export function fxDroplet(
+  emit: ShapeEmit,
+  x: number,
+  y: number,
+  size: number,
+  c: Rgb,
+  a: number
+): void {
+  if (a <= 4 || size <= 1) return
+  const al = alpha(a)
+  const lc = lighten(c, 0.72)
+  emit(FX_IMG.DISC, x, y + size * 0.14, size * 0.74, size * 0.74, 0, c[0], c[1], c[2], al)
+  emit(FX_IMG.TRI, x, y - size * 0.22, size * 0.66, size * 0.64, 0, c[0], c[1], c[2], al)
+  emit(FX_IMG.DISC, x - size * 0.12, y + size * 0.08, size * 0.22, size * 0.22, 0, lc[0], lc[1], lc[2], al)
+}
+
+/** 精致三齿金冠剪影 */
+export function fxCrown(
+  emit: ShapeEmit,
+  x: number,
+  y: number,
+  width: number,
+  c: Rgb,
+  a: number
+): void {
+  if (a <= 4 || width <= 2) return
+  const al = alpha(a)
+  const lc = lighten(c, 0.6)
+  const h = width * 0.48
+  emit(FX_IMG.RECT, x, y + h * 0.34, width, h * 0.3, 0, c[0], c[1], c[2], al)
+  emit(FX_IMG.TRI, x - width * 0.32, y - h * 0.02, width * 0.34, h * 0.62, -10, c[0], c[1], c[2], al)
+  emit(FX_IMG.TRI, x + width * 0.32, y - h * 0.02, width * 0.34, h * 0.62, 10, c[0], c[1], c[2], al)
+  emit(FX_IMG.TRI, x, y - h * 0.14, width * 0.38, h * 0.8, 0, lc[0], lc[1], lc[2], al)
+}
+
+/** 锋利弧风刃：主色窄流线 + 亮白前缘 */
+export function fxWindBlade(
+  emit: ShapeEmit,
+  x: number,
+  y: number,
+  len: number,
+  width: number,
+  rot: number,
+  c: Rgb,
+  a: number
+): void {
+  if (a <= 4 || len <= 1) return
+  const al = alpha(a)
+  const lc = lighten(c, 0.72)
+  emit(FX_IMG.DISC, x, y, len, width, rot, c[0], c[1], c[2], al)
+  emit(FX_IMG.STAR4, x, y, len * 0.82, Math.max(2, width * 0.5), rot, lc[0], lc[1], lc[2], al)
 }

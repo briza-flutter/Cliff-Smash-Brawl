@@ -495,7 +495,7 @@ export function createSmashView(): SmashView {
           )
           r0.card.desc.setRect(rowX + 20, rowTop + 52, 480, 52)
           r0.card.desc.setText(
-            '1~4 人混战 / 红蓝组队 · 累积击飞值轰出四向悬崖 KO\n支持 3命/5命、双难度 AI、苍风弹簧垫与乱斗道具球'
+            '2v2 红蓝对抗 · 累积击飞值轰出四向悬崖 KO\n支持元素反应、拼刀极限闪避、气象事件与道具球'
           )
           r0.card.desc.setColor(t.text)
           r0.card.desc.setOutline(ol)
@@ -560,8 +560,12 @@ export function createSmashView(): SmashView {
           ? Math.max(0, Math.ceil(smash.prepCountdownTimer))
           : Math.max(0, Math.ceil(smash.matchTimer))
         let fSig = ''
+        let redStocksSum = 0
+        let blueStocksSum = 0
         for (let i = 0; i < smash.fighters.length; i++) {
           const f = smash.fighters[i]
+          if (f.team === 'red') redStocksSum += f.stocks
+          else if (f.team === 'blue') blueStocksSum += f.stocks
           const fa = f.isPlayer ? world.player : f.actor
           const hpP = fa !== undefined && fa.maxHp > 0 ? Math.round((fa.hp / fa.maxHp) * 100) : 0
           fSig += `${f.slot}:${f.team}:${f.heroId}:${f.stocks}:${Math.round(f.knockPct)}:${f.kos}:${f.kills}:${Math.round(f.capPoints)}:${hpP}:${f.alive ? 1 : 0}:${Math.ceil(f.respawnTimer)}:${f.galeBuffTimer > 0 ? 1 : 0};`
@@ -570,15 +574,22 @@ export function createSmashView(): SmashView {
         const kRed = Math.floor(k.redScore)
         const kBlue = Math.floor(k.blueScore)
         const kZoneSec = Math.max(0, Math.ceil(k.zoneTimer))
+        const evSec = Math.max(0, Math.ceil(smash.eventTimer))
+        const evWarnSec = Math.max(0, Math.ceil(smash.eventWarnTimer))
+        const kRedBoostSec = Math.max(0, Math.ceil(k.redBoostTimer))
+        const kBlueBoostSec = Math.max(0, Math.ceil(k.blueBoostTimer))
         const koActive =
           (smash.koBannerTimer > 0 && smash.koBannerText !== '') ||
-          (inKothMap && smash.phase === 'fighting')
+          (inKothMap && smash.phase === 'fighting') ||
+          (!inKothMap && smash.phase === 'fighting' && (smash.eventTimer > 0 || smash.eventWarnTimer > 0))
         const cdActive = inArena && smash.phase === 'countdown'
         const cdNum = Math.max(1, Math.ceil(smash.countdownTimer))
         const hSig =
           `${t.id}|${inPrepHud ? 'prep' : smash.phase}|${inKothMap ? 'koth' : 'smash'}|${smash.onlineMode ? 1 : 0}|` +
           `${smash.matchType}|${secLeft}|${cdNum}|${canControl ? 1 : 0}|${world.player.heroId}|` +
           `${kRed}:${kBlue}:${k.activeZoneIdx}:${k.nextZoneIdx}:${kZoneSec}:${k.zoneState}:${k.overtime ? 1 : 0}|` +
+          `${k.pillarActive ? 1 : 0}:${k.pillarZoneIdx}:${kRedBoostSec}:${kBlueBoostSec}:${k.contestLeader}|` +
+          `${smash.eventKind}:${evSec}:${evWarnSec}:${smash.leadSlot}|` +
           `${koActive ? smash.koBannerText : ''}|${fSig}`
 
         if (hSig !== hudUi.lastSig) {
@@ -594,10 +605,10 @@ export function createSmashView(): SmashView {
                 : smash.phase === 'countdown'
                   ? inKothMap
                     ? `◈ 矿脉抢点 2v2 · ${cdNum}s`
-                    : `★ 悬崖大乱斗 · 准备 ${cdNum}s`
+                    : `★ 悬崖推崖 2v2 · 准备 ${cdNum}s`
                   : inKothMap
                     ? `红 ${kRed} : ${kBlue} 蓝 · ${k.overtime ? '加时' : `${secLeft}s`}`
-                    : `★ 悬崖大乱斗 · 剩余 ${secLeft}s`
+                    : `红 ${redStocksSum} : ${blueStocksSum} 蓝 · 剩余 ${secLeft}s`
             )
             hudUi.titleText.setColor(t.title)
             hudUi.titleText.setOutline(t.titleOutline)
@@ -735,30 +746,56 @@ export function createSmashView(): SmashView {
           if (koActive) {
             const az = KOTH_ZONES[k.activeZoneIdx]
             const nz = KOTH_ZONES[k.nextZoneIdx]
+            const pz = KOTH_ZONES[k.pillarZoneIdx]
+            const kothSuffix = k.pillarActive
+              ? ` · ◆${pz.code}点刷晶柱`
+              : kRedBoostSec > 0
+                ? ` · ★红增幅${kRedBoostSec}s`
+                : kBlueBoostSec > 0
+                  ? ` · ★蓝增幅${kBlueBoostSec}s`
+                  : ''
+            const contestedTxt =
+              k.contestLeader === 'red'
+                ? '争夺中(红压制)'
+                : k.contestLeader === 'blue'
+                  ? '争夺中(蓝压制)'
+                  : '争夺中!'
+            const smashEventMsg =
+              smash.eventWarnTimer > 0
+                ? `★ 气象预警 ${evWarnSec}s...`
+                : smash.eventKind === 'wind_right'
+                  ? `★ 强西风 ${evSec}s · 向右击飞×1.3`
+                  : smash.eventKind === 'wind_left'
+                    ? `★ 强东风 ${evSec}s · 向左击飞×1.3`
+                    : ''
             const bannerMsg =
               smash.koBannerTimer > 0 && smash.koBannerText !== ''
                 ? smash.koBannerText
-                : kZoneSec <= KOTH_MATCH.ZONE_PREVIEW_SEC
-                  ? `◈ ${az.label} (${kZoneSec}s) · 即将切换 → ${nz.label}`
-                  : `◈ ${az.label} (${kZoneSec}s) · ${
-                      k.zoneState === 'red'
-                        ? '红队占领 +4/s'
-                        : k.zoneState === 'blue'
-                          ? '蓝队占领 +4/s'
-                          : k.zoneState === 'contested'
-                            ? '争夺中!'
-                            : '无人占领'
-                    }`
+                : !inKothMap
+                  ? smashEventMsg
+                  : kZoneSec <= KOTH_MATCH.ZONE_PREVIEW_SEC
+                    ? `◈ ${az.label} (${kZoneSec}s) · 即将切换 → ${nz.label}${kothSuffix}`
+                    : `◈ ${az.label} (${kZoneSec}s) · ${
+                        k.zoneState === 'red'
+                          ? '红队占领'
+                          : k.zoneState === 'blue'
+                            ? '蓝队占领'
+                            : k.zoneState === 'contested'
+                              ? contestedTxt
+                              : '无人占领'
+                      }${kothSuffix}`
             const bannerBg =
               smash.koBannerTimer > 0 && smash.koBannerText !== ''
                 ? STATUS_COLOR.danger
-                : k.zoneState === 'red'
-                  ? TEAM_RED_FILL
-                  : k.zoneState === 'blue'
-                    ? TEAM_BLUE_FILL
-                    : k.zoneState === 'contested'
-                      ? STATUS_COLOR.warn
-                      : t.headerShade
+                : !inKothMap
+                  ? STATUS_COLOR.info
+                  : k.zoneState === 'red'
+                    ? TEAM_RED_FILL
+                    : k.zoneState === 'blue'
+                      ? TEAM_BLUE_FILL
+                      : k.zoneState === 'contested'
+                        ? STATUS_COLOR.warn
+                        : t.headerShade
             hudUi.koTag?.set(
               430,
               100,
@@ -780,7 +817,7 @@ export function createSmashView(): SmashView {
             hudUi.cdFrame?.set(380, 240, 520, 120, t, t.header, t.headerShade)
             hudUi.cdTitle?.setRect(400, 254, 480, 42)
             hudUi.cdTitle?.setText(
-              inKothMap ? '晶簇矿坑 · 矿脉抢点 2v2' : '悬崖击飞大乱斗 · 准备开战'
+              inKothMap ? '晶簇矿坑 · 矿脉抢点 2v2' : '裂空浮岛 · 悬崖推崖 2v2'
             )
             hudUi.cdTitle?.setColor(t.title)
             hudUi.cdTitle?.setOutline(t.titleOutline)
@@ -850,7 +887,7 @@ export function createSmashView(): SmashView {
           `★ 随机选图结果：${rolledName}`,
           isKothSelected
             ? `模式：矿脉抢点 2v2 · ${flowSec}s 后进入选角...`
-            : `模式：悬崖击飞大乱斗 4人混战 · ${flowSec}s 后进入选角...`,
+            : `模式：悬崖击飞 2v2 红蓝对抗 · ${flowSec}s 后进入选角...`,
           undefined
         )
       } else if (isHeroPick) {
@@ -862,10 +899,10 @@ export function createSmashView(): SmashView {
           t,
           isKothSelected
             ? '◈ 看图选角色 · 晶簇矿坑 (2v2抢点)'
-            : '★ 看图选角色 · 裂空浮岛 (4人悬崖)',
+            : '★ 看图选角色 · 裂空浮岛 (2v2推崖)',
           isKothSelected
-            ? `A/B/C 三矿点 30s 轮换 · 先达 100 分获胜 · 选角倒计时 ${flowSec}s`
-            : `击飞出界 KO (3命) · 血条打空破防 +40% 击飞 · 选角倒计时 ${flowSec}s`,
+            ? `A/B/C 三矿点 30s 轮换 · 2v1 压制 · 共振晶柱 · 选角 ${flowSec}s`
+            : `2v2 红蓝推崖 KO (3命) · 元素反应 & 拼刀弹反 · 选角 ${flowSec}s`,
           undefined
         )
       } else if (isMatchEnd) {
@@ -979,28 +1016,28 @@ export function createSmashView(): SmashView {
                 pid: 1,
                 name: '玩家 (你)',
                 heroId: world.player.heroId as 'tartaglia',
-                slot: isKothSelected ? ('red' as const) : ('ffa' as const),
+                slot: 'red' as const,
                 ready: false
               },
               {
                 pid: 2,
-                name: 'AI1 (友军/对手)',
+                name: 'AI1 (蓝队对手)',
                 heroId: 'noelle' as const,
-                slot: isKothSelected ? ('red' as const) : ('ffa' as const),
+                slot: 'blue' as const,
                 ready: true
               },
               {
                 pid: 3,
-                name: 'AI2 (自动补位)',
+                name: 'AI2 (红队队友)',
                 heroId: 'diluc' as const,
-                slot: isKothSelected ? ('blue' as const) : ('ffa' as const),
+                slot: 'red' as const,
                 ready: true
               },
               {
                 pid: 4,
-                name: 'AI3 (自动补位)',
+                name: 'AI3 (蓝队对手)',
                 heroId: 'jean' as const,
-                slot: isKothSelected ? ('blue' as const) : ('ffa' as const),
+                slot: 'blue' as const,
                 ready: true
               }
             ]
@@ -1194,7 +1231,7 @@ export function createSmashView(): SmashView {
         )
       } else if (isHeroPick) {
         let localReady = false
-        let localSlot = isKothSelected ? 'red' : 'ffa'
+        let localSlot = 'red'
         for (let i = 0; i < smash.lobbyMembers.length; i++) {
           const m = smash.lobbyMembers[i]
           if (m.pid === world.mp.localPid) {
@@ -1239,7 +1276,7 @@ export function createSmashView(): SmashView {
         setBtnSlot(
           modalUi.btns[9],
           t,
-          smash.onlineMode && isKothSelected,
+          smash.onlineMode,
           localSlot === 'red' ? 'danger' : 'primary',
           localSlot === 'red' ? '红队 (点此切蓝队)' : '蓝队 (点此切红队)',
           { type: localSlot === 'red' ? 'join_blue' : 'join_red' },

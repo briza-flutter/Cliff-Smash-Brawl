@@ -14,6 +14,14 @@ import {
 import type { MapleWorld, PlayerState, WorldContext } from '../types'
 import { addFloatingText, clamp } from '../utils'
 import { KOTH_MATCH, KOTH_ZONES, type KothZoneDef } from './koth_rules'
+import {
+  applyHeavyShieldBreakIfNoelle,
+  applySmashComboProtectEscape,
+  evaluateSmashComboProtection,
+  isHeavyBreakerMove,
+  resolveSmashElementalReaction,
+  tryJustDodgeOnHit
+} from './smash_interactions'
 import { SMASH_MATCH } from './smash_rules'
 import type { KothZoneOwner, SmashFighterState, SmashState } from './smash_types'
 
@@ -68,8 +76,35 @@ export function resolveKothHitOnActor(
   hasGale = false
 ): { readonly hitResult: 0 | 1 | 2; readonly dmg: number; readonly killed: boolean } {
   const { world } = ctx
-  if (!defender.alive || defender.respawnInvulnTimer > 0 || defActor.invulnTimer > 0) {
+  if (!defender.alive || defender.respawnInvulnTimer > 0) {
     return { hitResult: 0, dmg: 0, killed: false }
+  }
+  if (tryJustDodgeOnHit(world, defender, defActor)) {
+    return { hitResult: 0, dmg: 0, killed: false }
+  }
+  if (defActor.invulnTimer > 0) {
+    return { hitResult: 0, dmg: 0, killed: false }
+  }
+
+  const comboRes = evaluateSmashComboProtection(world, defender, defActor)
+  const isAirSpike = _atkActorForSp?.isAirSpike === true
+  const isHeavy = isHeavyBreakerMove(moveKey, sourceKind, isAirSpike)
+  const elemMult = resolveSmashElementalReaction(
+    world,
+    attackerSlot,
+    atkHeroId,
+    _atkActorForSp,
+    defender,
+    defActor,
+    moveKey
+  )
+  const inSuctionCoop =
+    defender.suctionHoldTimer > 0 &&
+    defender.suctionOwnerSlot >= 0 &&
+    defender.suctionOwnerSlot !== attackerSlot
+  const coopMult = inSuctionCoop ? SMASH_MATCH.COOP_SUCTION_MULT : 1
+  if (inSuctionCoop) {
+    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '★ 合击!', 'sp')
   }
 
   const dmgRes = computePvpDamage(
@@ -81,11 +116,15 @@ export function resolveKothHitOnActor(
       atkCapBonus: atkStats.atkCapBonus
     },
     { heroId: defActor.heroId, def: defActor.def, critResist: defActor.critResist },
-    mult,
+    mult * elemMult * coopMult,
     moveKey,
     forceCrit
   )
 
+  const hadNoelleShield =
+    defActor.heroId === 'noelle' &&
+    ((defActor.heroRuntime as { readonly shieldTimer?: number } | undefined)?.shieldTimer ?? 0) >
+      0
   const defHooks = getHeroKit(defActor.heroId).hooks
   defHooks.onIncomingHit?.(
     {
@@ -107,6 +146,25 @@ export function resolveKothHitOnActor(
     dmgRes.dmg,
     atkCx
   )
+  const heavyBrokeShield = applyHeavyShieldBreakIfNoelle(
+    world,
+    defActor,
+    dmgRes.dmg,
+    hadNoelleShield,
+    isHeavy
+  )
+
+  let crystalDmgMult = 1
+  let crystalKnockMult = 1
+  if (defender.crystalShield > 0 && defender.crystalShieldTimer > 0) {
+    defender.crystalShield = 0
+    defender.crystalShieldTimer = 0
+    crystalDmgMult = SMASH_MATCH.CRYSTAL_DMG_REDUCE
+    crystalKnockMult = SMASH_MATCH.CRYSTAL_KNOCK_REDUCE
+    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '◆ 结晶挡击!', 'loot')
+  }
+  const allyGuardDmgMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_DMG_REDUCE : 1
+  const allyGuardKnockMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_KNOCK_REDUCE : 1
 
   const counterHit = isFighterCounterHitWindow(
     defActor.heroId,
@@ -117,56 +175,94 @@ export function resolveKothHitOnActor(
   const defReduce = defender.nectarBuffTimer > 0 ? SMASH_MATCH.NECTAR_DMG_REDUCE : 1
   const finalDmg = Math.max(
     1,
-    Math.round(dmgRes.dmg * (counterHit ? 1.12 : 1) * galeMult * defReduce)
+    Math.round(
+      dmgRes.dmg *
+        (counterHit ? 1.12 : 1) *
+        galeMult *
+        defReduce *
+        crystalDmgMult *
+        allyGuardDmgMult *
+        comboRes.dmgMult
+    )
   )
   defActor.hp = Math.max(0, defActor.hp - finalDmg)
   defender.lastAttackerSlot = attackerSlot
   defender.lastHitTime = world.worldTime
 
-  const knockMult = defHooks.getIncomingKnockMult?.(defActor) ?? 1
-  const hasSuperArmor = defHooks.isHurtSuperArmor?.(defActor) === true
+  let suctionActor: PlayerState | undefined
+  if (inSuctionCoop) {
+    for (let si = 0; si < world.smash.fighters.length; si++) {
+      const sf = world.smash.fighters[si]
+      if (sf.slot === defender.suctionOwnerSlot) {
+        suctionActor = sf.isPlayer ? world.player : sf.actor
+        break
+      }
+    }
+  }
+  const keepInVortex = inSuctionCoop && suctionActor?.actionState === 'skill_hold'
+
+  const knockMult =
+    (defHooks.getIncomingKnockMult?.(defActor) ?? 1) *
+    crystalKnockMult *
+    allyGuardKnockMult *
+    (keepInVortex ? 0.25 : 1)
+  const hasSuperArmor = !heavyBrokeShield && defHooks.isHurtSuperArmor?.(defActor) === true
   const kSpeed = computePvpKnockSpeed(
     atkHeroId,
     moveKey,
-    knockX,
+    knockX * elemMult,
     sourceKind,
     launchY,
     !defActor.grounded
   )
   const lVy = computePvpLaunchVy(atkHeroId, moveKey, launchY)
-  const hitstun = computePvpHitstun(atkHeroId, moveKey, 0.24)
+  const rawHitstun = heavyBrokeShield
+    ? Math.max(computePvpHitstun(atkHeroId, moveKey, 0.24), 1.0)
+    : computePvpHitstun(atkHeroId, moveKey, 0.24)
+  const hitstun = Math.max(0.12, rawHitstun * comboRes.stunMult)
 
-  defActor.vx = knockDir * kSpeed * knockMult
-  if (lVy < 0) {
-    defActor.vy = lVy * knockMult
-    defActor.grounded = false
-  }
   defActor.hurtBlinkTimer = CONFIG.PLAYER.HURT_BLINK_SEC
-  if (!hasSuperArmor) {
-    enterFighterHurtState(defActor, hitstun)
-    defActor.trailSamples.length = 0
-    defHooks.onHurtInterrupt?.(
-      {
-        world,
-        player: defActor,
-        enterAction: () => {},
-        canCancel: () => false,
-        playSfx: (k) => world.playSfx(k),
-        floatText: () => {},
-        recalcStats: () => {},
-        getPlaybackScale: () => 1,
-        isCombatBusy: () => false,
-        hasSameMapPeers: () => false,
-        spawnHeroProjectile: () => {},
-        spawnHeroField: () => {},
-        applyGaleSuction: () => {}
-      },
-      defActor.hp <= 0
-    )
+  if (comboRes.triggeredProtect) {
+    applySmashComboProtectEscape(world, defActor, knockDir)
+  } else {
+    if (isAirSpike && !defActor.grounded) {
+      defActor.vx = knockDir * Math.min(kSpeed * knockMult, 220)
+      defActor.vy = SMASH_MATCH.AIR_SPIKE_VY
+      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 42, '▼ 陨击下砸!', 'crit')
+    } else {
+      defActor.vx = knockDir * kSpeed * knockMult
+      if (lVy < 0 || (isAirSpike && defActor.grounded)) {
+        defActor.vy =
+          isAirSpike && defActor.grounded ? -240 : lVy * knockMult * comboRes.launchVyMult
+        defActor.grounded = false
+      }
+    }
+    if (!hasSuperArmor) {
+      enterFighterHurtState(defActor, hitstun)
+      defActor.trailSamples.length = 0
+      defHooks.onHurtInterrupt?.(
+        {
+          world,
+          player: defActor,
+          enterAction: () => {},
+          canCancel: () => false,
+          playSfx: (k) => world.playSfx(k),
+          floatText: () => {},
+          recalcStats: () => {},
+          getPlaybackScale: () => 1,
+          isCombatBusy: () => false,
+          hasSameMapPeers: () => false,
+          spawnHeroProjectile: () => {},
+          spawnHeroField: () => {},
+          applyGaleSuction: () => {}
+        },
+        defActor.hp <= 0
+      )
+    }
   }
 
   const defCx = defActor.x + defActor.w * 0.5
-  world.playSfx(dmgRes.isCrit || counterHit ? 'hitCrit' : 'hitNormal')
+  world.playSfx(dmgRes.isCrit || counterHit || heavyBrokeShield ? 'hitCrit' : 'hitNormal')
   addFloatingText(
     world,
     defCx,
@@ -191,6 +287,22 @@ export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, team
   f.dodgeChainCount = 0
   f.dodgeChainResetTimer = 0
   f.riptideTimer = 0
+  f.elemAura = ''
+  f.elemAuraTimer = 0
+  f.crystalShield = 0
+  f.crystalShieldTimer = 0
+  f.allyGuardTimer = 0
+  f.suctionHoldTimer = 0
+  f.suctionOwnerSlot = -1
+  f.justDodgeCounterTimer = 0
+  f.justDodgeTriggered = false
+  f.clashCdTimer = 0
+  f.kothEjectCdTimer = 0
+  f.wasInKothZone = false
+  f.comboHitsTaken = 0
+  f.comboResetTimer = 0
+  f.comboProtectTimer = 0
+  f.airRecoverCdTimer = 0
   f.respawnInvulnTimer = KOTH_MATCH.RESPAWN_INVULN_SEC
 
   const actor = f.isPlayer ? world.player : f.actor
@@ -221,6 +333,44 @@ export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, team
   addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 20, '★ 复活出击', 'sp')
 }
 
+function awardKothTeamScore(
+  smash: SmashState,
+  team: 'red' | 'blue',
+  gain: number,
+  activeZone: KothZoneDef | undefined,
+  getHitBox: (
+    f: SmashFighterState
+  ) =>
+    | { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+    | undefined
+): void {
+  const koth = smash.koth
+  if (team === 'red') {
+    koth.redScore = clamp(koth.redScore + gain, 0, KOTH_MATCH.TARGET_SCORE)
+  } else {
+    koth.blueScore = clamp(koth.blueScore + gain, 0, KOTH_MATCH.TARGET_SCORE)
+  }
+  if (activeZone === undefined) return
+  for (let i = 0; i < smash.fighters.length; i++) {
+    const f = smash.fighters[i]
+    if (f.alive && f.team === team) {
+      const box = getHitBox(f)
+      if (box !== undefined && isBoxInsideKothZone(box, activeZone)) f.capPoints += gain
+    }
+  }
+}
+
+function grantTeamSp(world: MapleWorld, team: 'red' | 'blue', spAmt: number): void {
+  for (let i = 0; i < world.smash.fighters.length; i++) {
+    const f = world.smash.fighters[i]
+    if (!f.alive || f.team !== team) continue
+    const actor = f.isPlayer ? world.player : f.actor
+    if (actor !== undefined) {
+      actor.sp = Math.min(actor.maxSp, actor.sp + spAmt)
+    }
+  }
+}
+
 export function stepKothZonesAndScore(
   world: MapleWorld,
   smash: SmashState,
@@ -231,11 +381,16 @@ export function stepKothZonesAndScore(
     { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | undefined
 ): boolean {
   const koth = smash.koth
+  koth.redBoostTimer = Math.max(0, koth.redBoostTimer - dt)
+  koth.blueBoostTimer = Math.max(0, koth.blueBoostTimer - dt)
   koth.zoneTimer -= dt
   if (koth.zoneTimer <= 0) {
     koth.activeZoneIdx = koth.nextZoneIdx
     koth.nextZoneIdx = pickNextKothZoneIdx(koth.activeZoneIdx)
     koth.zoneTimer = KOTH_MATCH.ZONE_ROTATE_SEC
+    for (let i = 0; i < smash.fighters.length; i++) {
+      smash.fighters[i].wasInKothZone = false
+    }
     const z = KOTH_ZONES[koth.activeZoneIdx]
     smash.koBannerText = `◈ 矿点切换 → ${z.label}!`
     smash.koBannerTimer = 2.4
@@ -247,42 +402,174 @@ export function stepKothZonesAndScore(
   let blueInZone = 0
   for (let i = 0; i < smash.fighters.length; i++) {
     const f = smash.fighters[i]
-    if (!f.alive) continue
+    f.kothEjectCdTimer = Math.max(0, f.kothEjectCdTimer - dt)
+    if (!f.alive) {
+      f.wasInKothZone = false
+      continue
+    }
     const box = getHitBox(f)
     if (box === undefined) continue
-    if (isBoxInsideKothZone(box, activeZone)) {
+    const inZone = isBoxInsideKothZone(box, activeZone)
+    if (
+      f.wasInKothZone &&
+      !inZone &&
+      f.kothEjectCdTimer <= 0 &&
+      world.worldTime - f.lastHitTime <= 1.25
+    ) {
+      let attacker: SmashFighterState | undefined
+      for (let ai = 0; ai < smash.fighters.length; ai++) {
+        if (smash.fighters[ai].slot === f.lastAttackerSlot) {
+          attacker = smash.fighters[ai]
+          break
+        }
+      }
+      if (
+        attacker !== undefined &&
+        (attacker.team === 'red' || attacker.team === 'blue') &&
+        attacker.team !== f.team
+      ) {
+        f.kothEjectCdTimer = KOTH_MATCH.EJECT_CD_SEC
+        awardKothTeamScore(smash, attacker.team, KOTH_MATCH.EJECT_BONUS_SCORE, undefined, getHitBox)
+        attacker.capPoints += KOTH_MATCH.EJECT_BONUS_SCORE
+        addFloatingText(
+          world,
+          box.x + box.w * 0.5,
+          box.y - 26,
+          `★ 驱逐清圈 +${KOTH_MATCH.EJECT_BONUS_SCORE}!`,
+          'sp'
+        )
+        world.playSfx('uiClick')
+      }
+    }
+    f.wasInKothZone = inZone
+    if (inZone) {
       if (f.team === 'red') redInZone += 1
       else if (f.team === 'blue') blueInZone += 1
     }
   }
 
+  const redMult = koth.redBoostTimer > 0 ? KOTH_MATCH.PILLAR_BOOST_CAP_MULT : 1
+  const blueMult = koth.blueBoostTimer > 0 ? KOTH_MATCH.PILLAR_BOOST_CAP_MULT : 1
   let owner: KothZoneOwner = 'idle'
+  koth.contestLeader = ''
   if (redInZone > 0 && blueInZone > 0) {
     owner = 'contested'
+    if (redInZone > blueInZone) {
+      koth.contestLeader = 'red'
+      awardKothTeamScore(
+        smash,
+        'red',
+        KOTH_MATCH.CAP_RATE_PER_SEC * KOTH_MATCH.CONTESTED_ADVANTAGE_RATE_MULT * redMult * dt,
+        activeZone,
+        getHitBox
+      )
+    } else if (blueInZone > redInZone) {
+      koth.contestLeader = 'blue'
+      awardKothTeamScore(
+        smash,
+        'blue',
+        KOTH_MATCH.CAP_RATE_PER_SEC * KOTH_MATCH.CONTESTED_ADVANTAGE_RATE_MULT * blueMult * dt,
+        activeZone,
+        getHitBox
+      )
+    }
   } else if (redInZone > 0) {
     owner = 'red'
-    const gain = KOTH_MATCH.CAP_RATE_PER_SEC * dt
-    koth.redScore = clamp(koth.redScore + gain, 0, KOTH_MATCH.TARGET_SCORE)
-    for (let i = 0; i < smash.fighters.length; i++) {
-      const f = smash.fighters[i]
-      if (f.alive && f.team === 'red') {
-        const box = getHitBox(f)
-        if (box !== undefined && isBoxInsideKothZone(box, activeZone)) f.capPoints += gain
-      }
-    }
+    awardKothTeamScore(
+      smash,
+      'red',
+      KOTH_MATCH.CAP_RATE_PER_SEC * redMult * dt,
+      activeZone,
+      getHitBox
+    )
   } else if (blueInZone > 0) {
     owner = 'blue'
-    const gain = KOTH_MATCH.CAP_RATE_PER_SEC * dt
-    koth.blueScore = clamp(koth.blueScore + gain, 0, KOTH_MATCH.TARGET_SCORE)
-    for (let i = 0; i < smash.fighters.length; i++) {
-      const f = smash.fighters[i]
-      if (f.alive && f.team === 'blue') {
-        const box = getHitBox(f)
-        if (box !== undefined && isBoxInsideKothZone(box, activeZone)) f.capPoints += gain
-      }
-    }
+    awardKothTeamScore(
+      smash,
+      'blue',
+      KOTH_MATCH.CAP_RATE_PER_SEC * blueMult * dt,
+      activeZone,
+      getHitBox
+    )
   }
   koth.zoneState = owner
+
+  // 侧翼共振晶柱生成与争夺
+  if (!koth.pillarActive) {
+    koth.pillarSpawnTimer -= dt
+    if (koth.pillarSpawnTimer <= 0) {
+      const candidates: Array<0 | 1 | 2> = []
+      const allZones: readonly (0 | 1 | 2)[] = [0, 1, 2]
+      for (let zi = 0; zi < allZones.length; zi++) {
+        if (allZones[zi] !== koth.activeZoneIdx) candidates.push(allZones[zi])
+      }
+      const pIdx = candidates[Math.floor(Math.random() * candidates.length)] ?? 0
+      const pz = KOTH_ZONES[pIdx]
+      koth.pillarActive = true
+      koth.pillarZoneIdx = pIdx
+      koth.pillarX = pz.x + pz.w * 0.5
+      koth.pillarY = pz.y + pz.h
+      koth.pillarProgress = 0
+      koth.pillarCapTeam = ''
+      smash.koBannerText = `◆ ${pz.label} 刷新共振晶柱!`
+      smash.koBannerTimer = 2.4
+      world.playSfx('uiClick')
+    }
+  } else {
+    let redNear = 0
+    let blueNear = 0
+    for (let i = 0; i < smash.fighters.length; i++) {
+      const f = smash.fighters[i]
+      if (!f.alive) continue
+      const box = getHitBox(f)
+      if (box === undefined) continue
+      const cx = box.x + box.w * 0.5
+      const footY = box.y + box.h
+      if (
+        Math.abs(cx - koth.pillarX) <= KOTH_MATCH.PILLAR_RADIUS &&
+        Math.abs(footY - koth.pillarY) <= 95
+      ) {
+        if (f.team === 'red') redNear += 1
+        else if (f.team === 'blue') blueNear += 1
+      }
+    }
+    const soloTeam: '' | 'red' | 'blue' =
+      redNear > 0 && blueNear === 0 ? 'red' : blueNear > 0 && redNear === 0 ? 'blue' : ''
+    if (soloTeam !== '') {
+      if (koth.pillarCapTeam === '' || koth.pillarCapTeam === soloTeam) {
+        koth.pillarCapTeam = soloTeam
+        koth.pillarProgress = Math.min(
+          100,
+          koth.pillarProgress + KOTH_MATCH.PILLAR_CAP_RATE_PER_SEC * dt
+        )
+      } else {
+        koth.pillarProgress = Math.max(
+          0,
+          koth.pillarProgress - KOTH_MATCH.PILLAR_CAP_RATE_PER_SEC * dt
+        )
+        if (koth.pillarProgress <= 0) koth.pillarCapTeam = soloTeam
+      }
+    }
+    if (
+      koth.pillarProgress >= 100 &&
+      (koth.pillarCapTeam === 'red' || koth.pillarCapTeam === 'blue')
+    ) {
+      const capTeam = koth.pillarCapTeam
+      koth.pillarActive = false
+      koth.pillarSpawnTimer = KOTH_MATCH.PILLAR_RESPAWN_DELAY_SEC
+      koth.pillarProgress = 0
+      koth.pillarCapTeam = ''
+      if (capTeam === 'red') koth.redBoostTimer = KOTH_MATCH.PILLAR_BOOST_SEC
+      else koth.blueBoostTimer = KOTH_MATCH.PILLAR_BOOST_SEC
+      grantTeamSp(world, capTeam, KOTH_MATCH.PILLAR_TEAM_SP_GAIN)
+      smash.koBannerText =
+        capTeam === 'red'
+          ? '★ 红队夺取晶柱! 全队+35能·占点×1.5'
+          : '★ 蓝队夺取晶柱! 全队+35能·占点×1.5'
+      smash.koBannerTimer = 2.6
+      world.playSfx('stageClear')
+    }
+  }
 
   if (koth.redScore >= KOTH_MATCH.TARGET_SCORE || koth.blueScore >= KOTH_MATCH.TARGET_SCORE) {
     return true
@@ -313,6 +600,19 @@ export function getKothAiObjectivePoint(
 ): { readonly x: number; readonly y: number; readonly activeZone: KothZoneDef } {
   const koth = smash.koth
   const activeZone = KOTH_ZONES[koth.activeZoneIdx]
+  if (koth.pillarActive) {
+    let allyInMainZone = false
+    for (let i = 0; i < smash.fighters.length; i++) {
+      const f = smash.fighters[i]
+      if (f.slot !== fighter.slot && f.alive && f.team === fighter.team && f.wasInKothZone) {
+        allyInMainZone = true
+        break
+      }
+    }
+    if (fighter.heroId === 'tartaglia' || fighter.heroId === 'diluc' || allyInMainZone) {
+      return { x: koth.pillarX, y: koth.pillarY, activeZone }
+    }
+  }
   // 切换前 5 秒预判转点（若当前不在争夺或为机动刺客，提前向下一矿点移动）
   const targetZone =
     koth.zoneTimer <= KOTH_MATCH.ZONE_PREVIEW_SEC &&
