@@ -1,0 +1,3238 @@
+/**
+ * 悬崖击飞大乱斗（Cliff Smash Brawl）- 运行时状态机与物理结算
+ *
+ * 职责：
+ * - 管理奇趣游艺大厅入口状态、乱斗配置大厅、倒计时、混战对局与结算战报
+ * - 管理 1~3 名独立 AI 参战者及其 world.monsters 受击代理（smashTarget）
+ * - 结算击飞值（knockPct）、四向深渊 KO、风场弹簧垫与乱斗道具球
+ */
+
+import {
+  getDefaultWeaponForHero,
+  getHeroKit,
+  getHeroProto,
+  getMoveDef,
+  isHeroId,
+  PLAYABLE_HERO_IDS,
+  SP_CONFIG,
+  STAMINA_CONFIG,
+  type HeroId,
+  type HitWindowDef,
+  type MonsterProto,
+  type SpritePart
+} from '../../characters/index'
+import { CONFIG } from '../../config'
+import { isCombatBusy } from '../action_rules'
+import {
+  collectSameInstanceActivePids,
+  getArenaLobbyStartBlockReason,
+  getArenaPeerDisplayName,
+  isArenaTeamOpponents,
+  normalizeArenaTeamSlot,
+  reassignMembersForMatchType,
+  syncArenaLobbyRoster
+} from '../arena_lobby_shared'
+import {
+  checkFighterWaveOverlap,
+  createFighterProxyMonster,
+  enterFighterHurtState,
+  isFighterCounterHitWindow,
+  isFighterEscapeOrSuperState
+} from '../fighter_shared'
+import {
+  findRosterMember,
+  getMapHostPid,
+  isMultiplayerActive,
+  isSameInstancePeer,
+  markPacketSeqSeen,
+  mpBroadcastPlayerState,
+  mpSendPvpPacket,
+  mpSendSmashDmgPacket,
+  splitParts,
+  toNum
+} from '../mp_core'
+import { startPartyGather } from '../mp_party'
+import {
+  applyRemoteOptimisticPvpHit,
+  applyRemotePvpHitImpulse,
+  rollbackRemoteOptimisticPvpHit
+} from '../mp_remotes'
+import { computeHeroStats, recalcPlayerStats } from '../progression'
+import { computePvpDamage, getPvpMatchTypeLabel, PVP_TEMPLATE } from '../pvp_rules'
+import type {
+  DebugHitboxRect,
+  HeroProjectileEntity,
+  MapleWorld,
+  MonsterEntity,
+  PlayerState,
+  PvpMatchType,
+  RemotePlayerState,
+  WaveEntity,
+  WorldContext
+} from '../types'
+import { aabbOverlap, addFloatingText, clamp, truncateDisplayName } from '../utils'
+import { stepSmashAiFighter } from './smash_ai'
+import {
+  computeSmashKnockDelta,
+  computeSmashLaunchVelocity,
+  getSmashOrbLabel,
+  SMASH_ARENA_MAP_ID,
+  SMASH_BLAST,
+  SMASH_MAIN_ISLAND,
+  SMASH_MATCH,
+  SMASH_PREP_COUNTDOWN_SEC,
+  SMASH_PREP_MAP_ID
+} from './smash_rules'
+import type {
+  SmashDifficulty,
+  SmashFighterState,
+  SmashLobbyMember,
+  SmashOrbKind,
+  SmashPanelAction,
+  SmashPhase,
+  SmashSpringPadState,
+  SmashState,
+  SmashTeam
+} from './smash_types'
+
+const DUMMY_PROXY_PARTS: readonly SpritePart[] = [
+  { dx: 0, dy: 0, w: 44, h: 68, color: [120, 200, 255, 160], role: 'body' }
+]
+
+const SMASH_STATE_SYNC_PERIOD_SEC = 0.2
+const SMASH_CFG_SYNC_PERIOD_SEC = 0.8
+
+const SMASH_SPAWN_POSITIONS: readonly {
+  readonly x: number
+  readonly y: number
+  readonly facing: 1 | -1
+}[] = [
+  { x: 760, y: 560, facing: 1 },
+  { x: 1160, y: 560, facing: -1 },
+  { x: 715, y: 410, facing: 1 },
+  { x: 1205, y: 410, facing: -1 }
+]
+
+const ORB_SPAWN_POINTS: readonly { readonly x: number; readonly y: number }[] = [
+  { x: 960, y: 245 },
+  { x: 960, y: 525 },
+  { x: 715, y: 378 },
+  { x: 1205, y: 378 }
+]
+
+let claimedOrbIds: Record<number, boolean> = {}
+
+function createDefaultSprings(): SmashSpringPadState[] {
+  return [
+    { x: 660, y: SMASH_MAIN_ISLAND.Y, w: 68, cdTimer: 0, flashTimer: 0 },
+    { x: 1260, y: SMASH_MAIN_ISLAND.Y, w: 68, cdTimer: 0, flashTimer: 0 }
+  ]
+}
+
+export function createInitialSmashState(): SmashState {
+  return {
+    hubOpen: false,
+    onlineMode: false,
+    inviterPid: 0,
+    phase: 'none',
+    lobbyTab: 'config',
+    rulesOpen: false,
+    aiCount: 3,
+    totalSlots: 4,
+    maxStocks: 3,
+    difficulty: 'entry',
+    matchType: 'ffa',
+    lobbyMembers: [],
+    returnMapId: 'town',
+    returnX: 1695,
+    returnGroundY: 600,
+    countdownTimer: 0,
+    matchTimer: SMASH_MATCH.DURATION_SEC,
+    orbSpawnTimer: 10,
+    nextOrbId: 1,
+    nextElimOrder: 1,
+    fighters: [],
+    orbs: [],
+    springs: createDefaultSprings(),
+    winnerSlot: -1,
+    winnerTeam: '',
+    koBannerText: '',
+    koBannerTimer: 0,
+    returnLobbyTimer: 0,
+    syncAccum: 0,
+    prepCountdownTimer: 0,
+    prepSparring: false
+  }
+}
+
+export function getSmashHumanPids(world: MapleWorld): number[] {
+  if (!world.smash.onlineMode || !isMultiplayerActive(world)) {
+    return world.mp.localPid > 0 ? [world.mp.localPid] : [0]
+  }
+  return collectSameInstanceActivePids(world, 4)
+}
+
+function findSmashLobbyMember(smash: SmashState, pid: number): SmashLobbyMember | undefined {
+  for (let i = 0; i < smash.lobbyMembers.length; i++) {
+    if (smash.lobbyMembers[i].pid === pid) return smash.lobbyMembers[i]
+  }
+  return undefined
+}
+
+function getLocalSmashLobbyMember(world: MapleWorld): SmashLobbyMember | undefined {
+  return findSmashLobbyMember(world.smash, world.mp.localPid)
+}
+
+export function getSmashStartBlockReason(world: MapleWorld): string {
+  return getArenaLobbyStartBlockReason(world.smash.lobbyMembers, world.smash.matchType, true)
+}
+
+function syncSmashLobbyMembers(world: MapleWorld): boolean {
+  if (!world.smash.onlineMode || !isMultiplayerActive(world)) return false
+  if (world.currentMap.id !== SMASH_ARENA_MAP_ID && world.currentMap.id !== SMASH_PREP_MAP_ID) {
+    return false
+  }
+  return syncArenaLobbyRoster(
+    world,
+    world.smash.lobbyMembers,
+    world.smash.matchType,
+    (pid, name, heroId, slot) => ({
+      pid,
+      name,
+      heroId,
+      slot: slot === 'spec' ? (world.smash.matchType === 'team' ? 'red' : 'ffa') : slot,
+      ready: false
+    }),
+    4
+  )
+}
+
+function syncSmashPrepFighters(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  syncSmashLobbyMembers(world)
+  const humanPids = getSmashHumanPids(world)
+  const nextFighters: SmashFighterState[] = []
+  for (let i = 0; i < humanPids.length; i++) {
+    const pid = humanPids[i]
+    const isLocal = pid === world.mp.localPid
+    const r = isLocal ? undefined : findRemoteByPid(world, pid)
+    const member = findSmashLobbyMember(smash, pid)
+    const rawHid = isLocal ? world.player.heroId : (r?.heroId ?? member?.heroId)
+    const hid: HeroId = isHeroId(rawHid) ? rawHid : 'tartaglia'
+    const label = getArenaPeerDisplayName(world, pid)
+    const team: SmashTeam =
+      smash.matchType === 'team' ? (member?.slot === 'blue' ? 'blue' : 'red') : 'ffa'
+    const existing = findFighterByPid(smash, pid)
+    if (existing !== undefined && existing.isPlayer === isLocal) {
+      existing.heroId = hid
+      existing.name = label
+      existing.team = team
+      existing.alive = true
+      existing.stocks = 99
+      nextFighters.push(existing)
+    } else {
+      nextFighters.push(
+        createFighterEntry(i, isLocal, hid, label, 99, undefined, undefined, pid, !isLocal, team)
+      )
+    }
+  }
+  smash.fighters = nextFighters
+  syncSmashProxies(ctx)
+}
+
+function sendLocalSmashSlot(ctx: WorldContext): void {
+  const { world } = ctx
+  if (!world.smash.onlineMode || !isMultiplayerActive(world)) return
+  if (world.currentMap.id !== SMASH_ARENA_MAP_ID && world.currentMap.id !== SMASH_PREP_MAP_ID) {
+    return
+  }
+  const m = getLocalSmashLobbyMember(world)
+  const slot = normalizeArenaTeamSlot(m?.slot, world.smash.matchType, false)
+  const readyFlag = m?.ready === true ? 1 : 0
+  mpSendPvpPacket(ctx, 0, 'sm_slot', `${slot},${readyFlag},${world.player.heroId}`, true)
+}
+
+export function isSmashFriendly(
+  smash: SmashState,
+  a: SmashFighterState,
+  b: SmashFighterState
+): boolean {
+  return !isArenaTeamOpponents(smash.matchType, a.team, b.team)
+}
+
+function getSmashSpawnByRole(
+  matchType: PvpMatchType,
+  totalSlots: number,
+  slot: number,
+  team: SmashTeam,
+  teamOrderIdx: number
+): { readonly x: number; readonly y: number; readonly facing: 1 | -1 } {
+  if (matchType === 'team') {
+    if (team === 'red') {
+      const sp = teamOrderIdx % 2 === 0 ? SMASH_SPAWN_POSITIONS[0] : SMASH_SPAWN_POSITIONS[2]
+      return { x: totalSlots === 2 && teamOrderIdx === 0 ? 740 : sp.x, y: sp.y, facing: 1 }
+    }
+    if (team === 'blue') {
+      const sp = teamOrderIdx % 2 === 0 ? SMASH_SPAWN_POSITIONS[1] : SMASH_SPAWN_POSITIONS[3]
+      return { x: totalSlots === 2 && teamOrderIdx === 0 ? 1180 : sp.x, y: sp.y, facing: -1 }
+    }
+  }
+  const sp = SMASH_SPAWN_POSITIONS[slot % SMASH_SPAWN_POSITIONS.length]
+  return { x: totalSlots === 2 && slot === 0 ? 740 : sp.x, y: sp.y, facing: sp.facing }
+}
+
+export function getEffectiveSmashControllerPid(world: MapleWorld): number {
+  if (!world.smash.onlineMode || !isMultiplayerActive(world)) {
+    return world.mp.localPid
+  }
+  const inv = world.smash.inviterPid
+  if (inv > 0) {
+    if (inv === world.mp.localPid) return inv
+    const remotes = world.mp.remotes
+    for (let i = 0; i < remotes.length; i++) {
+      const r = remotes[i]
+      if (r.pid === inv && isSameInstancePeer(world, r)) {
+        return inv
+      }
+    }
+  }
+  return getMapHostPid(world)
+}
+
+export function isSmashController(world: MapleWorld): boolean {
+  if (!world.smash.onlineMode || !isMultiplayerActive(world)) return true
+  return getEffectiveSmashControllerPid(world) === world.mp.localPid
+}
+
+export function getSmashControllerName(world: MapleWorld): string {
+  const pid = getEffectiveSmashControllerPid(world)
+  if (pid <= 0) return '发起人'
+  const raw = findRosterMember(world.mp, pid)?.name ?? `P${pid}`
+  return truncateDisplayName(raw, 12)
+}
+
+function findRemoteByPid(world: MapleWorld, pid: number): RemotePlayerState | undefined {
+  const remotes = world.mp.remotes
+  for (let i = 0; i < remotes.length; i++) {
+    if (remotes[i].pid === pid && isSameInstancePeer(world, remotes[i])) {
+      return remotes[i]
+    }
+  }
+  return undefined
+}
+
+function findFighterByPid(smash: SmashState, pid: number): SmashFighterState | undefined {
+  for (let i = 0; i < smash.fighters.length; i++) {
+    if (smash.fighters[i].pid === pid) return smash.fighters[i]
+  }
+  return undefined
+}
+
+function getLocalSmashFighter(smash: SmashState): SmashFighterState | undefined {
+  for (let i = 0; i < smash.fighters.length; i++) {
+    if (smash.fighters[i].isPlayer) return smash.fighters[i]
+  }
+  return undefined
+}
+
+/** 打开「悬崖击飞大乱斗」入口（多人房间中允许选择邀请队友或单人练手，与决斗场一致） */
+export function openSmashEntry(ctx: WorldContext, enterSoloArena: () => void): void {
+  const { world } = ctx
+  if (world.currentMap.id !== SMASH_ARENA_MAP_ID) {
+    world.smash.returnMapId = world.currentMap.id
+    world.smash.returnX = world.player.x + world.player.w * 0.5
+    world.smash.returnGroundY = world.player.y + world.player.h
+  }
+  world.smash.hubOpen = false
+  if (!isMultiplayerActive(world)) {
+    world.smash.onlineMode = false
+    world.smash.inviterPid = 0
+    enterSoloArena()
+    return
+  }
+
+  world.openDialog({
+    id: 'smash_entry',
+    title: `悬崖击飞大乱斗（当前房间 ${world.mp.roster.length} 人）`,
+    message:
+      '选择要进入的对战方式：\n' +
+      '• 邀请队友混战：向全队发送集结邀请，2~4 名真人纯手搓混战（联机不带 AI）\n' +
+      '• 单人练手 / AI：仅自己进入裂空浮岛，与 1~3 名 AI 切磋',
+    tone: 'info',
+    closable: true,
+    defaultIdx: 0,
+    buttons: [
+      {
+        label: '★ 邀请队友混战',
+        tone: 'gold',
+        onConfirm: () => {
+          startPartyGather(
+            ctx,
+            `${SMASH_ARENA_MAP_ID}@${world.mp.localPid}`,
+            '悬崖击飞大乱斗',
+            false
+          )
+          return true
+        }
+      },
+      {
+        label: '◈ 单人练手 / AI',
+        tone: 'secondary',
+        onConfirm: () => {
+          world.smash.onlineMode = false
+          world.smash.inviterPid = 0
+          enterSoloArena()
+          return true
+        }
+      },
+      {
+        label: '取消',
+        tone: 'secondary',
+        onConfirm: () => true
+      }
+    ]
+  })
+}
+
+/** 集结进入悬崖乱斗前写入联机模式与发起人 PID */
+export function prepareSmashLobbyFromGather(ctx: WorldContext, inviterPid: number): void {
+  const { world } = ctx
+  if (world.currentMap.id !== SMASH_ARENA_MAP_ID) {
+    world.smash.returnMapId = world.currentMap.id
+    world.smash.returnX = world.player.x + world.player.w * 0.5
+    world.smash.returnGroundY = world.player.y + world.player.h
+  }
+  world.smash.hubOpen = false
+  world.smash.onlineMode = true
+  world.smash.inviterPid = inviterPid > 0 ? inviterPid : world.mp.localPid
+}
+
+/** 打开城镇「奇趣游艺大厅」弹窗，并互斥关闭其他面板 */
+export function openMinigameHub(ctx: WorldContext): void {
+  const { world } = ctx
+  world.upgradePanelOpen = false
+  world.enchantPanelOpen = false
+  world.expeditionPanelOpen = false
+  world.charPanelOpen = false
+  world.blessingPanelOpen = false
+  world.heroPanelOpen = false
+  world.guidePanelOpen = false
+  world.settingsPanelOpen = false
+  world.smash.hubOpen = true
+  world.modalGuardTimer = 0.22
+  world.playSfx('uiClick')
+}
+
+function applyBalancedTemplateToActor(actor: PlayerState, heroId: HeroId): void {
+  const stats = computeHeroStats(
+    heroId,
+    PVP_TEMPLATE.LEVEL,
+    PVP_TEMPLATE.WEAPON_LV,
+    PVP_TEMPLATE.ARMOR_LV
+  )
+  const heroBonuses = getHeroKit(heroId).hooks.getStatBonuses?.(actor)
+  actor.level = PVP_TEMPLATE.LEVEL
+  actor.combatLevel = PVP_TEMPLATE.LEVEL
+  actor.weaponLv = PVP_TEMPLATE.WEAPON_LV
+  actor.armorLv = PVP_TEMPLATE.ARMOR_LV
+  actor.equippedWeaponId = getDefaultWeaponForHero(heroId).id
+  actor.atk = stats.atk
+  actor.crit = Math.max(0, stats.crit + (heroBonuses?.critBonus ?? 0))
+  actor.critResist = clamp(stats.critResist + (heroBonuses?.critResistBonus ?? 0), 0, 0.9)
+  actor.critMult = stats.critMult + (heroBonuses?.critMultBonus ?? 0)
+  actor.atkCapBonus = Math.max(0, stats.atkCapBonus + (heroBonuses?.atkCapBonus ?? 0))
+  actor.atkSpeed = stats.atkSpeed + (heroBonuses?.atkSpeedBonus ?? 0)
+  actor.def = stats.def + (heroBonuses?.defBonus ?? 0)
+  actor.moveSpeed = stats.moveSpeed
+  actor.attackW = stats.attackW
+  actor.maxTargets = stats.maxTargets
+  actor.maxHp = Math.max(1, stats.maxHp)
+  actor.hp = actor.maxHp
+}
+
+function createSmashAiActor(
+  heroId: HeroId,
+  x: number,
+  groundY: number,
+  facing: 1 | -1
+): PlayerState {
+  const hero = getHeroProto(heroId)
+  const starter = getDefaultWeaponForHero(heroId)
+  const actor: PlayerState = {
+    heroId,
+    heroName: hero.name,
+    x: x - hero.w * 0.5,
+    y: groundY - hero.h,
+    w: hero.w,
+    h: hero.h,
+    vx: 0,
+    vy: 0,
+    facing,
+    grounded: true,
+    standingOneWay: groundY < SMASH_MAIN_ISLAND.Y,
+    jumpsLeft: 2,
+    dropThroughTimer: 0,
+    invulnTimer: 0,
+    hurtBlinkTimer: 0,
+    knockbackTimer: 0,
+    guardBlockCd: 0,
+    guardHitTimer: 0,
+    attackCd: 0,
+    sp: SP_CONFIG.INITIAL_SP,
+    maxSp: SP_CONFIG.MAX_SP,
+    stamina: STAMINA_CONFIG.MAX_STAMINA,
+    maxStamina: STAMINA_CONFIG.MAX_STAMINA,
+    staminaRegenDelay: 0,
+    dodgeCd: 0,
+    riptideTimer: 0,
+    suppressCdTimer: 0,
+    actionState: 'idle',
+    actionTime: 0,
+    comboChainContext: 0,
+    postLightWindow: 0,
+    heroRuntime: getHeroKit(heroId).hooks.createRuntimeState(),
+    bufferedInput: '',
+    bufferTimer: 0,
+    firedHitMask: {},
+    ultBaseFacing: facing,
+    ultDirs: [1, 1, 1],
+    trailSamples: [],
+    trailAccum: 0,
+    level: PVP_TEMPLATE.LEVEL,
+    combatLevel: PVP_TEMPLATE.LEVEL,
+    exp: 0,
+    nextExp: 1,
+    hp: hero.baseHp,
+    maxHp: hero.baseHp,
+    atk: hero.baseAtk,
+    def: hero.baseDef,
+    crit: hero.baseCrit,
+    critResist: hero.baseCritResist ?? CONFIG.PLAYER.BASE_CRIT_RESIST,
+    critMult: hero.baseCritMult ?? CONFIG.PLAYER.CRIT_MULT,
+    atkCapBonus: 0,
+    atkSpeed: 1,
+    moveSpeed: hero.moveSpeed,
+    attackW: hero.attackW,
+    maxTargets: hero.maxTargets,
+    coins: 0,
+    stones: 0,
+    protectStones: { 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0 },
+    upgradeScrolls: { 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0 },
+    equippedWeaponId: starter.id,
+    equippedWeaponUid: 0,
+    weaponLvs: { [starter.id]: PVP_TEMPLATE.WEAPON_LV },
+    weaponLv: PVP_TEMPLATE.WEAPON_LV,
+    weaponPrefixId: 0,
+    weaponSuffixId: 0,
+    armorLv: PVP_TEMPLATE.ARMOR_LV,
+    armorPrefixId: 0,
+    armorSuffixId: 0
+  }
+  applyBalancedTemplateToActor(actor, heroId)
+  return actor
+}
+
+function buildSmashProxyProto(
+  heroId: HeroId,
+  label: string,
+  maxHp: number,
+  def: number,
+  critResist: number
+): MonsterProto {
+  const hero = getHeroProto(heroId)
+  return {
+    id: `smash_proxy_${heroId}`,
+    name: label,
+    w: hero.w,
+    h: hero.h,
+    hp: maxHp,
+    atk: 0,
+    def,
+    critResist,
+    speed: 0,
+    coinMin: 0,
+    coinMax: 0,
+    stoneChance: 0,
+    exp: 0,
+    isBoss: false,
+    smashTarget: true,
+    fallbackColor: [120, 200, 255, 255],
+    parts: DUMMY_PROXY_PARTS
+  }
+}
+
+function clearSmashArenaEntities(world: MapleWorld): void {
+  for (let i = world.monsters.length - 1; i >= 0; i--) {
+    if (world.monsters[i].proto.smashTarget === true) {
+      world.monsters.splice(i, 1)
+    }
+  }
+  world.waves = world.waves.filter((w) => w.smashOwnerSlot === undefined)
+  world.heroProjectiles = world.heroProjectiles.filter((p) => p.smashOwnerSlot === undefined)
+  world.heroFields = world.heroFields.filter((f) => f.ownerSlot < 0)
+}
+
+function pickAiHeroes(count: number, occupiedHeroes: readonly HeroId[]): HeroId[] {
+  const others: HeroId[] = []
+  for (let i = 0; i < PLAYABLE_HERO_IDS.length; i++) {
+    if (occupiedHeroes.indexOf(PLAYABLE_HERO_IDS[i]) < 0) {
+      others.push(PLAYABLE_HERO_IDS[i])
+    }
+  }
+  const pool: HeroId[] = [...others, ...PLAYABLE_HERO_IDS]
+  const res: HeroId[] = []
+  for (let i = 0; i < count; i++) {
+    res.push(pool[i % pool.length])
+  }
+  return res
+}
+
+function createFighterEntry(
+  slot: number,
+  isPlayer: boolean,
+  heroId: HeroId,
+  name: string,
+  maxStocks: number,
+  actor?: PlayerState,
+  proxyUid?: number,
+  pid?: number,
+  isRemote = false,
+  team: SmashTeam = 'ffa'
+): SmashFighterState {
+  const entry: SmashFighterState = {
+    slot,
+    isPlayer,
+    isRemote,
+    team,
+    heroId,
+    name,
+    stocks: maxStocks,
+    maxStocks,
+    knockPct: 0,
+    maxKnockPct: 0,
+    kos: 0,
+    deaths: 0,
+    alive: true,
+    respawnTimer: 0,
+    respawnInvulnTimer: 0,
+    galeBuffTimer: 0,
+    lastAttackerSlot: -1,
+    lastHitTime: -100,
+    guardStamina: SMASH_MATCH.GUARD_MAX_STAMINA,
+    guardRegenDelay: 0,
+    guardBrokenTimer: 0,
+    guardPerfectLatch: false,
+    dodgeChainCount: 0,
+    dodgeChainResetTimer: 0,
+    riptideTimer: 0,
+    eliminatedOrder: 0,
+    thinkTimer: 0,
+    atkCdTimer: 0.25 + slot * 0.12,
+    skillHoldTimer: 0,
+    strafeDir: 0,
+    strafeTimer: 0,
+    jumpCdTimer: 0,
+    dropPlatTimer: 0,
+    evadeCdTimer: 0,
+    targetSlot: 0,
+    pendingCombo: []
+  }
+  if (actor !== undefined) entry.actor = actor
+  if (proxyUid !== undefined) entry.proxyUid = proxyUid
+  if (pid !== undefined) entry.pid = pid
+  return entry
+}
+
+function resetPlayerForSmash(
+  world: MapleWorld,
+  x: number,
+  groundY: number,
+  facing: 1 | -1 = 1
+): void {
+  const p = world.player
+  p.x = x - p.w * 0.5
+  p.y = groundY - p.h
+  p.vx = 0
+  p.vy = 0
+  p.facing = facing
+  p.grounded = true
+  p.standingOneWay = false
+  p.jumpsLeft = 2
+  p.knockbackTimer = 0
+  p.hurtBlinkTimer = 0
+  p.invulnTimer = 0.5
+  p.actionState = 'idle'
+  p.actionTime = 0
+  p.bufferedInput = ''
+  p.bufferTimer = 0
+  p.trailSamples.length = 0
+  p.suppressCdTimer = 0
+  p.stamina = STAMINA_CONFIG.MAX_STAMINA
+  p.staminaRegenDelay = 0
+  p.dodgeCd = 0
+  p.riptideTimer = 0
+  recalcPlayerStats(p, true, world)
+  p.sp = SP_CONFIG.INITIAL_SP
+  world.playerDead = false
+  world.prevPlayerX = p.x
+  world.prevPlayerY = p.y
+}
+
+function createSmashProxyEntity(
+  ctx: WorldContext,
+  slot: number,
+  heroId: HeroId,
+  label: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  facing: 1 | -1,
+  grounded: boolean
+): MonsterEntity | undefined {
+  const { world } = ctx
+  const plat = world.currentMap.platforms[0]
+  if (plat === undefined) return undefined
+  const stats = computeHeroStats(
+    heroId,
+    PVP_TEMPLATE.LEVEL,
+    PVP_TEMPLATE.WEAPON_LV,
+    PVP_TEMPLATE.ARMOR_LV
+  )
+  const proto = buildSmashProxyProto(
+    heroId,
+    label,
+    Math.max(1, stats.maxHp),
+    stats.def,
+    stats.critResist
+  )
+  const uid = ctx.allocUid()
+  const proxy = createFighterProxyMonster(
+    uid,
+    proto,
+    plat,
+    x,
+    y,
+    w,
+    h,
+    facing,
+    grounded,
+    proto.hp,
+    proto.hp,
+    { smashSlot: slot }
+  )
+  world.monsters.push(proxy)
+  return proxy
+}
+
+function syncSmashProxies(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  const wantedSlots: Record<number, boolean> = {}
+  const localFighter = getLocalSmashFighter(smash)
+
+  for (let i = 0; i < smash.fighters.length; i++) {
+    const f = smash.fighters[i]
+    if (f.isPlayer) continue
+    if (localFighter !== undefined && isSmashFriendly(smash, localFighter, f)) {
+      const allyProxy = findProxyBySlot(world, f.slot)
+      if (allyProxy !== undefined) {
+        allyProxy.x = -9999
+        allyProxy.y = -9999
+      }
+      continue
+    }
+    wantedSlots[f.slot] = true
+    let proxy = findProxyBySlot(world, f.slot)
+
+    if (f.isRemote && f.pid !== undefined) {
+      const r = findRemoteByPid(world, f.pid)
+      if (!f.alive || r === undefined) {
+        if (proxy !== undefined) {
+          proxy.x = -9999
+          proxy.y = -9999
+        }
+        continue
+      }
+      if (proxy === undefined) {
+        proxy = createSmashProxyEntity(
+          ctx,
+          f.slot,
+          f.heroId,
+          f.name,
+          r.x,
+          r.y,
+          r.w,
+          r.h,
+          r.facing,
+          r.grounded
+        )
+        if (proxy !== undefined) f.proxyUid = proxy.uid
+      }
+      if (proxy !== undefined) {
+        proxy.x = r.x
+        proxy.y = r.y
+        proxy.w = r.w
+        proxy.h = r.h
+        proxy.dir = r.facing
+        proxy.grounded = r.grounded
+        proxy.vx = r.vx
+        proxy.vy = r.vy
+        proxy.hp = proxy.maxHp
+      }
+    } else if (f.actor !== undefined) {
+      const a = f.actor
+      if (!f.alive) {
+        if (proxy !== undefined) {
+          proxy.x = -9999
+          proxy.y = -9999
+        }
+        continue
+      }
+      if (proxy === undefined) {
+        proxy = createSmashProxyEntity(
+          ctx,
+          f.slot,
+          f.heroId,
+          f.name,
+          a.x,
+          a.y,
+          a.w,
+          a.h,
+          a.facing,
+          a.grounded
+        )
+        if (proxy !== undefined) f.proxyUid = proxy.uid
+      }
+      if (proxy !== undefined) {
+        proxy.x = a.x
+        proxy.y = a.y
+        proxy.w = a.w
+        proxy.h = a.h
+        proxy.dir = a.facing
+        proxy.grounded = a.grounded
+        proxy.vx = a.vx
+        proxy.vy = a.vy
+        proxy.hp = proxy.maxHp
+      }
+    }
+  }
+
+  for (let i = world.monsters.length - 1; i >= 0; i--) {
+    const m = world.monsters[i]
+    if (m.proto.smashTarget === true && (m.smashSlot === undefined || !wantedSlots[m.smashSlot])) {
+      world.monsters.splice(i, 1)
+    }
+  }
+}
+
+function cleanFieldText(raw: string): string {
+  return raw.split('|').join(' ').split(';').join(' ').split(',').join(' ')
+}
+
+function broadcastSmashConfig(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (!smash.onlineMode || !isMultiplayerActive(world) || !isSmashController(world)) return
+  const mParts: string[] = []
+  for (let i = 0; i < smash.lobbyMembers.length; i++) {
+    const m = smash.lobbyMembers[i]
+    mParts.push(`${m.pid},${m.slot},${m.ready ? 1 : 0},${m.heroId}`)
+  }
+  mpSendPvpPacket(
+    ctx,
+    0,
+    'sm_cfg',
+    `${smash.totalSlots}|${smash.maxStocks}|${smash.difficulty}|${smash.inviterPid}|${smash.matchType}|${mParts.join(';')}`,
+    true
+  )
+}
+
+function broadcastSmashState(ctx: WorldContext, urgent = false): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (!smash.onlineMode || !isMultiplayerActive(world) || !isSmashController(world)) return
+
+  const fParts: string[] = []
+  for (let i = 0; i < smash.fighters.length; i++) {
+    const f = smash.fighters[i]
+    fParts.push(
+      `${f.slot},${f.pid ?? 0},${f.heroId},${cleanFieldText(f.name)},${f.stocks},${f.maxStocks},` +
+        `${Math.round(f.knockPct)},${Math.round(f.maxKnockPct)},${f.kos},${f.deaths},${f.alive ? 1 : 0},` +
+        `${Math.round(f.respawnTimer * 100)},${Math.round(f.respawnInvulnTimer * 100)},` +
+        `${Math.round(f.galeBuffTimer * 100)},${f.lastAttackerSlot},${f.eliminatedOrder},${f.team}`
+    )
+  }
+  const oParts: string[] = []
+  for (let i = 0; i < smash.orbs.length; i++) {
+    const o = smash.orbs[i]
+    oParts.push(
+      `${o.id},${o.kind},${Math.round(o.x)},${Math.round(o.y)},${Math.round(o.ttl * 100)}`
+    )
+  }
+
+  const timerVal = smash.phase === 'match_end' ? smash.returnLobbyTimer : smash.countdownTimer
+  const payload =
+    `${smash.phase}|${Math.round(timerVal * 100)}|${Math.round(smash.matchTimer * 100)}|` +
+    `${smash.winnerSlot}|${smash.totalSlots}|${smash.maxStocks}|${smash.difficulty}|${smash.inviterPid}|` +
+    `${cleanFieldText(smash.koBannerText)}|${fParts.join(';')}|${oParts.join(';')}|` +
+    `${smash.matchType}|${smash.winnerTeam}`
+  mpSendPvpPacket(ctx, 0, 'sm_st', payload, urgent)
+}
+
+function setupSmashMatch(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  const p = world.player
+  const plat = world.currentMap.platforms[0]
+  if (plat === undefined) return
+
+  const isOnline = smash.onlineMode && isMultiplayerActive(world)
+  const onlineHumanPids = isOnline ? getSmashHumanPids(world) : []
+  if (isOnline && onlineHumanPids.length < 2) {
+    world.playSfx('uiError')
+    world.showToast('联机模式至少需要 2 名真人入场，可等待队友或走单人入口与 AI 练手', 'warn', 2.6)
+    return
+  }
+  if (isOnline) {
+    syncSmashLobbyMembers(world)
+    if (smash.matchType === 'team') {
+      let redCount = 0
+      let blueCount = 0
+      for (let i = 0; i < onlineHumanPids.length; i++) {
+        const m = findSmashLobbyMember(smash, onlineHumanPids[i])
+        if (m?.slot === 'blue') blueCount += 1
+        else redCount += 1
+      }
+      if (redCount <= 0 || blueCount <= 0) {
+        world.playSfx('uiError')
+        world.showToast('组队模式需要红队和蓝队至少各有 1 人', 'warn', 2.4)
+        if (smash.phase !== 'lobby') returnToSmashLobby(ctx)
+        return
+      }
+    }
+  }
+
+  clearSmashArenaEntities(world)
+  claimedOrbIds = {}
+  smash.orbs = []
+  smash.springs = createDefaultSprings()
+  smash.orbSpawnTimer = 10
+  smash.nextOrbId = 1
+  smash.nextElimOrder = 1
+  smash.winnerSlot = -1
+  smash.winnerTeam = ''
+  smash.koBannerText = ''
+  smash.koBannerTimer = 0
+  smash.matchTimer = SMASH_MATCH.DURATION_SEC
+  smash.countdownTimer = SMASH_MATCH.COUNTDOWN_SEC
+  smash.rulesOpen = false
+  smash.phase = 'countdown'
+  smash.syncAccum = 0
+
+  const pHero: HeroId = isHeroId(p.heroId) ? p.heroId : 'tartaglia'
+  const fighters: SmashFighterState[] = []
+  const occupiedHeroes: HeroId[] = []
+  let redCountSoFar = 0
+  let blueCountSoFar = 0
+
+  if (!isOnline) {
+    const total = clamp(smash.totalSlots, 2, 4) as 2 | 3 | 4
+    smash.totalSlots = total
+    smash.aiCount = (total - 1) as 0 | 1 | 2 | 3
+    const pTeam: SmashTeam = smash.matchType === 'team' ? 'red' : 'ffa'
+    const pSp = getSmashSpawnByRole(smash.matchType, total, 0, pTeam, 0)
+    if (pTeam === 'red') redCountSoFar += 1
+    resetPlayerForSmash(world, pSp.x, pSp.y, pSp.facing)
+    fighters.push(
+      createFighterEntry(
+        0,
+        true,
+        pHero,
+        `玩家·${getHeroProto(pHero).name}`,
+        smash.maxStocks,
+        undefined,
+        undefined,
+        world.mp.localPid > 0 ? world.mp.localPid : undefined,
+        false,
+        pTeam
+      )
+    )
+    occupiedHeroes.push(pHero)
+  } else {
+    const humanPids = onlineHumanPids
+    const total = clamp(humanPids.length, 2, 4) as 2 | 3 | 4
+    smash.totalSlots = total
+    smash.aiCount = 0
+
+    for (let i = 0; i < humanPids.length; i++) {
+      const pid = humanPids[i]
+      const isLocal = pid === world.mp.localPid
+      const r = isLocal ? undefined : findRemoteByPid(world, pid)
+      const member = findSmashLobbyMember(smash, pid)
+      const rawHid = isLocal ? pHero : r?.heroId
+      const hid: HeroId = isHeroId(rawHid) ? rawHid : 'tartaglia'
+      const rawName = isLocal
+        ? (findRosterMember(world.mp, pid)?.name ?? '')
+        : (r?.name ?? findRosterMember(world.mp, pid)?.name ?? '')
+      const label =
+        rawName !== ''
+          ? truncateDisplayName(rawName, 10)
+          : isLocal
+            ? `玩家·${getHeroProto(hid).name}`
+            : `P${pid}`
+      const team: SmashTeam =
+        smash.matchType === 'team' ? (member?.slot === 'blue' ? 'blue' : 'red') : 'ffa'
+      const teamIdx = team === 'red' ? redCountSoFar : team === 'blue' ? blueCountSoFar : i
+      if (team === 'red') redCountSoFar += 1
+      else if (team === 'blue') blueCountSoFar += 1
+      if (isLocal) {
+        const sp = getSmashSpawnByRole(smash.matchType, total, i, team, teamIdx)
+        resetPlayerForSmash(world, sp.x, sp.y, sp.facing)
+      }
+      fighters.push(
+        createFighterEntry(
+          i,
+          isLocal,
+          hid,
+          label,
+          smash.maxStocks,
+          undefined,
+          undefined,
+          pid,
+          !isLocal,
+          team
+        )
+      )
+      occupiedHeroes.push(hid)
+    }
+  }
+
+  const aiHeroes = pickAiHeroes(smash.aiCount, occupiedHeroes)
+  const humanCount = fighters.length
+  for (let i = 0; i < aiHeroes.length; i++) {
+    const slot = humanCount + i
+    const hid = aiHeroes[i]
+    const team: SmashTeam = smash.matchType === 'team' ? (slot % 2 === 0 ? 'red' : 'blue') : 'ffa'
+    const teamIdx = team === 'red' ? redCountSoFar : team === 'blue' ? blueCountSoFar : slot
+    if (team === 'red') redCountSoFar += 1
+    else if (team === 'blue') blueCountSoFar += 1
+    const sp = getSmashSpawnByRole(smash.matchType, smash.totalSlots, slot, team, teamIdx)
+    const actor = createSmashAiActor(hid, sp.x, sp.y, sp.facing)
+    const label = `AI${i + 1}·${getHeroProto(hid).name}`
+    const proxy = createSmashProxyEntity(
+      ctx,
+      slot,
+      hid,
+      label,
+      actor.x,
+      actor.y,
+      actor.w,
+      actor.h,
+      actor.facing,
+      actor.grounded
+    )
+    fighters.push(
+      createFighterEntry(
+        slot,
+        false,
+        hid,
+        label,
+        smash.maxStocks,
+        actor,
+        proxy?.uid,
+        undefined,
+        false,
+        team
+      )
+    )
+  }
+
+  smash.fighters = fighters
+  syncSmashProxies(ctx)
+  mpBroadcastPlayerState(ctx, 'p', true)
+  broadcastSmashState(ctx, true)
+  world.playSfx('uiClick')
+}
+
+export function smashOnMapLoaded(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (world.currentMap.id === SMASH_PREP_MAP_ID) {
+    smash.hubOpen = false
+    smash.rulesOpen = false
+    smash.winnerTeam = ''
+    smash.orbs = []
+    smash.springs = []
+    smash.fighters = []
+    smash.lobbyMembers = []
+    smash.syncAccum = 0
+    clearSmashArenaEntities(world)
+    claimedOrbIds = {}
+    resetPlayerForSmash(world, 800, 560)
+
+    if (isMultiplayerActive(world)) {
+      smash.onlineMode = true
+      smash.phase = 'none'
+      smash.prepSparring = true
+      smash.prepCountdownTimer = SMASH_PREP_COUNTDOWN_SEC
+      smash.aiCount = 0
+      syncSmashPrepFighters(ctx)
+      smash.totalSlots = clamp(smash.lobbyMembers.length, 2, 4) as 2 | 3 | 4
+      sendLocalSmashSlot(ctx)
+      if (isSmashController(world)) {
+        broadcastSmashConfig(ctx)
+        mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, true)
+      } else {
+        mpSendPvpPacket(ctx, getEffectiveSmashControllerPid(world), 'sm_req', '1', true)
+      }
+      world.showToast('已进入备战大厅！30秒后正式开战，可切角、看规则、与对手热身对打', 'info', 3.4)
+    } else {
+      smash.onlineMode = false
+      smash.inviterPid = 0
+      smash.prepSparring = false
+      smash.prepCountdownTimer = 0
+      smash.phase = 'lobby'
+      smash.lobbyTab = 'config'
+      smash.totalSlots = clamp(smash.totalSlots, 2, 4) as 2 | 3 | 4
+      smash.aiCount = (smash.totalSlots - 1) as 0 | 1 | 2 | 3
+      world.showToast('欢迎来到悬崖大乱斗！可配置 AI 对战，或关闭弹窗在备战区热身', 'info', 3.0)
+    }
+    return
+  }
+
+  if (world.currentMap.id === SMASH_ARENA_MAP_ID) {
+    const fromPrep = smash.prepSparring
+    smash.hubOpen = false
+    smash.prepSparring = false
+    smash.prepCountdownTimer = 0
+    smash.lobbyTab = 'config'
+    smash.rulesOpen = false
+    smash.winnerTeam = ''
+    smash.orbs = []
+    smash.springs = createDefaultSprings()
+    smash.fighters = []
+    smash.syncAccum = 0
+    clearSmashArenaEntities(world)
+    claimedOrbIds = {}
+    resetPlayerForSmash(world, SMASH_MAIN_ISLAND.CENTER_X, SMASH_MAIN_ISLAND.Y)
+
+    if (smash.onlineMode && isMultiplayerActive(world)) {
+      syncSmashLobbyMembers(world)
+      const humans = getSmashHumanPids(world).length
+      smash.totalSlots = clamp(humans, 2, 4) as 2 | 3 | 4
+      smash.aiCount = 0
+      sendLocalSmashSlot(ctx)
+      if (fromPrep) {
+        if (isSmashController(world)) {
+          setupSmashMatch(ctx)
+        } else {
+          smash.phase = 'countdown'
+          smash.countdownTimer = SMASH_MATCH.COUNTDOWN_SEC
+        }
+      } else {
+        smash.phase = 'lobby'
+        if (isSmashController(world)) {
+          broadcastSmashConfig(ctx)
+        } else {
+          mpSendPvpPacket(ctx, getEffectiveSmashControllerPid(world), 'sm_req', '1', true)
+        }
+      }
+    } else {
+      smash.onlineMode = false
+      smash.inviterPid = 0
+      smash.totalSlots = clamp(smash.totalSlots, 2, 4) as 2 | 3 | 4
+      smash.aiCount = (smash.totalSlots - 1) as 0 | 1 | 2 | 3
+      setupSmashMatch(ctx)
+    }
+    return
+  }
+
+  if (smash.phase !== 'none' || smash.onlineMode || smash.prepSparring) {
+    smash.phase = 'none'
+    smash.onlineMode = false
+    smash.prepSparring = false
+    smash.prepCountdownTimer = 0
+    smash.inviterPid = 0
+    smash.rulesOpen = false
+    smash.fighters = []
+    smash.lobbyMembers = []
+    smash.winnerTeam = ''
+    smash.orbs = []
+    recalcPlayerStats(world.player, world.currentMap.isSafeZone, world)
+  }
+}
+
+function returnToSmashLobby(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  clearSmashArenaEntities(world)
+  claimedOrbIds = {}
+  smash.orbs = []
+  smash.phase = 'lobby'
+  smash.lobbyTab = 'config'
+  smash.rulesOpen = false
+  smash.returnLobbyTimer = 0
+  smash.winnerTeam = ''
+  for (let i = 0; i < smash.lobbyMembers.length; i++) {
+    smash.lobbyMembers[i].ready = false
+  }
+  if (smash.onlineMode && isMultiplayerActive(world)) {
+    syncSmashLobbyMembers(world)
+  }
+  resetPlayerForSmash(world, SMASH_MAIN_ISLAND.CENTER_X, SMASH_MAIN_ISLAND.Y)
+  broadcastSmashConfig(ctx)
+  broadcastSmashState(ctx, true)
+  world.playSfx('uiClick')
+}
+
+export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelAction): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (action.type === 'close_hub') {
+    smash.hubOpen = false
+    world.playSfx('uiClick')
+    return
+  }
+  if (action.type === 'set_lobby_tab') {
+    smash.lobbyTab = action.tab
+    world.playSfx('uiClick')
+    return
+  }
+  if (action.type === 'toggle_rules') {
+    smash.rulesOpen = action.open
+    world.playSfx('uiClick')
+    return
+  }
+
+  const isOnline = smash.onlineMode && isMultiplayerActive(world)
+
+  if (action.type === 'switch_hero') {
+    if (smash.phase !== 'lobby' && !smash.prepSparring) return
+    if (isOnline) {
+      const busy = world.player.actionState !== 'idle' && world.player.actionState !== 'run'
+      if (busy) {
+        world.playSfx('uiError')
+        return
+      }
+      world.switchHero()
+      recalcPlayerStats(world.player, true, world)
+      const localM = getLocalSmashLobbyMember(world)
+      if (localM !== undefined) {
+        localM.heroId = world.player.heroId as HeroId
+      }
+      sendLocalSmashSlot(ctx)
+      if (isSmashController(world)) broadcastSmashConfig(ctx)
+      return
+    }
+    const busy = world.player.actionState !== 'idle' && world.player.actionState !== 'run'
+    if (busy) {
+      world.playSfx('uiError')
+      return
+    }
+    world.switchHero()
+    recalcPlayerStats(world.player, true, world)
+    return
+  }
+
+  if (action.type === 'toggle_ready') {
+    if (smash.phase !== 'lobby' || !isOnline) return
+    const localM = getLocalSmashLobbyMember(world)
+    if (localM === undefined) return
+    localM.ready = !localM.ready
+    world.playSfx('uiClick')
+    sendLocalSmashSlot(ctx)
+    if (isSmashController(world)) broadcastSmashConfig(ctx)
+    return
+  }
+
+  if (action.type === 'join_red' || action.type === 'join_blue') {
+    if (smash.phase !== 'lobby' || !isOnline || smash.matchType !== 'team') return
+    const localM = getLocalSmashLobbyMember(world)
+    if (localM === undefined) return
+    const nextSlot = action.type === 'join_red' ? 'red' : 'blue'
+    if (localM.slot !== nextSlot) {
+      localM.slot = nextSlot
+      localM.ready = false
+      world.playSfx('uiClick')
+      sendLocalSmashSlot(ctx)
+      if (isSmashController(world)) broadcastSmashConfig(ctx)
+    }
+    return
+  }
+
+  if (action.type === 'open_lobby') {
+    if (world.currentMap.id === SMASH_PREP_MAP_ID && !isOnline) {
+      smash.phase = smash.phase === 'lobby' ? 'none' : 'lobby'
+      world.playSfx('uiClick')
+      return
+    }
+    if (isOnline) {
+      if (!isSmashController(world)) {
+        mpSendPvpPacket(ctx, getEffectiveSmashControllerPid(world), 'sm_ret', '1', true)
+        world.playSfx('uiClick')
+        world.showToast('已请求全员返回备战大厅...', 'info', 2.0)
+        return
+      }
+      mpSendPvpPacket(ctx, 0, 'sm_ret_prep', '1', true)
+      ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
+      return
+    }
+    ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
+    return
+  }
+
+  if (
+    action.type === 'set_ai_count' ||
+    action.type === 'set_total_slots' ||
+    action.type === 'set_stocks' ||
+    action.type === 'set_difficulty' ||
+    action.type === 'toggle_match_type' ||
+    action.type === 'start_match' ||
+    action.type === 'restart_match'
+  ) {
+    if (!isSmashController(world)) {
+      world.playSfx('uiError')
+      world.showToast(
+        `只有发起人「${getSmashControllerName(world)}」可以修改配置与开战`,
+        'warn',
+        2.2
+      )
+      return
+    }
+  }
+
+  if (action.type === 'toggle_match_type') {
+    smash.matchType = smash.matchType === 'team' ? 'ffa' : 'team'
+    if (isOnline) {
+      reassignMembersForMatchType(smash.lobbyMembers, smash.matchType, true)
+      broadcastSmashConfig(ctx)
+      world.showToast(
+        `已切换为【${getPvpMatchTypeLabel(smash.matchType)}模式】，请重新准备`,
+        'info',
+        2.0
+      )
+    }
+    world.playSfx('uiClick')
+    return
+  }
+
+  if (action.type === 'set_ai_count') {
+    if (isOnline) {
+      world.playSfx('uiError')
+      world.showToast('联机模式为纯真人乱斗（不带 AI），按入场人数自动开战', 'info', 2.0)
+      return
+    }
+    const total = clamp(action.count + 1, 2, 4) as 2 | 3 | 4
+    smash.totalSlots = total
+    smash.aiCount = (total - 1) as 0 | 1 | 2 | 3
+    broadcastSmashConfig(ctx)
+    world.playSfx('uiClick')
+    return
+  }
+  if (action.type === 'set_total_slots') {
+    if (isOnline) {
+      world.playSfx('uiError')
+      world.showToast('联机模式为纯真人乱斗（不带 AI），按入场人数自动开战', 'info', 2.0)
+      return
+    }
+    smash.totalSlots = action.total
+    smash.aiCount = (action.total - 1) as 0 | 1 | 2 | 3
+    broadcastSmashConfig(ctx)
+    world.playSfx('uiClick')
+    return
+  }
+  if (action.type === 'set_stocks') {
+    smash.maxStocks = action.stocks
+    if (isOnline) {
+      for (let i = 0; i < smash.lobbyMembers.length; i++) {
+        smash.lobbyMembers[i].ready = false
+      }
+    }
+    broadcastSmashConfig(ctx)
+    world.playSfx('uiClick')
+    return
+  }
+  if (action.type === 'set_difficulty') {
+    if (isOnline) {
+      world.playSfx('uiError')
+      world.showToast('联机模式为纯真人乱斗（不带 AI），按入场人数自动开战', 'info', 2.0)
+      return
+    }
+    smash.difficulty = action.difficulty
+    broadcastSmashConfig(ctx)
+    world.playSfx('uiClick')
+    return
+  }
+  if (action.type === 'start_match') {
+    if (world.currentMap.id === SMASH_PREP_MAP_ID) {
+      if (isOnline) {
+        mpSendPvpPacket(ctx, 0, 'sm_go', `${world.mp.instanceId}`, true)
+      }
+      ctx.requestMapLoad?.(SMASH_ARENA_MAP_ID, 960, 560)
+      return
+    }
+    if (isOnline && smash.phase === 'lobby') {
+      const reason = getSmashStartBlockReason(world)
+      if (reason !== '') {
+        world.playSfx('uiError')
+        world.showToast(reason, 'warn', 2.2)
+        return
+      }
+    }
+    setupSmashMatch(ctx)
+    return
+  }
+  if (action.type === 'restart_match') {
+    setupSmashMatch(ctx)
+  }
+}
+
+function getFighterBySlot(smash: SmashState, slot: number): SmashFighterState | undefined {
+  for (let i = 0; i < smash.fighters.length; i++) {
+    if (smash.fighters[i].slot === slot) return smash.fighters[i]
+  }
+  return undefined
+}
+
+function getFighterActor(world: MapleWorld, f: SmashFighterState): PlayerState | undefined {
+  return f.isPlayer ? world.player : f.actor
+}
+
+function getFighterHitBox(
+  world: MapleWorld,
+  f: SmashFighterState
+): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | undefined {
+  if (f.isPlayer) return world.player
+  if (f.isRemote && f.pid !== undefined) return findRemoteByPid(world, f.pid)
+  return f.actor
+}
+
+function findProxyBySlot(world: MapleWorld, slot: number): MonsterEntity | undefined {
+  for (let i = 0; i < world.monsters.length; i++) {
+    const m = world.monsters[i]
+    if (m.proto.smashTarget === true && m.smashSlot === slot) return m
+  }
+  return undefined
+}
+
+let nextSmashDmgSeq = 0
+const seenSmashDmgSeqs: Record<number, number[]> = {}
+
+function emitLocalSmashDmgAck(
+  ctx: WorldContext,
+  attackerPid: number,
+  victimSlot: number,
+  attackerSlot: number,
+  victim: SmashFighterState,
+  res: {
+    readonly hitResult: 0 | 1 | 2
+    readonly delta: number
+    readonly blocked: boolean
+    readonly guardBreak: boolean
+  },
+  actor: PlayerState,
+  hitSeq = 0
+): void {
+  const { world } = ctx
+  if (victim.isPlayer && victim.alive) {
+    mpBroadcastPlayerState(ctx, 'p', true)
+  }
+  nextSmashDmgSeq += 1
+  const ackStunCs = Math.max(0, Math.round(actor.knockbackTimer * 100))
+  const ackPSeq = world.mp.localPSeq
+  const payload =
+    `${victimSlot},${attackerSlot},${Math.round(victim.knockPct)},${Math.round(victim.maxKnockPct)},` +
+    `${res.delta},${res.hitResult === 2 ? 1 : 0},${res.blocked ? 1 : 0},${res.guardBreak ? 1 : 0},` +
+    `${Math.round(actor.x)},${Math.round(actor.y)},${Math.round(actor.vx)},${Math.round(actor.vy)},` +
+    `${actor.grounded ? 1 : 0},${actor.actionState},${ackStunCs},${ackPSeq},${hitSeq},${nextSmashDmgSeq}`
+  mpSendSmashDmgPacket(ctx, attackerPid, payload)
+}
+
+function resolveIncomingHitOnActor(
+  ctx: WorldContext,
+  attackerSlot: number,
+  atkHeroId: HeroId,
+  atkStats: {
+    readonly atk: number
+    readonly crit: number
+    readonly critMult: number
+    readonly atkCapBonus: number
+  },
+  atkCx: number,
+  atkActorForSp: PlayerState | undefined,
+  hasGale: boolean,
+  defender: SmashFighterState,
+  defActor: PlayerState,
+  moveKey: string,
+  mult: number,
+  knockX: number,
+  knockDir: 1 | -1,
+  launchY: number,
+  sourceKind: string,
+  forceCrit = false,
+  isMultiHit = false
+): {
+  readonly hitResult: 0 | 1 | 2
+  readonly delta: number
+  readonly blocked: boolean
+  readonly guardBreak: boolean
+} {
+  const { world } = ctx
+  const smash = world.smash
+  if (!defender.alive || defender.respawnInvulnTimer > 0) {
+    return { hitResult: 0, delta: 0, blocked: false, guardBreak: false }
+  }
+
+  const defCx = defActor.x + defActor.w * 0.5
+  const dmgRes = computePvpDamage(
+    {
+      heroId: atkHeroId,
+      atk: atkStats.atk,
+      crit: atkStats.crit,
+      critMult: atkStats.critMult,
+      atkCapBonus: atkStats.atkCapBonus
+    },
+    { heroId: defActor.heroId, def: defActor.def, critResist: defActor.critResist },
+    mult,
+    moveKey,
+    forceCrit
+  )
+
+  if (defActor.invulnTimer > 0) {
+    return { hitResult: 0, delta: 0, blocked: false, guardBreak: false }
+  }
+
+  const counterHit = isFighterCounterHitWindow(
+    defActor.heroId,
+    defActor.actionState,
+    defActor.actionTime
+  )
+  const delta = computeSmashKnockDelta(
+    mult,
+    sourceKind,
+    dmgRes.isCrit,
+    counterHit,
+    hasGale,
+    false,
+    isMultiHit
+  )
+
+  defender.knockPct = clamp(defender.knockPct + delta, 0, SMASH_MATCH.MAX_KNOCK_PCT)
+  defender.maxKnockPct = Math.max(defender.maxKnockPct, defender.knockPct)
+  defender.lastAttackerSlot = attackerSlot
+  defender.lastHitTime = world.worldTime
+
+  const launch = computeSmashLaunchVelocity(
+    atkHeroId,
+    defActor.heroId,
+    moveKey,
+    knockX,
+    launchY,
+    sourceKind,
+    defender.knockPct,
+    hasGale
+  )
+  const defHooks = getHeroKit(defActor.heroId).hooks
+  const knockMult = defHooks.getIncomingKnockMult?.(defActor) ?? 1
+  const hasSuperArmor = defHooks.isHurtSuperArmor?.(defActor) === true
+
+  defActor.vx = knockDir * launch.vx * knockMult
+  if (launch.vy < 0) {
+    defActor.vy = launch.vy * knockMult
+    defActor.grounded = false
+  }
+  defActor.hurtBlinkTimer = CONFIG.PLAYER.HURT_BLINK_SEC
+  if (!hasSuperArmor) {
+    enterFighterHurtState(defActor, launch.hitstun)
+    defActor.trailSamples.length = 0
+  }
+
+  if (atkActorForSp !== undefined) {
+    atkActorForSp.sp = Math.min(atkActorForSp.maxSp, atkActorForSp.sp + 10)
+  }
+
+  world.playSfx(dmgRes.isCrit || counterHit ? 'hitCrit' : 'hitNormal')
+  if (defender.isPlayer || attackerSlot === getLocalSmashFighter(smash)?.slot) {
+    world.shakeAmp = Math.max(world.shakeAmp, defender.knockPct >= 120 ? 5.2 : 2.6)
+    world.shakeTimer = Math.max(world.shakeTimer, 0.1)
+  }
+
+  const pctTag = dmgRes.isCrit ? `暴击 +${delta}%!` : counterHit ? `破招 +${delta}%` : `+${delta}%`
+  addFloatingText(
+    world,
+    defCx,
+    defActor.y - 16,
+    pctTag,
+    dmgRes.isCrit || defender.knockPct >= 140 ? 'crit' : 'playerHit'
+  )
+  return { hitResult: dmgRes.isCrit ? 2 : 1, delta, blocked: false, guardBreak: false }
+}
+
+/**
+ * 悬崖大乱斗统一受击结算（本地单机 + 多人联机分发）
+ * 返回：0 = 未生效/未暴击，1 = 命中，2 = 暴击
+ */
+function applySmashHit(
+  ctx: WorldContext,
+  attackerSlot: number,
+  defenderSlot: number,
+  moveKey: string,
+  mult: number,
+  knockX: number,
+  knockDir: 1 | -1,
+  launchY: number,
+  sourceKind: string,
+  forceCrit = false,
+  isMultiHit = false
+): 0 | 1 | 2 {
+  const { world } = ctx
+  const smash = world.smash
+  if (smash.phase !== 'fighting' && !smash.prepSparring) return 0
+  if (attackerSlot === defenderSlot) return 0
+
+  const attacker = getFighterBySlot(smash, attackerSlot)
+  const defender = getFighterBySlot(smash, defenderSlot)
+  if (attacker === undefined || defender === undefined || !defender.alive) return 0
+  if (isSmashFriendly(smash, attacker, defender)) return 0
+  if (defender.respawnInvulnTimer > 0) return 0
+
+  const atkActor = getFighterActor(world, attacker)
+  const atkStats =
+    atkActor !== undefined
+      ? {
+          atk: atkActor.atk,
+          crit: atkActor.crit,
+          critMult: atkActor.critMult,
+          atkCapBonus: atkActor.atkCapBonus
+        }
+      : (() => {
+          const s = computeHeroStats(
+            attacker.heroId,
+            PVP_TEMPLATE.LEVEL,
+            PVP_TEMPLATE.WEAPON_LV,
+            PVP_TEMPLATE.ARMOR_LV
+          )
+          return { atk: s.atk, crit: s.crit, critMult: s.critMult, atkCapBonus: s.atkCapBonus }
+        })()
+
+  // 远端真人作为受击方：交由对方本地客户端裁决（盾防/闪避即时响应），再回执 sm_dmg；
+  // 攻击方先在本地 0ms 乐观预测挑飞轨迹，消除 1 个 RTT 的起飞相位滞后
+  if (defender.isRemote && defender.pid !== undefined) {
+    if (attacker.isPlayer || (!attacker.isRemote && isSmashController(world))) {
+      let hitSeq = 0
+      if (attacker.isPlayer) {
+        world.mp.nextHitSeq += 1
+        hitSeq = world.mp.nextHitSeq
+      }
+      const payload =
+        `${attackerSlot},${moveKey},${Math.round(mult * 100)},${Math.round(knockX)},${knockDir},` +
+        `${Math.round(launchY)},${sourceKind},${forceCrit ? 1 : 0},${isMultiHit ? 1 : 0},` +
+        `${Math.round(atkStats.atk)},${Math.round(atkStats.crit * 1000)},` +
+        `${Math.round(atkStats.critMult * 100)},${Math.round(atkStats.atkCapBonus)},${attacker.heroId},${hitSeq}`
+      mpSendPvpPacket(ctx, defender.pid, 'sm_hit', payload, true)
+
+      if (attacker.isPlayer) {
+        const remote = findRemoteByPid(world, defender.pid)
+        if (
+          remote !== undefined &&
+          !remote.dead &&
+          defender.respawnInvulnTimer <= 0 &&
+          !isFighterEscapeOrSuperState(remote.actionState, remote.pvpStatusTag)
+        ) {
+          const predDelta = computeSmashKnockDelta(
+            mult,
+            sourceKind,
+            forceCrit,
+            false,
+            attacker.galeBuffTimer > 0,
+            false,
+            isMultiHit
+          )
+          const predPct = clamp(defender.knockPct + predDelta, 0, SMASH_MATCH.MAX_KNOCK_PCT)
+          const atkHeroId: HeroId =
+            atkActor !== undefined && isHeroId(atkActor.heroId) ? atkActor.heroId : attacker.heroId
+          const launch = computeSmashLaunchVelocity(
+            atkHeroId,
+            remote.heroId,
+            moveKey,
+            knockX,
+            launchY,
+            sourceKind,
+            predPct,
+            attacker.galeBuffTimer > 0
+          )
+          applyRemoteOptimisticPvpHit(
+            world,
+            remote,
+            knockDir * launch.vx,
+            launch.vy,
+            launch.vy < 0,
+            false,
+            0,
+            launch.hitstun,
+            hitSeq
+          )
+          syncSmashProxies(ctx)
+        }
+      }
+    }
+    return 0
+  }
+
+  const defActor = getFighterActor(world, defender)
+  if (defActor === undefined || atkActor === undefined) return 0
+  const atkCx = atkActor.x + atkActor.w * 0.5
+  const hasGale = attacker.galeBuffTimer > 0
+  const atkHeroId: HeroId = isHeroId(atkActor.heroId) ? atkActor.heroId : attacker.heroId
+  const res = resolveIncomingHitOnActor(
+    ctx,
+    attackerSlot,
+    atkHeroId,
+    atkStats,
+    atkCx,
+    atkActor,
+    hasGale,
+    defender,
+    defActor,
+    moveKey,
+    mult,
+    knockX,
+    knockDir,
+    launchY,
+    sourceKind,
+    forceCrit,
+    isMultiHit
+  )
+
+  if (res.hitResult > 0 && smash.onlineMode && isMultiplayerActive(world)) {
+    if (defender.isPlayer) {
+      emitLocalSmashDmgAck(
+        ctx,
+        attacker.pid ?? 0,
+        defenderSlot,
+        attackerSlot,
+        defender,
+        res,
+        defActor
+      )
+    } else if (isSmashController(world)) {
+      smash.syncAccum = 99
+    }
+  }
+  return res.hitResult
+}
+
+/** 玩家攻击命中 AI 或远端真人 smashTarget 代理（由 combat.ts damageMonster 转发） */
+export function smashDamageProxy(
+  ctx: WorldContext,
+  mIdx: number,
+  mult: number,
+  knockX: number,
+  knockDir: 1 | -1,
+  launchY = 0,
+  _hitstunSec = 0.3,
+  sourceKind = 'attack',
+  srcKey = '',
+  forceCrit = false,
+  isProjectile = false
+): 0 | 1 | 2 {
+  const { world } = ctx
+  const m = world.monsters[mIdx]
+  if (m === undefined || m.smashSlot === undefined) return 0
+  const localFighter = getLocalSmashFighter(world.smash)
+  if (localFighter === undefined) return 0
+  const target = getFighterBySlot(world.smash, m.smashSlot)
+  if (target === undefined) return 0
+  // 远端真人的投射物交由对方本地 remoteVisualOnly 命中窗口裁决，避免重复命中
+  if (isProjectile && target.isRemote) return 0
+
+  const moveKey = srcKey !== '' ? srcKey : world.player.actionState
+  const moveDef = getMoveDef(moveKey, world.player.heroId)
+  const isMultiHit = isProjectile || moveDef.hits.length >= 3
+  return applySmashHit(
+    ctx,
+    localFighter.slot,
+    m.smashSlot,
+    moveKey,
+    mult,
+    knockX,
+    knockDir,
+    launchY,
+    sourceKind,
+    forceCrit,
+    isMultiHit
+  )
+}
+
+/** 步进与检测 AI 发射的剑气波（命中除施法者外的所有参战者） */
+export function smashCheckWaveHit(ctx: WorldContext, w: WaveEntity): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (smash.phase !== 'fighting' || w.smashOwnerSlot === undefined) return
+  if (w.smashHitSlots === undefined) w.smashHitSlots = {}
+  const owner = getFighterBySlot(smash, w.smashOwnerSlot)
+
+  for (let i = 0; i < smash.fighters.length; i++) {
+    const f = smash.fighters[i]
+    if (f.slot === w.smashOwnerSlot || !f.alive || w.smashHitSlots[f.slot]) continue
+    if (owner !== undefined && isSmashFriendly(smash, owner, f)) continue
+    const fa = getFighterHitBox(world, f)
+    if (fa === undefined) continue
+    if (checkFighterWaveOverlap(w, fa)) {
+      w.smashHitSlots[f.slot] = true
+      w.hitsLeft = Math.max(0, w.hitsLeft - 1)
+      applySmashHit(
+        ctx,
+        w.smashOwnerSlot,
+        f.slot,
+        'wave',
+        w.mult,
+        180,
+        w.facing,
+        -120,
+        'skill',
+        false,
+        false
+      )
+      if (w.hitsLeft <= 0) break
+    }
+  }
+}
+
+function resolveRemoteOwnerStats(
+  world: MapleWorld,
+  ownerPid: number,
+  heroId: HeroId
+): {
+  readonly atk: number
+  readonly crit: number
+  readonly critMult: number
+  readonly atkCapBonus: number
+} {
+  const s = computeHeroStats(
+    heroId,
+    PVP_TEMPLATE.LEVEL,
+    PVP_TEMPLATE.WEAPON_LV,
+    PVP_TEMPLATE.ARMOR_LV
+  )
+  const r = findRemoteByPid(world, ownerPid)
+  if (r !== undefined && isHeroId(r.heroId)) {
+    const rs = computeHeroStats(
+      r.heroId,
+      PVP_TEMPLATE.LEVEL,
+      PVP_TEMPLATE.WEAPON_LV,
+      PVP_TEMPLATE.ARMOR_LV
+    )
+    return { atk: rs.atk, crit: rs.crit, critMult: rs.critMult, atkCapBonus: rs.atkCapBonus }
+  }
+  return { atk: s.atk, crit: s.crit, critMult: s.critMult, atkCapBonus: s.atkCapBonus }
+}
+
+/** 联机模式下检测远端真人发射的剑气波命中本地玩家 */
+export function smashCheckRemoteWaveHit(ctx: WorldContext, w: WaveEntity): void {
+  const { world } = ctx
+  const smash = world.smash
+  if ((smash.phase !== 'fighting' && !smash.prepSparring) || w.ownerPid === undefined) return
+  const attacker = findFighterByPid(smash, w.ownerPid)
+  const local = getLocalSmashFighter(smash)
+  if (
+    attacker === undefined ||
+    local === undefined ||
+    attacker.slot === local.slot ||
+    !local.alive ||
+    isSmashFriendly(smash, attacker, local)
+  ) {
+    return
+  }
+  const p = world.player
+  if (!checkFighterWaveOverlap(w, p)) return
+  w.pvpLocalHit = true
+  const stats = resolveRemoteOwnerStats(world, w.ownerPid, attacker.heroId)
+  const res = resolveIncomingHitOnActor(
+    ctx,
+    attacker.slot,
+    attacker.heroId,
+    stats,
+    w.x + w.w * 0.5,
+    undefined,
+    attacker.galeBuffTimer > 0,
+    local,
+    p,
+    'wave',
+    w.mult,
+    180,
+    w.facing,
+    -120,
+    'skill',
+    false,
+    true
+  )
+  if (res.hitResult > 0 && isMultiplayerActive(world)) {
+    emitLocalSmashDmgAck(ctx, w.ownerPid, local.slot, attacker.slot, local, res, p)
+  }
+}
+/** 达达利亚断流施加 / 引爆结算（返回本次伤害/击飞倍率加成） */
+export function smashTriggerRiptideOnSlot(
+  ctx: WorldContext,
+  targetSlot: number,
+  applyRiptide: boolean,
+  triggerRiptide: boolean,
+  consumeRiptide: boolean,
+  isBurst: boolean
+): number {
+  const { world } = ctx
+  const f = getFighterBySlot(world.smash, targetSlot)
+  if (f === undefined || !f.alive) return 1
+  const box = getFighterHitBox(world, f)
+  const hadRiptide = f.riptideTimer > 0
+  if (applyRiptide) {
+    f.riptideTimer = 10
+    if (f.isPlayer) world.player.riptideTimer = 10
+    else if (f.actor !== undefined) f.actor.riptideTimer = 10
+  }
+  if (!hadRiptide || !triggerRiptide) return 1
+  if (consumeRiptide) {
+    f.riptideTimer = 0
+    if (f.isPlayer) world.player.riptideTimer = 0
+    else if (f.actor !== undefined) f.actor.riptideTimer = 0
+  }
+  if (box !== undefined) {
+    const cx = box.x + box.w * 0.5
+    const cy = box.y + box.h * 0.5
+    world.heroFields.push({
+      kind: 'riptide_burst',
+      x: cx,
+      y: cy,
+      radius: isBurst ? 78 : 54,
+      age: 0,
+      maxAge: 0.38,
+      ownerSlot: -1,
+      healAccum: 0
+    })
+    addFloatingText(world, cx, box.y - 26, isBurst ? '★ 断流爆!' : '✦ 断流·斩', 'crit')
+  }
+  return isBurst ? 1.45 : 1.24
+}
+
+/** 英雄投射物碰撞检测（弓箭 / 断流箭 / 迪卢克黎明火凤） */
+export function smashCheckHeroProjectileHit(ctx: WorldContext, pr: HeroProjectileEntity): boolean {
+  const { world } = ctx
+  const smash = world.smash
+  const ownerSlot = pr.smashOwnerSlot ?? getLocalSmashFighter(smash)?.slot ?? 0
+  const owner = getFighterBySlot(smash, ownerSlot)
+  const isMultiTick = pr.multiHitInterval !== undefined
+  if (isMultiTick && pr.hitTick > 0) return false
+  let hitAny = false
+  for (let i = 0; i < smash.fighters.length; i++) {
+    const f = smash.fighters[i]
+    if (f.slot === ownerSlot || !f.alive) continue
+    if (owner !== undefined && isSmashFriendly(smash, owner, f)) continue
+    if (!isMultiTick && pr.hitUids[f.slot]) continue
+    const fa = getFighterHitBox(world, f)
+    if (fa === undefined || !aabbOverlap(pr.x, pr.y, pr.w, pr.h, fa.x, fa.y, fa.w, fa.h)) continue
+    pr.hitUids[f.slot] = true
+    hitAny = true
+    const ripBonus =
+      pr.applyRiptide === true || pr.triggerRiptide === true
+        ? smashTriggerRiptideOnSlot(
+            ctx,
+            f.slot,
+            pr.applyRiptide === true,
+            pr.triggerRiptide === true,
+            false,
+            pr.kind === 'burst_arrow'
+          )
+        : 1
+    applySmashHit(
+      ctx,
+      ownerSlot,
+      f.slot,
+      pr.kind,
+      pr.mult * ripBonus,
+      pr.knockX * ripBonus,
+      pr.facing,
+      pr.launchY,
+      pr.kind === 'dawn_phoenix' || pr.kind === 'burst_arrow' ? 'ult' : 'attack',
+      false,
+      isMultiTick
+    )
+    if (!isMultiTick && pr.kind !== 'burst_arrow') break
+  }
+  if (hitAny && pr.spGain > 0 && owner !== undefined) {
+    const oa = getFighterActor(world, owner)
+    if (oa !== undefined) oa.sp = Math.min(oa.maxSp, oa.sp + pr.spGain)
+  }
+  if (hitAny && isMultiTick) pr.hitTick = pr.multiHitInterval ?? 0.14
+  return hitAny && !isMultiTick && pr.kind !== 'burst_arrow'
+}
+
+function resolveAiMeleeHit(
+  ctx: WorldContext,
+  attacker: SmashFighterState,
+  rect: DebugHitboxRect,
+  hit: HitWindowDef,
+  moveKey: string,
+  sourceKind: string,
+  mult: number
+): void {
+  const { world } = ctx
+  const smash = world.smash
+  const atkActor = attacker.actor
+  if (atkActor === undefined) return
+  const atkCx = atkActor.x + atkActor.w * 0.5
+  const move = getMoveDef(moveKey, atkActor.heroId)
+  const isMulti = move.hits.length >= 3
+
+  for (let i = 0; i < smash.fighters.length; i++) {
+    const f = smash.fighters[i]
+    if (f.slot === attacker.slot || !f.alive) continue
+    if (isSmashFriendly(smash, attacker, f)) continue
+    const fa = getFighterHitBox(world, f)
+    if (fa === undefined) continue
+    if (aabbOverlap(rect.x, rect.y, rect.w, rect.h, fa.x, fa.y, fa.w, fa.h)) {
+      const fcx = fa.x + fa.w * 0.5
+      let dir: 1 | -1 = hit.area === 'both' ? (fcx >= atkCx ? 1 : -1) : atkActor.facing
+      let knockMag = hit.knockX
+      if (hit.offsetX !== undefined && hit.knockX < 0) {
+        const anchorX = atkCx + atkActor.facing * hit.offsetX
+        dir = fcx >= anchorX ? -1 : 1
+        knockMag = Math.abs(hit.knockX)
+      }
+      applySmashHit(
+        ctx,
+        attacker.slot,
+        f.slot,
+        moveKey,
+        mult,
+        knockMag,
+        dir,
+        hit.launchY,
+        sourceKind,
+        false,
+        isMulti
+      )
+    }
+  }
+}
+
+function triggerFighterKo(ctx: WorldContext, f: SmashFighterState): void {
+  const { world } = ctx
+  const smash = world.smash
+  const box = getFighterHitBox(world, f)
+  if (!f.alive) return
+
+  f.alive = false
+  f.stocks = Math.max(0, f.stocks - 1)
+  f.deaths += 1
+  f.galeBuffTimer = 0
+  f.respawnTimer = f.stocks > 0 ? SMASH_MATCH.RESPAWN_DELAY_SEC : 0
+  if (f.stocks <= 0) {
+    f.eliminatedOrder = smash.nextElimOrder
+    smash.nextElimOrder += 1
+  }
+
+  let killer: SmashFighterState | undefined
+  if (
+    f.lastAttackerSlot >= 0 &&
+    world.worldTime - f.lastHitTime <= SMASH_MATCH.KO_CREDIT_WINDOW_SEC
+  ) {
+    killer = getFighterBySlot(smash, f.lastAttackerSlot)
+  }
+  if (killer !== undefined && killer.slot !== f.slot) {
+    killer.kos += 1
+    smash.koBannerText = `${killer.name} 击飞 ${f.name}! KO +1`
+  } else {
+    smash.koBannerText = `${f.name} 跌入深渊!`
+  }
+  smash.koBannerTimer = 2.6
+
+  const fxX =
+    box !== undefined
+      ? clamp(box.x + box.w * 0.5, SMASH_BLAST.LEFT + 40, SMASH_BLAST.RIGHT - 40)
+      : SMASH_MAIN_ISLAND.CENTER_X
+  const fxY =
+    box !== undefined
+      ? clamp(box.y + box.h * 0.5, 40, SMASH_BLAST.BOTTOM - 40)
+      : SMASH_MAIN_ISLAND.Y
+  addFloatingText(world, fxX, fxY, 'KO!', 'crit')
+  world.playSfx('hitCrit')
+  world.shakeAmp = Math.max(world.shakeAmp, 6.5)
+  world.shakeTimer = Math.max(world.shakeTimer, 0.22)
+
+  // 隐藏受击代理到安全位置等待复活或淘汰
+  if (!f.isPlayer) {
+    const proxy = findProxyBySlot(world, f.slot)
+    if (proxy !== undefined) {
+      proxy.x = -9999
+      proxy.y = -9999
+    }
+  }
+  if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
+    broadcastSmashState(ctx, true)
+  }
+}
+
+function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
+  f.alive = true
+  f.knockPct = 0
+  f.lastAttackerSlot = -1
+  f.guardStamina = SMASH_MATCH.GUARD_MAX_STAMINA
+  f.guardBrokenTimer = 0
+  f.dodgeChainCount = 0
+  f.dodgeChainResetTimer = 0
+  f.riptideTimer = 0
+  f.respawnInvulnTimer = SMASH_MATCH.RESPAWN_INVULN_SEC
+
+  const actor = getFighterActor(world, f)
+  if (actor === undefined) return
+
+  const offset = (f.slot - 1.5) * 90
+  actor.x = SMASH_MAIN_ISLAND.CENTER_X + offset - actor.w * 0.5
+  actor.y = SMASH_MATCH.RESPAWN_Y - actor.h
+  actor.vx = 0
+  actor.vy = 0
+  actor.grounded = false
+  actor.jumpsLeft = 2
+  actor.knockbackTimer = 0
+  actor.invulnTimer = SMASH_MATCH.RESPAWN_INVULN_SEC
+  actor.stamina = STAMINA_CONFIG.MAX_STAMINA
+  actor.staminaRegenDelay = 0
+  actor.dodgeCd = 0
+  actor.riptideTimer = 0
+  actor.actionState = 'idle'
+  actor.actionTime = 0
+  actor.trailSamples.length = 0
+
+  if (f.isPlayer) {
+    world.prevPlayerX = actor.x
+    world.prevPlayerY = actor.y
+  }
+  addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 20, '★ 重生护盾', 'sp')
+}
+
+function spawnSmashOrb(smash: SmashState): void {
+  if (smash.orbs.length >= SMASH_MATCH.MAX_ORBS) return
+  const pt = ORB_SPAWN_POINTS[Math.floor(Math.random() * ORB_SPAWN_POINTS.length)]
+  const roll = Math.random()
+  const kind: SmashOrbKind = roll < 0.38 ? 'gale' : roll < 0.72 ? 'bomb' : 'nectar'
+  smash.orbs.push({
+    id: smash.nextOrbId,
+    kind,
+    x: pt.x,
+    y: pt.y,
+    radius: SMASH_MATCH.ORB_RADIUS,
+    ttl: SMASH_MATCH.ORB_TTL_SEC,
+    bobPhase: Math.random() * Math.PI * 2
+  })
+  smash.nextOrbId += 1
+}
+
+function applyOrbPickupToFighter(ctx: WorldContext, orbIdx: number, f: SmashFighterState): void {
+  const { world } = ctx
+  const smash = world.smash
+  const orb = smash.orbs[orbIdx]
+  if (orb === undefined) return
+  smash.orbs.splice(orbIdx, 1)
+  world.playSfx('pickupStone')
+
+  const box = getFighterHitBox(world, f)
+  const fx = box !== undefined ? box.x + box.w * 0.5 : orb.x
+  const fy = box !== undefined ? box.y : orb.y
+
+  if (orb.kind === 'gale') {
+    f.galeBuffTimer = SMASH_MATCH.GALE_DURATION_SEC
+    addFloatingText(world, fx, fy - 22, getSmashOrbLabel('gale'), 'sp')
+  } else if (orb.kind === 'nectar') {
+    f.knockPct = Math.max(0, f.knockPct - SMASH_MATCH.NECTAR_HEAL_PCT)
+    addFloatingText(world, fx, fy - 22, `${getSmashOrbLabel('nectar')} -40%`, 'loot')
+  } else {
+    addFloatingText(world, orb.x, orb.y - 18, getSmashOrbLabel('bomb'), 'crit')
+    world.playSfx('hitCrit')
+    world.shakeAmp = Math.max(world.shakeAmp, 5.5)
+    world.shakeTimer = Math.max(world.shakeTimer, 0.16)
+    for (let ti = 0; ti < smash.fighters.length; ti++) {
+      const tf = smash.fighters[ti]
+      if (tf.slot === f.slot || !tf.alive) continue
+      if (isSmashFriendly(smash, f, tf)) continue
+      const tb = getFighterHitBox(world, tf)
+      if (tb === undefined) continue
+      const tcx = tb.x + tb.w * 0.5
+      const tcy = tb.y + tb.h * 0.5
+      const bdx = tcx - orb.x
+      const bdy = tcy - orb.y
+      if (bdx * bdx + bdy * bdy <= SMASH_MATCH.BOMB_RADIUS * SMASH_MATCH.BOMB_RADIUS) {
+        const dir: 1 | -1 = bdx >= 0 ? 1 : -1
+        if (tf.isRemote && tf.pid !== undefined) {
+          const payload = `${f.slot},a3,250,38,${dir},-210,skill,0,0,100,0,160,0,${f.heroId}`
+          mpSendPvpPacket(ctx, tf.pid, 'sm_hit', payload, true)
+        } else {
+          const ta = getFighterActor(world, tf)
+          if (ta !== undefined) {
+            tf.knockPct = clamp(
+              tf.knockPct + SMASH_MATCH.BOMB_ADD_PCT,
+              0,
+              SMASH_MATCH.MAX_KNOCK_PCT
+            )
+            tf.maxKnockPct = Math.max(tf.maxKnockPct, tf.knockPct)
+            tf.lastAttackerSlot = f.slot
+            tf.lastHitTime = world.worldTime
+            const launch = computeSmashLaunchVelocity(
+              f.heroId,
+              ta.heroId,
+              'a3',
+              38,
+              -210,
+              'skill',
+              tf.knockPct,
+              false
+            )
+            ta.vx = dir * launch.vx
+            ta.vy = launch.vy
+            ta.grounded = false
+            enterFighterHurtState(ta, launch.hitstun)
+            ta.trailSamples.length = 0
+            addFloatingText(world, tcx, ta.y - 18, `+${SMASH_MATCH.BOMB_ADD_PCT}%!`, 'crit')
+          }
+        }
+      }
+    }
+  }
+  if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
+    broadcastSmashState(ctx, true)
+  }
+}
+
+function isSmashMatchFinished(smash: SmashState, checkTimer: boolean): boolean {
+  if (checkTimer && smash.matchTimer <= 0) return true
+  if (smash.matchType === 'team') {
+    let redWithStocks = 0
+    let blueWithStocks = 0
+    for (let i = 0; i < smash.fighters.length; i++) {
+      const f = smash.fighters[i]
+      if (f.stocks <= 0) continue
+      if (f.team === 'red') redWithStocks += 1
+      else if (f.team === 'blue') blueWithStocks += 1
+    }
+    return redWithStocks <= 0 || blueWithStocks <= 0
+  }
+  let withStocks = 0
+  for (let i = 0; i < smash.fighters.length; i++) {
+    if (smash.fighters[i].stocks > 0) withStocks += 1
+  }
+  return withStocks <= 1
+}
+
+function finishSmashMatch(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  smash.phase = 'match_end'
+  smash.rulesOpen = false
+
+  // 按 剩余命数 > 淘汰顺序(未淘汰最大) > KO数 > 低击飞值 排序决出胜者
+  const sorted = [...smash.fighters].sort((a, b) => {
+    if (a.stocks !== b.stocks) return b.stocks - a.stocks
+    if (a.eliminatedOrder !== b.eliminatedOrder) {
+      if (a.eliminatedOrder === 0) return -1
+      if (b.eliminatedOrder === 0) return 1
+      return b.eliminatedOrder - a.eliminatedOrder
+    }
+    if (a.kos !== b.kos) return b.kos - a.kos
+    return a.knockPct - b.knockPct
+  })
+  const local = getLocalSmashFighter(smash)
+  if (smash.matchType === 'team') {
+    let redStocks = 0
+    let blueStocks = 0
+    let redKos = 0
+    let blueKos = 0
+    let redPctSum = 0
+    let bluePctSum = 0
+    let redCount = 0
+    let blueCount = 0
+    for (let i = 0; i < smash.fighters.length; i++) {
+      const f = smash.fighters[i]
+      if (f.team === 'red') {
+        redStocks += f.stocks
+        redKos += f.kos
+        redPctSum += f.knockPct
+        redCount += 1
+      } else if (f.team === 'blue') {
+        blueStocks += f.stocks
+        blueKos += f.kos
+        bluePctSum += f.knockPct
+        blueCount += 1
+      }
+    }
+    const redAvgPct = redCount > 0 ? redPctSum / redCount : 999
+    const blueAvgPct = blueCount > 0 ? bluePctSum / blueCount : 999
+    let winTeam: 'red' | 'blue' | '' = ''
+    if (redStocks !== blueStocks) {
+      winTeam = redStocks > blueStocks ? 'red' : 'blue'
+    } else if (redKos !== blueKos) {
+      winTeam = redKos > blueKos ? 'red' : 'blue'
+    } else if (Math.abs(redAvgPct - blueAvgPct) > 0.5) {
+      winTeam = redAvgPct < blueAvgPct ? 'red' : 'blue'
+    }
+    smash.winnerTeam = winTeam
+    let mvpSlot = sorted[0]?.slot ?? 0
+    if (winTeam !== '') {
+      for (let i = 0; i < sorted.length; i++) {
+        if (sorted[i].team === winTeam) {
+          mvpSlot = sorted[i].slot
+          break
+        }
+      }
+    }
+    smash.winnerSlot = mvpSlot
+    world.playSfx(
+      local !== undefined && smash.winnerTeam !== '' && local.team === smash.winnerTeam
+        ? 'stageClear'
+        : 'uiClick'
+    )
+  } else {
+    smash.winnerTeam = ''
+    smash.winnerSlot = sorted[0]?.slot ?? 0
+    world.playSfx(local !== undefined && smash.winnerSlot === local.slot ? 'stageClear' : 'uiClick')
+  }
+  smash.returnLobbyTimer =
+    smash.onlineMode && isMultiplayerActive(world) ? SMASH_MATCH.MATCH_END_RETURN_SEC : 0
+  if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
+    broadcastSmashState(ctx, true)
+  }
+}
+
+function stepLocalSpringAndOrbs(
+  ctx: WorldContext,
+  f: SmashFighterState,
+  actor: PlayerState,
+  isAuth: boolean
+): void {
+  const { world } = ctx
+  const smash = world.smash
+  const acx = actor.x + actor.w * 0.5
+  const aFoot = actor.y + actor.h
+  for (let si = 0; si < smash.springs.length; si++) {
+    const sp = smash.springs[si]
+    if (
+      sp.cdTimer <= 0 &&
+      actor.vy >= 0 &&
+      Math.abs(acx - sp.x) <= sp.w * 0.5 &&
+      Math.abs(aFoot - sp.y) <= 18
+    ) {
+      sp.cdTimer = SMASH_MATCH.SPRING_CD_SEC
+      sp.flashTimer = 0.45
+      actor.vy = SMASH_MATCH.SPRING_VY
+      actor.grounded = false
+      actor.jumpsLeft = 2
+      world.playSfx('doubleJump')
+      addFloatingText(world, acx, actor.y - 16, '▲ 苍风跃!', 'sp')
+    }
+  }
+
+  const acy = actor.y + actor.h * 0.5
+  for (let oi = smash.orbs.length - 1; oi >= 0; oi--) {
+    const orb = smash.orbs[oi]
+    const dx = acx - orb.x
+    const dy = acy - orb.y
+    if (dx * dx + dy * dy <= (orb.radius + 26) * (orb.radius + 26)) {
+      if (isAuth) {
+        applyOrbPickupToFighter(ctx, oi, f)
+      } else if (!claimedOrbIds[orb.id]) {
+        claimedOrbIds[orb.id] = true
+        mpSendPvpPacket(
+          ctx,
+          getEffectiveSmashControllerPid(world),
+          'sm_orb',
+          `${orb.id},${f.slot}`,
+          true
+        )
+      }
+    }
+  }
+}
+
+function stepLocalPlayerProtection(
+  world: MapleWorld,
+  pFighter: SmashFighterState | undefined,
+  dt: number
+): void {
+  const player = world.player
+  player.hp = player.maxHp
+  player.sp = Math.min(player.maxSp, player.sp + 5 * dt)
+  if (pFighter === undefined || !pFighter.isPlayer) return
+
+  if (
+    pFighter.respawnInvulnTimer > 0 &&
+    isCombatBusy(player.actionState) &&
+    player.actionState !== 'hurt'
+  ) {
+    pFighter.respawnInvulnTimer = 0
+    player.invulnTimer = 0
+  }
+  if (pFighter.guardBrokenTimer > 0) {
+    pFighter.guardBrokenTimer = Math.max(0, pFighter.guardBrokenTimer - dt)
+    if (pFighter.guardBrokenTimer <= 0) {
+      pFighter.guardStamina = SMASH_MATCH.GUARD_MAX_STAMINA
+    }
+  } else if (pFighter.guardRegenDelay > 0) {
+    pFighter.guardRegenDelay = Math.max(0, pFighter.guardRegenDelay - dt)
+  } else if (pFighter.guardStamina < SMASH_MATCH.GUARD_MAX_STAMINA) {
+    pFighter.guardStamina = Math.min(
+      SMASH_MATCH.GUARD_MAX_STAMINA,
+      pFighter.guardStamina + SMASH_MATCH.GUARD_REGEN_PER_SEC * dt
+    )
+  }
+  if (pFighter.dodgeChainResetTimer > 0) {
+    pFighter.dodgeChainResetTimer = Math.max(0, pFighter.dodgeChainResetTimer - dt)
+    if (pFighter.dodgeChainResetTimer <= 0) {
+      pFighter.dodgeChainCount = 0
+    }
+  }
+}
+
+/** 每帧推进悬崖击飞大乱斗（由 world.ts stepWorld 调用） */
+export function stepSmash(ctx: WorldContext, dt: number): void {
+  const { world } = ctx
+  const smash = world.smash
+  const player = world.player
+  const isOnline = isMultiplayerActive(world)
+  const isAuth = !isOnline || isSmashController(world)
+
+  if (world.currentMap.id === SMASH_PREP_MAP_ID) {
+    if (!smash.onlineMode && isOnline) {
+      smash.onlineMode = true
+      smash.phase = 'none'
+      smash.prepSparring = true
+      smash.prepCountdownTimer = SMASH_PREP_COUNTDOWN_SEC
+      smash.aiCount = 0
+      syncSmashPrepFighters(ctx)
+      smash.totalSlots = clamp(smash.lobbyMembers.length, 2, 4) as 2 | 3 | 4
+      sendLocalSmashSlot(ctx)
+      world.showToast('检测到其他玩家加入！进入 30 秒备战倒计时！', 'info', 3.0)
+    }
+
+    if (smash.onlineMode && smash.prepSparring) {
+      if (smash.rulesOpen) {
+        player.invulnTimer = Math.max(player.invulnTimer, 0.25)
+        player.hp = player.maxHp
+      }
+      syncSmashPrepFighters(ctx)
+      const pFighter = getLocalSmashFighter(smash)
+      if (pFighter !== undefined) {
+        stepLocalPlayerProtection(world, pFighter, dt)
+        if (player.y > world.currentMap.height + 60) {
+          pFighter.knockPct = 0
+        }
+      }
+      if (isAuth) {
+        smash.prepCountdownTimer = Math.max(0, smash.prepCountdownTimer - dt)
+        smash.syncAccum += dt
+        if (smash.syncAccum >= 0.5) {
+          smash.syncAccum = 0
+          mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, false)
+        }
+        if (smash.prepCountdownTimer <= 0) {
+          mpSendPvpPacket(ctx, 0, 'sm_go', `${world.mp.instanceId}`, true)
+          ctx.requestMapLoad?.(SMASH_ARENA_MAP_ID, 960, 560)
+          return
+        }
+      } else {
+        smash.prepCountdownTimer = Math.max(0, smash.prepCountdownTimer - dt)
+      }
+    } else if (smash.phase === 'lobby') {
+      player.invulnTimer = Math.max(player.invulnTimer, 0.25)
+      player.hp = player.maxHp
+    }
+    return
+  }
+
+  if (world.currentMap.id !== SMASH_ARENA_MAP_ID) return
+
+  if (smash.phase === 'lobby' || smash.phase === 'match_end' || smash.rulesOpen) {
+    player.invulnTimer = Math.max(player.invulnTimer, 0.25)
+    player.hp = player.maxHp
+    if (smash.phase === 'lobby' && isOnline) {
+      const rosterChanged = syncSmashLobbyMembers(world)
+      const humans = smash.lobbyMembers.length
+      const nextTotal = clamp(humans, 2, 4) as 2 | 3 | 4
+      const nextAi = 0 as const
+      const changed = rosterChanged || nextTotal !== smash.totalSlots || nextAi !== smash.aiCount
+      smash.totalSlots = nextTotal
+      smash.aiCount = nextAi
+      if (isAuth) {
+        smash.syncAccum += dt
+        if (changed || smash.syncAccum >= SMASH_CFG_SYNC_PERIOD_SEC) {
+          smash.syncAccum = 0
+          broadcastSmashConfig(ctx)
+        }
+        if (getSmashStartBlockReason(world) === '' && smash.lobbyMembers.length >= 2) {
+          setupSmashMatch(ctx)
+          return
+        }
+      }
+    } else if (smash.phase === 'match_end' && isOnline) {
+      smash.returnLobbyTimer = Math.max(0, smash.returnLobbyTimer - dt)
+      if (isAuth && smash.returnLobbyTimer <= 0) {
+        mpSendPvpPacket(ctx, 0, 'sm_ret_prep', '1', true)
+        ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
+      }
+    }
+    return
+  }
+
+  if (smash.phase === 'countdown') {
+    player.invulnTimer = Math.max(player.invulnTimer, 0.25)
+    player.hp = player.maxHp
+    syncSmashProxies(ctx)
+    if (isAuth) {
+      smash.countdownTimer = Math.max(0, smash.countdownTimer - dt)
+      if (smash.countdownTimer <= 0) {
+        smash.phase = 'fighting'
+        world.playSfx('uiClick')
+        addFloatingText(world, player.x + player.w * 0.5, player.y - 36, '★ 开战!', 'sp')
+        broadcastSmashState(ctx, true)
+      }
+    } else {
+      smash.countdownTimer = Math.max(0, smash.countdownTimer - dt)
+    }
+    return
+  }
+
+  if (smash.phase !== 'fighting') return
+
+  smash.matchTimer = Math.max(0, smash.matchTimer - dt)
+  if (smash.koBannerTimer > 0) {
+    smash.koBannerTimer = Math.max(0, smash.koBannerTimer - dt)
+  }
+
+  for (let si = 0; si < smash.springs.length; si++) {
+    const sp = smash.springs[si]
+    sp.cdTimer = Math.max(0, sp.cdTimer - dt)
+    sp.flashTimer = Math.max(0, sp.flashTimer - dt)
+  }
+
+  if (isAuth) {
+    smash.orbSpawnTimer -= dt
+    if (smash.orbSpawnTimer <= 0) {
+      smash.orbSpawnTimer = SMASH_MATCH.ORB_SPAWN_INTERVAL_SEC
+      spawnSmashOrb(smash)
+      broadcastSmashState(ctx, true)
+    }
+    for (let oi = smash.orbs.length - 1; oi >= 0; oi--) {
+      smash.orbs[oi].ttl -= dt
+      smash.orbs[oi].bobPhase += dt * 3.2
+      if (smash.orbs[oi].ttl <= 0) {
+        smash.orbs.splice(oi, 1)
+      }
+    }
+  } else {
+    for (let oi = 0; oi < smash.orbs.length; oi++) {
+      smash.orbs[oi].bobPhase += dt * 3.2
+    }
+  }
+
+  const pFighter = getLocalSmashFighter(smash)
+  stepLocalPlayerProtection(world, pFighter, dt)
+
+  if (!isAuth) {
+    // 非发起人客户端：联机纯真人模式下本地只管自身物理与表现同步，阶段/复活/道具球由发起人通过 sm_st 下发
+    for (let i = 0; i < smash.fighters.length; i++) {
+      const f = smash.fighters[i]
+      f.galeBuffTimer = Math.max(0, f.galeBuffTimer - dt)
+      f.respawnInvulnTimer = Math.max(0, f.respawnInvulnTimer - dt)
+      if (!f.alive && f.isPlayer) {
+        player.x = SMASH_MAIN_ISLAND.CENTER_X - player.w * 0.5
+        player.y = f.stocks > 0 ? SMASH_MATCH.RESPAWN_Y - player.h : -300
+        player.vx = 0
+        player.vy = 0
+        player.invulnTimer = 0.25
+      } else if (f.alive && f.isPlayer) {
+        stepLocalSpringAndOrbs(ctx, f, player, false)
+        const cx = player.x + player.w * 0.5
+        const cy = player.y + player.h * 0.5
+        if (
+          cx < SMASH_BLAST.LEFT ||
+          cx > SMASH_BLAST.RIGHT ||
+          player.y + player.h > SMASH_BLAST.BOTTOM ||
+          cy < SMASH_BLAST.TOP
+        ) {
+          f.alive = false
+          addFloatingText(
+            world,
+            clamp(cx, SMASH_BLAST.LEFT + 40, SMASH_BLAST.RIGHT - 40),
+            clamp(cy, 40, SMASH_BLAST.BOTTOM - 40),
+            'KO!',
+            'crit'
+          )
+          world.playSfx('hitCrit')
+          mpSendPvpPacket(
+            ctx,
+            getEffectiveSmashControllerPid(world),
+            'sm_ko',
+            `${f.slot},${f.lastAttackerSlot}`,
+            true
+          )
+        }
+      }
+    }
+    syncSmashProxies(ctx)
+    return
+  }
+
+  // 发起人权威循环：步进全员状态（AI 物理/决策、重生、道具球拾取、弹簧垫、四向 KO）
+  for (let i = 0; i < smash.fighters.length; i++) {
+    const f = smash.fighters[i]
+    f.galeBuffTimer = Math.max(0, f.galeBuffTimer - dt)
+    f.respawnInvulnTimer = Math.max(0, f.respawnInvulnTimer - dt)
+
+    if (!f.alive) {
+      if (f.stocks > 0) {
+        if (f.isPlayer) {
+          player.x = SMASH_MAIN_ISLAND.CENTER_X - player.w * 0.5
+          player.y = SMASH_MATCH.RESPAWN_Y - player.h
+          player.vx = 0
+          player.vy = 0
+          player.invulnTimer = 0.25
+        }
+        f.respawnTimer = Math.max(0, f.respawnTimer - dt)
+        if (f.respawnTimer <= 0) {
+          respawnFighter(world, f)
+          if (isOnline) broadcastSmashState(ctx, true)
+        }
+      } else if (f.isPlayer) {
+        player.x = SMASH_MAIN_ISLAND.CENTER_X - player.w * 0.5
+        player.y = -300
+        player.vx = 0
+        player.vy = 0
+        player.invulnTimer = 0.25
+      }
+      continue
+    }
+
+    if (f.isRemote) {
+      // 远端真人的弹簧、道具拾取和边界 KO 由对方本地处理后通过 sm_orb / sm_ko 上报
+      continue
+    }
+
+    const actor = getFighterActor(world, f)
+    if (actor === undefined) continue
+    if (f.riptideTimer > 0) f.riptideTimer = Math.max(0, f.riptideTimer - dt)
+    actor.riptideTimer = f.riptideTimer
+
+    if (!f.isPlayer) {
+      actor.sp = Math.min(actor.maxSp, actor.sp + 5 * dt)
+      if (actor.dodgeCd > 0) actor.dodgeCd = Math.max(0, actor.dodgeCd - dt)
+      if (actor.staminaRegenDelay > 0) {
+        actor.staminaRegenDelay = Math.max(0, actor.staminaRegenDelay - dt)
+      } else if (actor.stamina < actor.maxStamina) {
+        actor.stamina = Math.min(
+          actor.maxStamina,
+          actor.stamina + STAMINA_CONFIG.REGEN_PER_SEC * dt
+        )
+      }
+      stepSmashAiFighter(ctx, smash, f, dt, (atkF, rect, hit, moveKey, sourceKind, mult) => {
+        resolveAiMeleeHit(ctx, atkF, rect, hit, moveKey, sourceKind, mult)
+      })
+    }
+
+    stepLocalSpringAndOrbs(ctx, f, actor, true)
+
+    // 四向深渊/天际 Blast Zone KO 检测
+    const centerX = actor.x + actor.w * 0.5
+    const centerY = actor.y + actor.h * 0.5
+    if (
+      centerX < SMASH_BLAST.LEFT ||
+      centerX > SMASH_BLAST.RIGHT ||
+      actor.y + actor.h > SMASH_BLAST.BOTTOM ||
+      centerY < SMASH_BLAST.TOP
+    ) {
+      triggerFighterKo(ctx, f)
+    }
+  }
+
+  syncSmashProxies(ctx)
+
+  // 胜负裁定：组队按某队全员归零、混战按仅剩 <= 1 人有命，或时间归零
+  if (isSmashMatchFinished(smash, true)) {
+    finishSmashMatch(ctx)
+    return
+  }
+
+  if (isOnline) {
+    smash.syncAccum += dt
+    if (smash.syncAccum >= SMASH_STATE_SYNC_PERIOD_SEC) {
+      smash.syncAccum = 0
+      broadcastSmashState(ctx, false)
+    }
+  }
+}
+
+function toSmashPhase(raw: string | undefined): SmashPhase {
+  if (raw === 'lobby' || raw === 'countdown' || raw === 'fighting' || raw === 'match_end') {
+    return raw
+  }
+  return 'lobby'
+}
+
+function toSmashDifficulty(raw: string | undefined): SmashDifficulty {
+  return raw === 'master' ? 'master' : 'entry'
+}
+
+function toSmashOrbKind(raw: string | undefined): SmashOrbKind {
+  if (raw === 'gale' || raw === 'bomb') return raw
+  return 'nectar'
+}
+
+/** 处理悬崖击飞大乱斗联机协议 `sm_*` */
+export function handleIncomingSmashPacket(
+  ctx: WorldContext,
+  fromPid: number,
+  kind: string,
+  data: string
+): void {
+  const { world } = ctx
+  const smash = world.smash
+  if (world.currentMap.id !== SMASH_ARENA_MAP_ID && world.currentMap.id !== SMASH_PREP_MAP_ID) {
+    return
+  }
+
+  if (kind === 'sm_prep') {
+    if (!isSmashController(world) && world.currentMap.id === SMASH_PREP_MAP_ID) {
+      const rem = clamp(toNum(data, 300) / 10, 0, SMASH_PREP_COUNTDOWN_SEC)
+      smash.prepCountdownTimer = rem
+    }
+    return
+  }
+
+  if (kind === 'sm_go') {
+    if (world.currentMap.id === SMASH_PREP_MAP_ID) {
+      const instId = Math.round(toNum(data, world.mp.instanceId))
+      smash.onlineMode = true
+      smash.prepSparring = true
+      ctx.requestMapLoad?.(SMASH_ARENA_MAP_ID, 960, 560, instId > 0 ? instId : undefined)
+    }
+    return
+  }
+
+  if (kind === 'sm_ret_prep') {
+    if (world.currentMap.id === SMASH_ARENA_MAP_ID) {
+      ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
+    }
+    return
+  }
+
+  if (kind === 'sm_req') {
+    if (!isSmashController(world)) return
+    if (smash.phase === 'lobby') {
+      syncSmashLobbyMembers(world)
+      broadcastSmashConfig(ctx)
+    } else {
+      broadcastSmashState(ctx, true)
+    }
+    return
+  }
+
+  if (kind === 'sm_slot') {
+    const f = splitParts(data, ',')
+    const hid: HeroId = isHeroId(f[2]) ? f[2] : 'tartaglia'
+    const slot = normalizeArenaTeamSlot(f[0], smash.matchType, false)
+    const ready = toNum(f[1], 0) > 0
+    syncSmashLobbyMembers(world)
+    let m = findSmashLobbyMember(smash, fromPid)
+    if (m === undefined) {
+      m = {
+        pid: fromPid,
+        name: getArenaPeerDisplayName(world, fromPid),
+        heroId: hid,
+        slot,
+        ready
+      }
+      smash.lobbyMembers.push(m)
+      smash.lobbyMembers.sort((a, b) => a.pid - b.pid)
+    } else {
+      m.heroId = hid
+      if (smash.phase === 'lobby') {
+        m.slot = slot
+        m.ready = ready
+      }
+    }
+    if (isSmashController(world) && smash.phase === 'lobby') {
+      broadcastSmashConfig(ctx)
+    }
+    return
+  }
+
+  if (kind === 'sm_cfg') {
+    if (isSmashController(world) || smash.phase !== 'lobby') return
+    const segs = splitParts(data, '|')
+    if (segs.length >= 5) {
+      const stocks = toNum(segs[1], 3) === 5 ? 5 : 3
+      const diff = toSmashDifficulty(segs[2])
+      const invPid = Math.round(toNum(segs[3], smash.inviterPid))
+      const nextType: PvpMatchType = segs[4] === 'team' ? 'team' : 'ffa'
+      smash.maxStocks = stocks
+      smash.difficulty = diff
+      if (invPid > 0) smash.inviterPid = invPid
+      smash.matchType = nextType
+      const rawMembers = (segs[5] ?? '') !== '' ? splitParts(segs[5], ';') : []
+      const parsed: SmashLobbyMember[] = []
+      for (let i = 0; i < rawMembers.length; i++) {
+        const mf = splitParts(rawMembers[i], ',')
+        const pid = Math.round(toNum(mf[0], 0))
+        if (pid <= 0) continue
+        const hid: HeroId = isHeroId(mf[3]) ? mf[3] : 'tartaglia'
+        parsed.push({
+          pid,
+          name: getArenaPeerDisplayName(world, pid),
+          heroId: hid,
+          slot: normalizeArenaTeamSlot(mf[1], nextType, false),
+          ready: toNum(mf[2], 0) > 0
+        })
+      }
+      if (parsed.length > 0) {
+        smash.lobbyMembers = parsed
+      } else {
+        syncSmashLobbyMembers(world)
+      }
+      const humans =
+        smash.lobbyMembers.length > 0 ? smash.lobbyMembers.length : getSmashHumanPids(world).length
+      smash.totalSlots = clamp(humans, 2, 4) as 2 | 3 | 4
+      smash.aiCount = 0
+    } else {
+      const f = splitParts(data, ',')
+      const stocks = toNum(f[1], 3) === 5 ? 5 : 3
+      const diff = toSmashDifficulty(f[2])
+      const invPid = Math.round(toNum(f[3], smash.inviterPid))
+      const humans = getSmashHumanPids(world).length
+      smash.totalSlots = clamp(humans, 2, 4) as 2 | 3 | 4
+      smash.aiCount = 0
+      smash.maxStocks = stocks
+      smash.difficulty = diff
+      if (invPid > 0) smash.inviterPid = invPid
+    }
+    return
+  }
+
+  if (kind === 'sm_ret') {
+    if (isSmashController(world) && smash.phase === 'match_end') {
+      returnToSmashLobby(ctx)
+    }
+    return
+  }
+
+  if (kind === 'sm_st') {
+    if (isSmashController(world)) return
+    const segs = splitParts(data, '|')
+    if (segs.length < 11) return
+    const nextPhase = toSmashPhase(segs[0])
+    const prevPhase = smash.phase
+    const prevLocalAlive = getLocalSmashFighter(smash)?.alive ?? false
+    const prevBanner = smash.koBannerText
+
+    const timerVal = Math.max(0, toNum(segs[1], 0) / 100)
+    if (nextPhase === 'match_end') {
+      smash.returnLobbyTimer = timerVal
+    } else {
+      smash.countdownTimer = timerVal
+    }
+    smash.matchTimer = Math.max(0, toNum(segs[2], 12000) / 100)
+    smash.winnerSlot = Math.round(toNum(segs[3], -1))
+    smash.totalSlots = clamp(Math.round(toNum(segs[4], smash.totalSlots)), 2, 4) as 2 | 3 | 4
+    smash.maxStocks = toNum(segs[5], 3) === 5 ? 5 : 3
+    smash.difficulty = toSmashDifficulty(segs[6])
+    const invPid = Math.round(toNum(segs[7], smash.inviterPid))
+    if (invPid > 0) smash.inviterPid = invPid
+    const nextBanner = segs[8] ?? ''
+    if (nextBanner !== '' && nextBanner !== prevBanner) {
+      smash.koBannerText = nextBanner
+      smash.koBannerTimer = 2.6
+    }
+    if (segs.length >= 12) {
+      smash.matchType = segs[11] === 'team' ? 'team' : 'ffa'
+    }
+    if (segs.length >= 13) {
+      smash.winnerTeam = segs[12] === 'red' || segs[12] === 'blue' ? segs[12] : ''
+    } else if (nextPhase !== 'match_end') {
+      smash.winnerTeam = ''
+    }
+
+    const rawFighters = segs[9] !== '' ? splitParts(segs[9], ';') : []
+    const nextFighters: SmashFighterState[] = []
+    let humanCount = 0
+    for (let i = 0; i < rawFighters.length; i++) {
+      const mf = splitParts(rawFighters[i], ',')
+      if (mf.length < 16) continue
+      const slot = Math.round(toNum(mf[0], i))
+      const pid = Math.round(toNum(mf[1], 0))
+      const hid: HeroId = isHeroId(mf[2]) ? mf[2] : 'tartaglia'
+      const name = mf[3] ?? `P${slot}`
+      const stocks = Math.max(0, Math.round(toNum(mf[4], smash.maxStocks)))
+      const maxStocks = toNum(mf[5], 3) === 5 ? 5 : 3
+      const knockPct = clamp(toNum(mf[6], 0), 0, SMASH_MATCH.MAX_KNOCK_PCT)
+      const maxKnockPct = Math.max(knockPct, toNum(mf[7], knockPct))
+      const kos = Math.max(0, Math.round(toNum(mf[8], 0)))
+      const deaths = Math.max(0, Math.round(toNum(mf[9], 0)))
+      const alive = toNum(mf[10], 1) > 0
+      const respawnTimer = Math.max(0, toNum(mf[11], 0) / 100)
+      const respawnInvulnTimer = Math.max(0, toNum(mf[12], 0) / 100)
+      const galeBuffTimer = Math.max(0, toNum(mf[13], 0) / 100)
+      const lastAttackerSlot = Math.round(toNum(mf[14], -1))
+      const eliminatedOrder = Math.max(0, Math.round(toNum(mf[15], 0)))
+      const team: SmashTeam = mf[16] === 'red' || mf[16] === 'blue' ? mf[16] : 'ffa'
+
+      const isLocal = pid > 0 && pid === world.mp.localPid
+      const isRemote = pid > 0 && !isLocal
+      if (pid > 0) humanCount += 1
+
+      const prevF = getFighterBySlot(smash, slot)
+      let actor = prevF?.actor
+      if (pid <= 0 && actor === undefined && nextPhase !== 'lobby') {
+        const sp = SMASH_SPAWN_POSITIONS[slot % SMASH_SPAWN_POSITIONS.length]
+        actor = createSmashAiActor(hid, sp.x, sp.y, sp.facing)
+      }
+      const entry = createFighterEntry(
+        slot,
+        isLocal,
+        hid,
+        name,
+        maxStocks,
+        actor,
+        prevF?.proxyUid,
+        pid > 0 ? pid : undefined,
+        isRemote,
+        team
+      )
+      entry.stocks = stocks
+      entry.knockPct = knockPct
+      entry.maxKnockPct = maxKnockPct
+      entry.kos = kos
+      entry.deaths = deaths
+      entry.alive = alive
+      entry.respawnTimer = respawnTimer
+      entry.respawnInvulnTimer = respawnInvulnTimer
+      entry.galeBuffTimer = galeBuffTimer
+      entry.lastAttackerSlot = lastAttackerSlot
+      entry.eliminatedOrder = eliminatedOrder
+      if (isLocal && prevF !== undefined) {
+        entry.guardStamina = prevF.guardStamina
+        entry.guardRegenDelay = prevF.guardRegenDelay
+        entry.guardBrokenTimer = prevF.guardBrokenTimer
+        entry.dodgeChainCount = prevF.dodgeChainCount
+        entry.dodgeChainResetTimer = prevF.dodgeChainResetTimer
+      }
+      nextFighters.push(entry)
+    }
+    if (nextFighters.length > 0) {
+      smash.fighters = nextFighters
+      smash.aiCount = Math.max(0, smash.totalSlots - humanCount) as 0 | 1 | 2 | 3
+    }
+
+    const rawOrbs = segs[10] !== '' ? splitParts(segs[10], ';') : []
+    const nextOrbs: typeof smash.orbs = []
+    for (let i = 0; i < rawOrbs.length; i++) {
+      const of = splitParts(rawOrbs[i], ',')
+      if (of.length < 5) continue
+      const oid = Math.round(toNum(of[0], 0))
+      if (oid <= 0) continue
+      nextOrbs.push({
+        id: oid,
+        kind: toSmashOrbKind(of[1]),
+        x: toNum(of[2], 960),
+        y: toNum(of[3], 525),
+        radius: SMASH_MATCH.ORB_RADIUS,
+        ttl: Math.max(0, toNum(of[4], 1000) / 100),
+        bobPhase: (oid * 1.1) % (Math.PI * 2)
+      })
+    }
+    smash.orbs = nextOrbs
+    smash.phase = nextPhase
+
+    if (nextPhase === 'lobby' && prevPhase !== 'lobby') {
+      clearSmashArenaEntities(world)
+      smash.rulesOpen = false
+      smash.lobbyTab = 'config'
+      smash.winnerTeam = ''
+      for (let i = 0; i < smash.lobbyMembers.length; i++) {
+        smash.lobbyMembers[i].ready = false
+      }
+      syncSmashLobbyMembers(world)
+      resetPlayerForSmash(world, SMASH_MAIN_ISLAND.CENTER_X, SMASH_MAIN_ISLAND.Y)
+      sendLocalSmashSlot(ctx)
+      return
+    }
+
+    if (nextPhase === 'countdown' && prevPhase !== 'countdown') {
+      clearSmashArenaEntities(world)
+      claimedOrbIds = {}
+      smash.rulesOpen = false
+      const local = getLocalSmashFighter(smash)
+      const slotIdx = local?.slot ?? 0
+      const localTeam: SmashTeam = local?.team ?? 'ffa'
+      let teamOrderIdx = 0
+      if (local !== undefined) {
+        for (let i = 0; i < smash.fighters.length; i++) {
+          const f = smash.fighters[i]
+          if (f.slot === local.slot) break
+          if (f.team === localTeam) teamOrderIdx += 1
+        }
+      }
+      const sp = getSmashSpawnByRole(
+        smash.matchType,
+        smash.totalSlots,
+        slotIdx,
+        localTeam,
+        teamOrderIdx
+      )
+      resetPlayerForSmash(world, sp.x, sp.y, sp.facing)
+      syncSmashProxies(ctx)
+      mpBroadcastPlayerState(ctx, 'p', true)
+      world.playSfx('uiClick')
+      return
+    }
+
+    if (nextPhase === 'fighting' && prevPhase === 'countdown') {
+      syncSmashProxies(ctx)
+      world.playSfx('uiClick')
+      addFloatingText(
+        world,
+        world.player.x + world.player.w * 0.5,
+        world.player.y - 36,
+        '★ 开战!',
+        'sp'
+      )
+      return
+    }
+
+    if (nextPhase === 'fighting') {
+      const localNow = getLocalSmashFighter(smash)
+      if (localNow !== undefined && !prevLocalAlive && localNow.alive && localNow.stocks > 0) {
+        respawnFighter(world, localNow)
+      }
+      syncSmashProxies(ctx)
+      return
+    }
+
+    if (nextPhase === 'match_end' && prevPhase !== 'match_end') {
+      smash.rulesOpen = false
+      const local = getLocalSmashFighter(smash)
+      const won =
+        local !== undefined &&
+        (smash.matchType === 'team'
+          ? smash.winnerTeam !== '' && local.team === smash.winnerTeam
+          : smash.winnerSlot === local.slot)
+      world.playSfx(won ? 'stageClear' : 'uiClick')
+    }
+    return
+  }
+
+  if (kind === 'sm_hit') {
+    if (smash.phase !== 'fighting' && !smash.prepSparring) return
+    const local = getLocalSmashFighter(smash)
+    if (local === undefined || !local.alive) return
+    const f = splitParts(data, ',')
+    if (f.length < 14) return
+    const attackerSlot = Math.round(toNum(f[0], -1))
+    const moveKey = f[1] ?? 'a1'
+    const mult = toNum(f[2], 100) / 100
+    const knockX = toNum(f[3], 20)
+    const knockDir: 1 | -1 = toNum(f[4], 1) >= 0 ? 1 : -1
+    const launchY = toNum(f[5], 0)
+    const sourceKind = f[6] ?? 'attack'
+    const forceCrit = toNum(f[7], 0) > 0
+    const isMultiHit = toNum(f[8], 0) > 0
+    const atk = toNum(f[9], 100)
+    const crit = toNum(f[10], 100) / 1000
+    const critMult = toNum(f[11], 160) / 100
+    const atkCapBonus = toNum(f[12], 0)
+    const atkHeroId: HeroId = isHeroId(f[13]) ? f[13] : 'tartaglia'
+    const hitSeq = Math.round(toNum(f[14], 0))
+
+    const attacker = getFighterBySlot(smash, attackerSlot)
+    const atkBox = attacker !== undefined ? getFighterHitBox(world, attacker) : undefined
+    const atkCx =
+      atkBox !== undefined ? atkBox.x + atkBox.w * 0.5 : world.player.x + world.player.w * 0.5
+    const hasGale = attacker?.galeBuffTimer !== undefined && attacker.galeBuffTimer > 0
+
+    const res = resolveIncomingHitOnActor(
+      ctx,
+      attackerSlot,
+      atkHeroId,
+      { atk, crit, critMult, atkCapBonus },
+      atkCx,
+      undefined,
+      hasGale,
+      local,
+      world.player,
+      moveKey,
+      mult,
+      knockX,
+      knockDir,
+      launchY,
+      sourceKind,
+      forceCrit,
+      isMultiHit
+    )
+    if (res.hitResult > 0) {
+      emitLocalSmashDmgAck(
+        ctx,
+        attacker?.pid ?? fromPid,
+        local.slot,
+        attackerSlot,
+        local,
+        res,
+        world.player,
+        hitSeq
+      )
+    } else if (attacker?.pid !== undefined) {
+      emitLocalSmashDmgAck(
+        ctx,
+        attacker.pid,
+        local.slot,
+        attackerSlot,
+        local,
+        { hitResult: 0, delta: 0, blocked: false, guardBreak: false },
+        world.player,
+        hitSeq
+      )
+    }
+    return
+  }
+
+  if (kind === 'sm_dmg') {
+    if (smash.phase !== 'fighting' && !smash.prepSparring) return
+    const f = splitParts(data, ',')
+    if (f.length < 8) return
+    const dmgSeq = Math.round(toNum(f[17], 0))
+    if (dmgSeq > 0 && !markPacketSeqSeen(seenSmashDmgSeqs, fromPid, dmgSeq)) {
+      return
+    }
+    const victimSlot = Math.round(toNum(f[0], -1))
+    const attackerSlot = Math.round(toNum(f[1], -1))
+    const nextPct = clamp(toNum(f[2], 0), 0, SMASH_MATCH.MAX_KNOCK_PCT)
+    const nextMaxPct = Math.max(nextPct, toNum(f[3], nextPct))
+    const delta = Math.max(0, Math.round(toNum(f[4], 0)))
+    const isCrit = toNum(f[5], 0) > 0
+    const blocked = toNum(f[6], 0) > 0
+    const guardBreak = toNum(f[7], 0) > 0
+
+    const victim = getFighterBySlot(smash, victimSlot)
+    if (victim !== undefined) {
+      victim.knockPct = nextPct
+      victim.maxKnockPct = nextMaxPct
+      if (!blocked && attackerSlot >= 0) {
+        victim.lastAttackerSlot = attackerSlot
+        victim.lastHitTime = world.worldTime
+      }
+      const vbox = getFighterHitBox(world, victim)
+      const local = getLocalSmashFighter(smash)
+      const isLocalAttacker = local !== undefined && local.slot === attackerSlot
+      if (victim.isRemote && victim.pid !== undefined && f.length >= 14) {
+        const nx = toNum(f[8], vbox?.x ?? 960)
+        const ny = toNum(f[9], vbox?.y ?? 560)
+        const nvx = toNum(f[10], 0)
+        const nvy = toNum(f[11], 0)
+        const ngrounded = toNum(f[12], 1) > 0
+        const rawAct = f[13] ?? 'idle'
+        const rackStun = toNum(f[14], 34) / 100
+        const rackPSeq = Math.round(toNum(f[15], 0))
+        const rhitSeq = Math.round(toNum(f[16], 0))
+        const remote = findRemoteByPid(world, victim.pid)
+        if (remote !== undefined) {
+          if (delta === 0 && !blocked) {
+            rollbackRemoteOptimisticPvpHit(
+              world,
+              remote,
+              nx,
+              ny,
+              nvx,
+              nvy,
+              ngrounded,
+              rawAct,
+              remote.hp,
+              rackPSeq,
+              rhitSeq
+            )
+          } else {
+            applyRemotePvpHitImpulse(
+              world,
+              remote,
+              nx,
+              ny,
+              nvx,
+              nvy,
+              ngrounded,
+              rawAct,
+              false,
+              remote.hp,
+              isLocalAttacker,
+              blocked,
+              rackStun,
+              rackPSeq,
+              rhitSeq
+            )
+          }
+          syncSmashProxies(ctx)
+        }
+      }
+      if (isLocalAttacker && delta > 0) {
+        world.player.sp = Math.min(world.player.maxSp, world.player.sp + 10)
+        world.playSfx(isCrit ? 'hitCrit' : 'hitNormal')
+        if (!blocked) {
+          world.shakeAmp = Math.max(world.shakeAmp, nextPct >= 120 ? 5.2 : 2.6)
+          world.shakeTimer = Math.max(world.shakeTimer, 0.1)
+        }
+        if (vbox !== undefined) {
+          const vcx = vbox.x + vbox.w * 0.5
+          const txt = blocked ? `格挡 +${delta}%` : isCrit ? `暴击 +${delta}%!` : `+${delta}%`
+          addFloatingText(
+            world,
+            vcx,
+            vbox.y - 16,
+            txt,
+            blocked ? 'info' : isCrit ? 'crit' : 'playerHit'
+          )
+          if (guardBreak) {
+            addFloatingText(world, vcx, vbox.y - 36, '✕ 破盾 +25%!', 'playerHit')
+          }
+        }
+      }
+    }
+    if (isSmashController(world)) {
+      smash.syncAccum = 99
+    }
+    return
+  }
+
+  if (kind === 'sm_ko') {
+    if (!isSmashController(world) || smash.phase !== 'fighting') return
+    const victim = findFighterByPid(smash, fromPid)
+    if (victim === undefined || !victim.alive) return
+    const f = splitParts(data, ',')
+    const attackerSlot = Math.round(toNum(f[1], victim.lastAttackerSlot))
+    if (attackerSlot >= 0 && attackerSlot !== victim.slot) {
+      victim.lastAttackerSlot = attackerSlot
+      victim.lastHitTime = world.worldTime
+    }
+    triggerFighterKo(ctx, victim)
+    if (isSmashMatchFinished(smash, false)) {
+      finishSmashMatch(ctx)
+    }
+    return
+  }
+
+  if (kind === 'sm_orb') {
+    if (!isSmashController(world) || smash.phase !== 'fighting') return
+    const f = splitParts(data, ',')
+    const orbId = Math.round(toNum(f[0], 0))
+    const claimer = findFighterByPid(smash, fromPid)
+    if (claimer === undefined || !claimer.alive) return
+    for (let i = 0; i < smash.orbs.length; i++) {
+      if (smash.orbs[i].id === orbId) {
+        applyOrbPickupToFighter(ctx, i, claimer)
+        break
+      }
+    }
+  }
+}

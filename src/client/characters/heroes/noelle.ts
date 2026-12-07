@@ -1,0 +1,424 @@
+/**
+ * 诺艾尔 (Noelle) - 岩系重甲女仆 HeroKit（1:1 还原 previews/q (2).html）
+ */
+
+import {
+  HERO_HUD_ICON_IDS,
+  SP_CONFIG,
+  type ActionInputKind,
+  type HeroCombatBehavior,
+  type HeroCombatHooks,
+  type HeroHookContext,
+  type HeroKit
+} from '../combat_types'
+import { renderNoelleRig } from '../rigs/noelle_rig'
+import type { HeroProto, WeaponProto } from '../types'
+
+const SKILL_CD_SEC = 4.5
+
+export const NOELLE_PROTO: HeroProto = {
+  id: 'noelle',
+  name: '诺艾尔',
+  title: '未授勋之花 · 骑士女仆',
+  roleTag: '岩系 · 护盾清场',
+  weaponName: '白影剑',
+  weaponIconId: 102051,
+  armorName: '西风银甲女仆裙',
+  badgeText: '岩',
+  themeColor: [250, 204, 21, 255],
+  summary: 'E护心铠展开6秒抗击退岩盾，Q大扫除挥舞超长黄金巨剑横扫全场！',
+  skillHints: [
+    '普攻：西风剑术3连重剑挥砍（大扫除期间范围翻倍）',
+    'E：护心铠（周身震退 + 6秒黄金岩盾大幅抗击退）',
+    'Q：大扫除（全场横扫 + 8秒超长黄金巨剑）',
+    '闪避：骑士垫步（消耗体力，无敌帧取消后摇）'
+  ],
+  moveGuide: [
+    '普攻 A1→A2→A3：大范围重剑横扫→反手岩挑→过顶重砸（+14/+16/+18能量）',
+    '战技 E（CD 4.5s）：周身岩浪震退周围敌人，开启6秒黄金岩盾（抗击退 45%）',
+    '爆发 Q（100能量）：360°大扫除清场并化出8秒黄金巨剑，普攻范围与击退大幅提升',
+    '闪避：骑士垫步可随时取消重剑后摇，空中可水平突进返场'
+  ],
+  portraitKind: 'noelle',
+  w: 44,
+  h: 70,
+  baseHp: 620,
+  baseAtk: 105,
+  baseDef: 36,
+  baseCrit: 0.14,
+  moveSpeed: 285,
+  jumpVel: -505,
+  doubleJumpVel: -445,
+  attackW: 110,
+  maxTargets: 5,
+  parts: []
+}
+
+export const NOELLE_WEAPONS: readonly WeaponProto[] = [
+  {
+    id: 'noelle_whiteblind',
+    heroId: 'noelle',
+    slotIndex: 0,
+    name: '白影剑',
+    iconId: 102051,
+    bossTier: 0,
+    sourceLabel: '西风骑士团重剑',
+    rarity: 'starter',
+    bonusAtk: 0,
+    bonusCrit: 0,
+    bonusCritMult: 0,
+    bonusAtkSpeed: 0,
+    bonusHp: 0,
+    bonusDef: 0,
+    accentColor: [250, 204, 21, 255],
+    summary: '随防御力与岩元素共鸣的厚重双手大剑。'
+  }
+]
+
+export const NOELLE_MOVES: HeroKit['moves'] = {
+  idle: { label: '待机', duration: 2.6, cancelAt: 0, spCost: 0, category: 'idle', hits: [] },
+  run: { label: '奔跑', duration: 0.56, cancelAt: 0, spCost: 0, category: 'idle', hits: [] },
+  jump: { label: '跳跃', duration: 0.72, cancelAt: 0, spCost: 0, category: 'idle', hits: [] },
+  hurt: {
+    label: '受击',
+    duration: 0.48,
+    cancelAt: 1,
+    spCost: 0,
+    category: 'hurt',
+    lockFacingOnEnter: true,
+    playbackScale: 'fixed',
+    hits: []
+  },
+  defeat: {
+    label: '倒地',
+    duration: 0.9,
+    cancelAt: 1,
+    spCost: 0,
+    category: 'hurt',
+    lockFacingOnEnter: true,
+    playbackScale: 'fixed',
+    hits: []
+  },
+  dodge: {
+    label: '骑士垫步',
+    duration: 0.36,
+    cancelAt: 0.65,
+    spCost: 0,
+    category: 'dodge',
+    sfx: 'dodgeDash',
+    allowTurn: false,
+    playbackScale: 'fixed',
+    invulnEndU: 0.72,
+    trailRange: [0.06, 0.72],
+    motion: { startU: 0, endU: 0.72, speed: 530, easeOutFromU: 0.48 },
+    hits: []
+  },
+  a1: {
+    label: '重剑横扫',
+    duration: 0.46,
+    cancelAt: 0.48,
+    spCost: 0,
+    category: 'attack',
+    sfx: 'swordLight',
+    allowTurn: true,
+    endWindow: 'postAttack',
+    motion: { startU: 0.06, endU: 0.42, speed: 130 },
+    hits: [
+      {
+        at: 0.28,
+        mult: 1.05,
+        sp: 14,
+        area: 'front',
+        rangeW: 118,
+        rangeH: 88,
+        maxTargets: 5,
+        knockX: 200,
+        launchY: -200,
+        hitstun: 0.28
+      }
+    ]
+  },
+  a2: {
+    label: '反手岩挑',
+    duration: 0.48,
+    cancelAt: 0.48,
+    spCost: 0,
+    category: 'attack',
+    sfx: 'swordLight',
+    allowTurn: true,
+    endWindow: 'postAttack',
+    motion: { startU: 0.06, endU: 0.42, speed: 130 },
+    hits: [
+      {
+        at: 0.26,
+        mult: 1.15,
+        sp: 16,
+        area: 'front',
+        rangeW: 120,
+        rangeH: 94,
+        maxTargets: 5,
+        knockX: 215,
+        launchY: -320,
+        hitstun: 0.32
+      }
+    ]
+  },
+  a3: {
+    label: '过顶重砸',
+    duration: 0.56,
+    cancelAt: 0.54,
+    spCost: 0,
+    category: 'attack',
+    sfx: 'swordHeavy',
+    hitstop: 0.045,
+    shake: 5,
+    allowTurn: true,
+    endWindow: 'postAttack',
+    motion: { startU: 0.08, endU: 0.44, speed: 145 },
+    hits: [
+      {
+        at: 0.34,
+        mult: 1.45,
+        sp: 18,
+        area: 'front',
+        rangeW: 138,
+        rangeH: 96,
+        maxTargets: 5,
+        knockX: 340,
+        launchY: -360,
+        hitstun: 0.38
+      }
+    ]
+  },
+  skill: {
+    label: '护心铠',
+    duration: 0.54,
+    cancelAt: 0.65,
+    spCost: 0,
+    category: 'skill',
+    sfx: 'waveCast',
+    hitstop: 0.04,
+    shake: 5,
+    allowTurn: false,
+    motion: { startU: 0, endU: 0.3, speed: 50 },
+    hits: [
+      {
+        at: 0.26,
+        mult: 1.25,
+        sp: 22,
+        area: 'both',
+        rangeW: 210,
+        rangeH: 100,
+        maxTargets: 5,
+        knockX: 355,
+        launchY: -310,
+        hitstun: 0.34
+      }
+    ]
+  },
+  ult: {
+    label: '大扫除',
+    duration: 0.88,
+    cancelAt: 0.85,
+    spCost: SP_CONFIG.ULT_COST,
+    category: 'ult',
+    sfx: 'lannUlt',
+    hitstop: 0.06,
+    shake: 9,
+    invulnEndU: 0.72,
+    hoverRange: [0.1, 0.7],
+    hits: [
+      {
+        at: 0.38,
+        mult: 2.2,
+        sp: 0,
+        area: 'both',
+        rangeW: 310,
+        rangeH: 130,
+        maxTargets: 6,
+        knockX: 480,
+        launchY: -420,
+        hitstun: 0.46
+      }
+    ]
+  }
+}
+export const NOELLE_BEHAVIOR: HeroCombatBehavior = {
+  rigKind: 'noelle',
+  skillCdSec: SKILL_CD_SEC,
+  dodge: {
+    mode: 'dash',
+    initInvulnSec: 0.28,
+    invulnEndU: 0.72,
+    chainCancelAt: 0.65,
+    allowTurn: false,
+    leaveTrail: true,
+    dashSpeed: 530,
+    dashEndU: 0.72
+  },
+  ult: {
+    mode: 'stationary_cast',
+    interruptBoss: true,
+    bossControl: 'full',
+    allowTurnDuringUlt: false,
+    hoverRange: [0.1, 0.7],
+    leaveTrail: false
+  },
+  hud: { attack: '西风剑术', skill: '护心铠', ult: '大扫除', dodge: '骑士垫步' },
+  upgradeMessages: { weaponTier1: '白影剑岩能提升！', weaponTier2: '大扫除黄金巨剑共鸣强化！' }
+}
+
+interface NoelleRt {
+  skillCd: number
+  shieldTimer: number
+  sweepingTimer: number
+  weaponTimer: number
+  weaponAlpha: number
+}
+
+function getRt(p: HeroHookContext['player']): NoelleRt {
+  let rt = p.heroRuntime as unknown as NoelleRt | undefined
+  if (rt === undefined) {
+    rt = { skillCd: 0, shieldTimer: 0, sweepingTimer: 0, weaponTimer: 0, weaponAlpha: 0 }
+    p.heroRuntime = rt as unknown as Record<string, unknown>
+  }
+  return rt
+}
+
+const NOELLE_HOOKS: HeroCombatHooks = {
+  createRuntimeState() {
+    return { skillCd: 0, shieldTimer: 0, sweepingTimer: 0, weaponTimer: 0, weaponAlpha: 0 }
+  },
+  resetForMap(runtime) {
+    const rt = runtime as unknown as NoelleRt
+    rt.skillCd = 0
+    rt.shieldTimer = 0
+    rt.sweepingTimer = 0
+    rt.weaponTimer = 0
+    rt.weaponAlpha = 0
+  },
+  onUpdate(ctx, dt) {
+    const rt = getRt(ctx.player)
+    if (rt.skillCd > 0) rt.skillCd = Math.max(0, rt.skillCd - dt)
+    if (rt.shieldTimer > 0) rt.shieldTimer = Math.max(0, rt.shieldTimer - dt)
+    if (rt.sweepingTimer > 0) rt.sweepingTimer = Math.max(0, rt.sweepingTimer - dt)
+    const st = ctx.player.actionState
+    const inCombat = st === 'a1' || st === 'a2' || st === 'a3' || st === 'skill' || st === 'ult'
+    if (inCombat || rt.sweepingTimer > 0) rt.weaponTimer = Math.max(rt.weaponTimer, 2.2)
+    else if (rt.weaponTimer > 0) rt.weaponTimer = Math.max(0, rt.weaponTimer - dt)
+    rt.weaponAlpha =
+      rt.weaponTimer > 0
+        ? Math.min(1, rt.weaponAlpha + dt * 10)
+        : Math.max(0, rt.weaponAlpha - dt * 2.2)
+  },
+  onEnterAction(ctx, state) {
+    const rt = getRt(ctx.player)
+    if (state === 'a1' || state === 'a2' || state === 'a3') {
+      rt.weaponTimer = 2.2
+      rt.weaponAlpha = 1
+    } else if (state === 'skill') {
+      rt.weaponTimer = 2.2
+      rt.weaponAlpha = 1
+      rt.skillCd = SKILL_CD_SEC
+      rt.shieldTimer = 6.0
+    } else if (state === 'ult') {
+      rt.weaponTimer = 8.0
+      rt.weaponAlpha = 1
+      rt.sweepingTimer = 8.0
+    }
+  },
+  onTryInput(ctx, kind: ActionInputKind, input) {
+    const rt = getRt(ctx.player)
+    if (kind === 'E') {
+      if (ctx.player.actionState === 'ult' || ctx.player.actionState === 'dodge') return true
+      if (rt.skillCd > 0) {
+        ctx.floatText(`E 冷却 ${rt.skillCd.toFixed(1)}s`, 'info', -36)
+        ctx.playSfx('uiError')
+        return true
+      }
+      ctx.floatText('护心铠 · 黄金岩盾 6s', 'sp', -40)
+      ctx.enterAction('skill', input)
+      return true
+    }
+    if (kind === 'Q') {
+      if (ctx.player.sp < SP_CONFIG.ULT_COST) {
+        ctx.playSfx('uiError')
+        ctx.floatText(`能量不足 (${Math.floor(ctx.player.sp)}/100)`, 'info', -36)
+        return true
+      }
+      ctx.player.sp = 0
+      ctx.floatText('大扫除时间！(8s 黄金巨剑)', 'sp', -44)
+      ctx.enterAction('ult', input)
+      return true
+    }
+    return false
+  },
+  isHurtSuperArmor(player) {
+    return getRt(player).shieldTimer > 0
+  },
+  getOutgoingDamageMult(player, actionState) {
+    if (actionState === 'a1' || actionState === 'a2' || actionState === 'a3') {
+      return getRt(player).sweepingTimer > 0 ? 1.45 : 1.0
+    }
+    return 1.0
+  },
+  getHitRangeScale(player, actionState) {
+    if (actionState === 'a1' || actionState === 'a2' || actionState === 'a3') {
+      return getRt(player).sweepingTimer > 0 ? 1.65 : 1.0
+    }
+    return 1.0
+  },
+  getIncomingKnockMult(player) {
+    return getRt(player).shieldTimer > 0 ? 0.55 : 1.0
+  },
+  buildHudView(ctx) {
+    const p = ctx.player
+    const rt = getRt(p)
+    const st = p.actionState
+    const statusTiles = []
+    if (rt.shieldTimer > 0) {
+      statusTiles.push({
+        iconId: HERO_HUD_ICON_IDS.SHIELD,
+        fallback: '盾',
+        label: `岩盾 ${rt.shieldTimer.toFixed(1)}s`,
+        theme: 'gold' as const,
+        iconTint: 'gold' as const,
+        textTint: 'gold' as const
+      })
+    }
+    if (rt.sweepingTimer > 0) {
+      statusTiles.push({
+        iconId: HERO_HUD_ICON_IDS.HEAVY_BLADE,
+        fallback: '剑',
+        label: `巨剑 ${rt.sweepingTimer.toFixed(1)}s`,
+        theme: 'gold' as const,
+        iconTint: 'gold' as const,
+        textTint: 'gold' as const
+      })
+    }
+    return {
+      inAttack: st === 'a1' || st === 'a2' || st === 'a3',
+      inSkill: st === 'skill',
+      inDodge: st === 'dodge',
+      attackTitle: rt.sweepingTimer > 0 ? '黄金巨剑' : '西风剑术',
+      skillTitle: '护心铠',
+      skillCd: rt.skillCd,
+      skillMaxCd: SKILL_CD_SEC,
+      skillHighlighted: rt.shieldTimer > 0,
+      ultTitle: '大扫除',
+      dodgeTitle: '骑士垫步',
+      dodgeCd: p.dodgeCd,
+      statusTiles
+    }
+  }
+}
+
+export const NOELLE_HERO_KIT: HeroKit = {
+  id: 'noelle',
+  proto: NOELLE_PROTO,
+  behavior: NOELLE_BEHAVIOR,
+  moves: NOELLE_MOVES,
+  weapons: NOELLE_WEAPONS,
+  renderRig: renderNoelleRig,
+  hooks: NOELLE_HOOKS
+}

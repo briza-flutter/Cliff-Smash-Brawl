@@ -1,0 +1,1916 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>诺艾尔 (Q版) · 千星奇域图元骨骼预览</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #14110c;
+      --card: rgba(28, 24, 18, 0.94);
+      --card-border: rgba(234, 179, 8, 0.30);
+      --foreground: #faf7f0;
+      --muted-foreground: #b8ad99;
+      --primary: #eab308;
+      --gold: #facc15;
+    }
+
+    body {
+      background: radial-gradient(circle at 50% 0%, #2d2415 0%, var(--background) 72%);
+      color: var(--foreground);
+      font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .genshin-shell {
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(250, 204, 21, 0.18);
+    }
+  </style>
+</head>
+
+<body class="min-h-screen text-[var(--foreground)] antialiased p-3 sm:p-4 m-0" tabindex="0">
+  <div
+    class="max-w-[1020px] mx-auto rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-3 genshin-shell space-y-2.5 select-none">
+
+    <!-- Header & Global Controls -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
+      <div class="flex items-center gap-2">
+        <span
+          class="inline-flex items-center justify-center w-6 h-6 rounded-full border border-amber-400/75 bg-amber-500/20 text-amber-300 text-xs font-bold">岩</span>
+        <div>
+          <h1 class="text-sm font-bold tracking-wide text-[#fef3c7] leading-tight">
+            诺艾尔 (Q版) · 原神横版多平台预览 (4/4)
+          </h1>
+          <p class="text-[10px] text-[var(--muted-foreground)]">
+            未授勋之花 · 千星图元：<span class="text-sky-300">100001 矩形</span> · <span class="text-emerald-300">100002 圆形</span> · 待机自动隐剑 · E护心铠 & Q大扫除巨剑
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <select id="palette-select"
+          class="px-2 py-1 rounded-lg border border-[var(--card-border)] bg-[#14110c] text-[var(--foreground)] text-xs focus:outline-none focus:border-amber-400">
+          <option value="maid_knight">未授勋之花 · 经典女仆铠甲</option>
+          <option value="favonius_rose">西风蔷薇 · 猩红礼装</option>
+          <option value="golden_sweeping">黄金大扫除 · 圣金铠甲</option>
+        </select>
+        <select id="zoom-select"
+          class="px-2 py-1 rounded-lg border border-[var(--card-border)] bg-[#14110c] text-[var(--foreground)] text-xs focus:outline-none focus:border-amber-400">
+          <option value="1.15" selected>1.15x 全场舞台</option>
+          <option value="1.6">1.6x 中景</option>
+          <option value="2.0">2.0x 特写</option>
+        </select>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200">
+          <input id="slow-mo" type="checkbox" class="accent-amber-400" />
+          <span>0.3x</span>
+        </label>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200">
+          <input id="flip-dir" type="checkbox" class="accent-amber-400" />
+          <span>朝左</span>
+        </label>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200"
+          title="显示可被巨剑与护心铠震飞的靶怪">
+          <input id="show-dummies" type="checkbox" checked class="accent-amber-400" />
+          <span>靶怪</span>
+        </label>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200"
+          title="按千星图元 ID 分色高亮轮廓：蓝100001 / 绿100002">
+          <input id="wireframe" type="checkbox" class="accent-amber-400" />
+          <span>拆解</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Top Bar: Simplified Genshin Action Showcase Buttons -->
+    <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-[var(--card-border)] text-xs">
+      <div class="flex flex-wrap items-center gap-1" id="state-btns">
+        <button data-state="idle" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">待机(隐剑)</button>
+        <button data-state="run" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">奔跑</button>
+        <button data-state="jump" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">跳跃</button>
+        <button data-state="dodge" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">闪避</button>
+        <button data-state="attack_seq" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">普攻 3连</button>
+        <button data-state="skill" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">战技 E · 护心铠</button>
+        <button data-state="burst" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">大招 Q · 大扫除</button>
+        <button data-state="hurt" class="st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">受击</button>
+      </div>
+      <button id="btn-reset-arena"
+        class="px-2 py-1 rounded-lg border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-medium transition">
+        重置靶怪 & 占点
+      </button>
+    </div>
+
+    <!-- Main Stage (8 cols) + Right Genshin Control & Telemetry Panel (4 cols) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
+      <div class="lg:col-span-8 relative overflow-hidden rounded-xl border border-[var(--card-border)] bg-[#17130d]">
+        <canvas id="stage" class="block w-full h-auto"></canvas>
+      </div>
+
+      <div
+        class="lg:col-span-4 rounded-xl border border-[var(--card-border)] bg-[#1a1610] p-2.5 flex flex-col justify-between text-xs gap-2">
+        <div class="space-y-2">
+          <!-- Title & Mode -->
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-semibold text-[#fef3c7] truncate" id="info-title">待机 Idle</span>
+            <span id="mode-badge"
+              class="shrink-0 px-1.5 py-0.5 rounded-md bg-[#14110c] border border-[var(--card-border)] font-mono text-[10px] text-[var(--muted-foreground)]">循环展示</span>
+          </div>
+          <div class="text-[11px] text-[var(--muted-foreground)] leading-snug min-h-[34px]" id="info-desc"></div>
+
+          <!-- Simplified Genshin 5-Action Pad -->
+          <div class="pt-1.5 border-t border-[var(--card-border)] space-y-1.5">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="text-[var(--muted-foreground)]">原神实操 (脱战2.2s自动隐剑)</span>
+              <button id="btn-refill-energy"
+                class="px-1.5 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 font-mono text-[10px] text-emerald-300 transition"
+                title="立刻充满元素能量">+满能量</button>
+            </div>
+            <div class="grid grid-cols-5 gap-1">
+              <button id="btn-attack"
+                class="px-1 py-2 rounded-lg border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-semibold text-[10.5px] active:scale-95 transition">普攻 J</button>
+              <button id="btn-skill"
+                class="px-1 py-2 rounded-lg border border-yellow-400/50 bg-yellow-500/15 hover:bg-yellow-500/25 text-yellow-200 font-semibold text-[10.5px] active:scale-95 transition">战技 E</button>
+              <button id="btn-burst"
+                class="px-1 py-2 rounded-lg border border-orange-400/55 bg-orange-500/15 hover:bg-orange-500/25 text-orange-200 font-semibold text-[10.5px] active:scale-95 transition">大招 Q</button>
+              <button id="btn-jump"
+                class="px-1 py-2 rounded-lg border border-indigo-400/45 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 font-semibold text-[10.5px] active:scale-95 transition">跳跃 Sp</button>
+              <button id="btn-dodge"
+                class="px-1 py-2 rounded-lg border border-cyan-400/45 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 font-semibold text-[10.5px] active:scale-95 transition">闪避 Sh</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+              <div class="rounded-lg border border-[var(--card-border)] bg-[#14110c] px-2 py-1 flex items-center justify-between">
+                <span class="text-[10px] text-[var(--muted-foreground)]">占点进度 A</span>
+                <span id="zone-readout" class="font-mono font-semibold text-amber-300 text-[11px]">0%</span>
+              </div>
+              <div class="rounded-lg border border-[var(--card-border)] bg-[#14110c] px-2 py-1 flex items-center justify-between">
+                <span class="text-[10px] text-[var(--muted-foreground)]">推落 KO</span>
+                <span id="ko-readout" class="font-mono font-semibold text-yellow-300 text-[11px]">0 次</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Telemetry -->
+          <div class="pt-1.5 border-t border-[var(--card-border)] space-y-1 text-[11px]">
+            <div class="flex justify-between gap-2">
+              <span class="text-[var(--muted-foreground)] shrink-0">当前阶段</span>
+              <span id="phase-badge" class="font-mono font-semibold text-amber-300 text-right">-</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-[var(--muted-foreground)] shrink-0">推人/占点特性</span>
+              <span id="trait-badge" class="font-mono text-slate-200 text-right">-</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-[var(--muted-foreground)] shrink-0">护盾 / 巨剑状态</span>
+              <span id="resource-badge" class="font-mono font-semibold text-yellow-300 tabular-nums text-right">-</span>
+            </div>
+            <div class="space-y-0.5">
+              <div class="flex justify-between">
+                <span class="text-[var(--muted-foreground)]">图元统计</span>
+                <span id="prim-total" class="font-mono font-semibold text-[#fef3c7] tabular-nums">-</span>
+              </div>
+              <div id="prim-breakdown" class="font-mono text-[10px] text-slate-300 text-right tabular-nums">-</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Timeline & Lua Export Utility -->
+        <div class="space-y-2 pt-1.5 border-t border-[var(--card-border)]">
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11px] text-[var(--muted-foreground)]">
+              <span>动作时间轴</span>
+              <span id="time-readout" class="font-mono tabular-nums">0.00s</span>
+            </div>
+            <div class="h-1.5 w-full rounded overflow-hidden bg-[#14110c] border border-[var(--card-border)] flex">
+              <div id="tl-windup" class="h-full bg-amber-400/80" style="width:0%"></div>
+              <div id="tl-active" class="h-full bg-yellow-400/95" style="width:0%"></div>
+              <div id="tl-recover" class="h-full bg-orange-400/75" style="width:0%"></div>
+            </div>
+            <div class="h-1 w-full rounded bg-[#14110c] overflow-hidden">
+              <div id="tl-cursor" class="h-full bg-[#facc15]" style="width:0%"></div>
+            </div>
+          </div>
+
+          <button id="btn-copy-lua"
+            class="w-full py-1.5 px-2 rounded-lg border border-amber-400/45 bg-amber-500/12 hover:bg-amber-500/22 text-[#fef3c7] font-medium text-[11px] transition flex items-center justify-center gap-1.5 active:scale-[0.99]">
+            <span id="copy-lua-label">复制当前帧千星 Lua 图元</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer Hint -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
+      <span>按 <b class="text-yellow-300">J / E / Q</b> 出招时白影剑瞬间凝形，停手 <b class="text-amber-300">2.2 秒</b> 后自动化作岩金星尘收起；开 <b class="text-orange-300">Q 大扫除</b> 巨剑横扫全场！</span>
+      <span class="font-mono text-amber-300/85">A/D 移动 · Sp 跳跃 · Shift/K 闪避 · J 普攻 · E 岩盾 · Q 巨剑</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Canvas Setup, Miliastra Primitive Constants & DOM References
+    // =========================================================================
+    const LOGICAL_W = 540;
+    const LOGICAL_H = 304;
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    function setupHiDPICanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(LOGICAL_W * dpr);
+      canvas.height = Math.round(LOGICAL_H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    const PRIM_ASSET_ID = {
+      rect: 100001,
+      ellipse: 100002,
+      triangle: 100003
+    };
+    const WIREFRAME_COLOR = {
+      rect: '#38bdf8',
+      ellipse: '#34d399',
+      triangle: '#fbbf24'
+    };
+
+    const btns = document.querySelectorAll('.st-btn');
+    const paletteSelect = document.getElementById('palette-select');
+    const zoomSelect = document.getElementById('zoom-select');
+    const slowMoCheck = document.getElementById('slow-mo');
+    const flipCheck = document.getElementById('flip-dir');
+    const showDummiesCheck = document.getElementById('show-dummies');
+    const wireframeCheck = document.getElementById('wireframe');
+
+    const btnAttack = document.getElementById('btn-attack');
+    const btnSkill = document.getElementById('btn-skill');
+    const btnBurst = document.getElementById('btn-burst');
+    const btnJump = document.getElementById('btn-jump');
+    const btnDodge = document.getElementById('btn-dodge');
+    const btnRefillEnergy = document.getElementById('btn-refill-energy');
+    const btnResetArena = document.getElementById('btn-reset-arena');
+    const btnCopyLua = document.getElementById('btn-copy-lua');
+    const copyLuaLabel = document.getElementById('copy-lua-label');
+
+    const infoTitle = document.getElementById('info-title');
+    const infoDesc = document.getElementById('info-desc');
+    const modeBadge = document.getElementById('mode-badge');
+    const zoneReadout = document.getElementById('zone-readout');
+    const koReadout = document.getElementById('ko-readout');
+    const phaseBadge = document.getElementById('phase-badge');
+    const traitBadge = document.getElementById('trait-badge');
+    const resourceBadge = document.getElementById('resource-badge');
+    const primTotalEl = document.getElementById('prim-total');
+    const primBreakdownEl = document.getElementById('prim-breakdown');
+    const timeReadout = document.getElementById('time-readout');
+    const tlWindup = document.getElementById('tl-windup');
+    const tlActive = document.getElementById('tl-active');
+    const tlRecover = document.getElementById('tl-recover');
+    const tlCursor = document.getElementById('tl-cursor');
+
+    // =========================================================================
+    // 2. Genshin Noelle Palettes (Maid Knight / Favonius Rose / Golden Sweeping)
+    // =========================================================================
+    const PALETTES = {
+      maid_knight: {
+        id: 'maid_knight',
+        ink: '#17141a',
+        skin: '#fde6d4',
+        skinShade: '#e6c0a4',
+        blush: '#f5989d',
+        hairDark: '#9e95a6',
+        hairMid: '#d5cddb',
+        hairHi: '#f4f0f7',
+        brow: '#7d7485',
+        eyeDeep: '#5c5233',
+        eyeMid: '#9a8c58',
+        eyeGlow: '#e5d89e',
+        roseDark: '#881326',
+        roseMid: '#dc263e',
+        roseHi: '#fda4af',
+        dressDark: '#1b1a24',
+        dressMid: '#2a2836',
+        lace: '#f8fafc',
+        laceShade: '#dbe3ee',
+        armorDark: '#64748b',
+        armorMid: '#cbd5e1',
+        armorHi: '#f1f5f9',
+        glove: '#22202b',
+        boot: '#1e1c26',
+        goldDark: '#a16207',
+        goldMid: '#eab308',
+        goldHi: '#fef08a',
+        visionGlow: '#f59e0b',
+        visionCore: '#fef9c3',
+        swordMid: '#cbd5e1',
+        swordHi: '#f8fafc',
+        geoMain: '#f59e0b',
+        geoMid: '#facc15',
+        geoCore: '#fef9c3',
+        afterimage: '#fde047'
+      },
+      favonius_rose: {
+        id: 'favonius_rose',
+        ink: '#1a1116',
+        skin: '#fde6d4',
+        skinShade: '#e6c0a4',
+        blush: '#f5989d',
+        hairDark: '#a397a8',
+        hairMid: '#dbd2e0',
+        hairHi: '#f7f3fa',
+        brow: '#7f7385',
+        eyeDeep: '#5c5233',
+        eyeMid: '#a39256',
+        eyeGlow: '#fef08a',
+        roseDark: '#7f1d1d',
+        roseMid: '#e11d48',
+        roseHi: '#fecdd3',
+        dressDark: '#4c0d1b',
+        dressMid: '#7f162b',
+        lace: '#fff5f7',
+        laceShade: '#f5d0d8',
+        armorDark: '#524954',
+        armorMid: '#b8adb8',
+        armorHi: '#f2ebf2',
+        glove: '#29151d',
+        boot: '#241219',
+        goldDark: '#9a6714',
+        goldMid: '#ebb544',
+        goldHi: '#fef0b8',
+        visionGlow: '#f59e0b',
+        visionCore: '#fef9c3',
+        swordMid: '#d6ccd6',
+        swordHi: '#ffffff',
+        geoMain: '#f97316',
+        geoMid: '#fbbf24',
+        geoCore: '#fffbeb',
+        afterimage: '#fb7185'
+      },
+      golden_sweeping: {
+        id: 'golden_sweeping',
+        ink: '#1a150d',
+        skin: '#fde6d4',
+        skinShade: '#e6c0a4',
+        blush: '#f5989d',
+        hairDark: '#a69e98',
+        hairMid: '#e0d9d1',
+        hairHi: '#faf7f2',
+        brow: '#827a74',
+        eyeDeep: '#6b531b',
+        eyeMid: '#ca8a04',
+        eyeGlow: '#fef08a',
+        roseDark: '#9a3412',
+        roseMid: '#ea580c',
+        roseHi: '#fed7aa',
+        dressDark: '#262018',
+        dressMid: '#3d3326',
+        lace: '#fffbeb',
+        laceShade: '#fde68a',
+        armorDark: '#a16207',
+        armorMid: '#eab308',
+        armorHi: '#fef08a',
+        glove: '#2b2319',
+        boot: '#261e15',
+        goldDark: '#92400e',
+        goldMid: '#f59e0b',
+        goldHi: '#fef9c3',
+        visionGlow: '#eab308',
+        visionCore: '#ffffff',
+        swordMid: '#fde047',
+        swordHi: '#ffffff',
+        geoMain: '#eab308',
+        geoMid: '#fde047',
+        geoCore: '#ffffff',
+        afterimage: '#facc15'
+      }
+    };
+
+    // =========================================================================
+    // 3. Noelle Action Metadata (Idle Auto-Hide Sword / E Shield / Q Giant Sword)
+    // =========================================================================
+    const STATE_META = {
+      idle: {
+        title: '待机 Idle · 女仆空手鞠躬礼',
+        desc: '还原原神脱战收剑逻辑：待机与脱战 2.2 秒后大剑化作岩金星尘自动隐藏，双手自然垂落并周期性轻抚胸口鞠躬致意；出招瞬间重新凝形！',
+        duration: 2.6, windup: 0, active: 0, recover: 1,
+        trait: '脱战自动隐剑 / 出招瞬发凝形'
+      },
+      run: {
+        title: '奔跑 Run · 女仆疾跑',
+        desc: '银甲女仆蓬蓬裙稳健前倾疾跑，脱战时轻装空手奔跑，战斗中持大剑稳步推进。',
+        duration: 0.56, windup: 0, active: 1, recover: 0,
+        trait: '稳健推进 / 守点走位'
+      },
+      jump: {
+        title: '跳跃 Jump (支持二段跳)',
+        desc: '轻盈跃上左右高台，支持 S 键下穿高台与空中 Shift 闪避返场。',
+        duration: 0.72, windup: 0.15, active: 0.65, recover: 0.20,
+        trait: '跨平台机动 / 返场'
+      },
+      dodge: {
+        title: '闪避 Dodge · 骑士垫步',
+        desc: '低姿垫步前冲！自带【无敌帧】与岩金残影，可瞬发取消重剑后摇，空中也可水平冲刺返场！(CD 1.2s)',
+        duration: 0.36, windup: 0.08, active: 0.64, recover: 0.28,
+        trait: '无敌帧躲击退 / 取消后摇'
+      },
+      attack_seq: {
+        title: '普攻 3连 · 西风剑术·女仆',
+        desc: '大开大合的重剑三连挥砍：横扫 → 反手挑斩 → 旋身重击！开启 Q 大扫除后射程与击退全面翻倍！',
+        duration: 1.50, windup: 0.24, active: 0.48, recover: 0.28,
+        trait: '大范围清点 / 开Q后巨剑横扫'
+      },
+      a1: {
+        title: '普攻 1段 · 重剑横扫',
+        desc: '大剑水平横扫前方，命中回复 +14 能量；大扫除期间爆出超长黄金岩浪！',
+        duration: 0.46, windup: 0.24, active: 0.38, recover: 0.38,
+        trait: '宽幅横扫 / 回能 +14'
+      },
+      a2: {
+        title: '普攻 2段 · 反手岩挑',
+        desc: '沉腰反手上撩大剑，命中回复 +16 能量，压制靠近占点区的敌人。',
+        duration: 0.48, windup: 0.22, active: 0.40, recover: 0.38,
+        trait: '上撩压制 / 回能 +16'
+      },
+      a3: {
+        title: '普攻 3段 · 过顶重砸',
+        desc: '高举白影剑重砸地面，震飞前方敌人；大扫除状态下可直接清扫半个平台！',
+        duration: 0.56, windup: 0.28, active: 0.38, recover: 0.34,
+        trait: '强力推人 / 守点终结'
+      },
+      skill: {
+        title: '战技 E · 护心铠 (霸体岩盾)',
+        desc: '召唤岩元素护盾瞬间震退周围敌人，并展开持续 6 秒的黄金旋转护盾：护盾期间占点速度提升至 1.8x！(CD 4.5s)',
+        duration: 0.54, windup: 0.18, active: 0.48, recover: 0.34,
+        trait: '周身震退 + 6s 黄金岩盾守点'
+      },
+      burst: {
+        title: '大招 Q · 大扫除 (超长黄金巨剑)',
+        desc: '消耗 100 能量！凝聚岩石力量横扫全场震飞周围敌人，并将武器化为持续 8 秒的超长发光黄金巨剑！',
+        duration: 0.88, windup: 0.28, active: 0.44, recover: 0.28,
+        trait: '全场横扫清点 + 8s 巨型岩剑'
+      },
+      hurt: {
+        title: '受击 Hurt',
+        desc: '受到击退时的短暂后仰硬直与闪白反馈。',
+        duration: 0.48, windup: 0.10, active: 0.45, recover: 0.45,
+        trait: '短暂受击硬直'
+      }
+    };
+
+    const SKILL_CD_MAX = 4.5;
+    const DODGE_CD_MAX = 1.2;
+    const ENERGY_MAX = 100;
+
+    // Multi-platform Arena Layout
+    const PLATFORMS = [
+      { id: 'main', x1: -146, x2: 146, y: 0, thickness: 18, passThrough: false },
+      { id: 'left_high', x1: -172, x2: -82, y: -62, thickness: 10, passThrough: true },
+      { id: 'right_high', x1: 82, x2: 172, y: -62, thickness: 10, passThrough: true }
+    ];
+    const CAPTURE_ZONE = { x1: -44, x2: 44, y: 0 };
+
+    // =========================================================================
+    // 4. Runtime State, Shield/Giant Blade Timers, Auto-Hide Weapon & Utilities
+    // =========================================================================
+    let demoLoop = true;
+    let currentState = 'idle';
+    let stateTime = 0;
+    let attackComboStep = 0;
+    let comboWindow = 0;
+    let skillCd = 0;
+    let dodgeCd = 0;
+    let invulnTimer = 0;
+    let shieldTimer = 0;      // E Breastplate active timer (6.0s)
+    let sweepingTimer = 0;    // Q Sweeping Time Giant Geo Blade timer (8.0s)
+    let combatWeaponTimer = 0;// 原神同款：脱战 2.2s 后自动收剑隐藏
+    let weaponAlpha = 0;      // 武器当前可见度 (0=隐藏, 0~1=星尘消散/凝形, 1=显示)
+    let energy = 100;
+    let energyWarnTimer = 0;
+    let captureProgress = 0;
+    let koCount = 0;
+    let hitFired = false;
+    let prevDemoCycle = -1;
+    let floatPopups = [];
+    let lastRenderedHeroPrims = [];
+    let lastTs = performance.now();
+
+    const keys = { left: false, right: false, down: false };
+    const player = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      onGround: true,
+      jumpsLeft: 2,
+      dropTimer: 0
+    };
+
+    function createInitialDummies() {
+      return [
+        {
+          id: 'geo_front',
+          spawnX: 74, spawnY: 0,
+          x: 74, y: 0, vx: 0, vy: 0, rot: 0,
+          onGround: true, hitFlash: 0, respawnTimer: 0,
+          body: '#0284c7', hi: '#e0f2fe', crest: '#7dd3fc'
+        },
+        {
+          id: 'geo_high',
+          spawnX: -122, spawnY: -62,
+          x: -122, y: -62, vx: 0, vy: 0, rot: 0,
+          onGround: true, hitFlash: 0, respawnTimer: 0,
+          body: '#dc2626', hi: '#fee2e2', crest: '#fca5a5'
+        }
+      ];
+    }
+    let dummies = createInitialDummies();
+
+    const GEO_MOTES = Array.from({ length: 24 }, (_, i) => ({
+      x: (i * 87 + 19) % LOGICAL_W,
+      y: (i * 49 + 15) % 240,
+      speed: 7 + (i % 4) * 3,
+      size: (i % 3 === 0) ? 2.6 : 1.7,
+      phase: i * 0.85
+    }));
+
+    const deg2rad = (d) => (d * Math.PI) / 180;
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const smooth = (t) => t * t * (3 - 2 * t);
+
+    function sampleKeys(keyList, u) {
+      if (u <= keyList[0][0]) return { ...keyList[0][1] };
+      if (u >= keyList[keyList.length - 1][0]) return { ...keyList[keyList.length - 1][1] };
+      for (let i = 0; i < keyList.length - 1; i++) {
+        const [t0, a] = keyList[i];
+        const [t1, b] = keyList[i + 1];
+        if (u >= t0 && u <= t1) {
+          const f = smooth((u - t0) / Math.max(1e-5, t1 - t0));
+          const out = {};
+          for (const k of Object.keys(a)) out[k] = lerp(a[k], b[k], f);
+          return out;
+        }
+      }
+      return { ...keyList[0][1] };
+    }
+
+    // =========================================================================
+    // 5. Noelle Exclusive Maid-Knight Skeletal Keyframe Pose Solver
+    // =========================================================================
+    function getPose(state, t, dur) {
+      const u = clamp01(t / Math.max(0.01, dur));
+      const base = {
+        px: 0, py: 0,
+        pelvisRot: 0, torsoRot: 0, headRot: 0, hairWave: 0,
+        ribbonA: 12, ribbonB: 10,
+        backLegA: -8, backKneeA: 8,
+        frontLegA: 8, frontKneeA: -8,
+        backArmA: -18, backForeA: -68,
+        frontArmA: 12, frontForeA: -14, swordA: -22,
+        slashMode: 0, // 1:A1, 2:A2, 3:A3, 4:E shield burst, 5:Q giant sweep
+        slashProgress: 0,
+        invulnAura: 0,
+        afterimage: 0,
+        flashWhite: 0,
+        phaseLabel: '循环'
+      };
+
+      // Original Noelle Idle: Relaxed empty-handed maid bow when weapon is hidden,
+      // seamlessly blending into polite sword-ready stance when weapon is out!
+      if (state === 'idle') {
+        const w = Math.sin(u * Math.PI * 2);
+        const w2 = Math.cos(u * Math.PI * 2);
+        const bow = Math.pow(Math.max(0, Math.sin(u * Math.PI * 2 - 0.7)), 2);
+        base.py = 1.6 + w * 0.45 + bow * 0.8;
+        base.torsoRot = 1.0 + w * 0.8 + bow * 8.0;
+        base.headRot = -1.0 - w * 0.6 + bow * 6.0;
+        base.hairWave = w2 * 4.0 + bow * 5.0;
+        base.ribbonA = 12 + w2 * 3.5 + bow * 6.0;
+        base.ribbonB = 10 + w * 4.0;
+        base.frontLegA = 8 + w * 0.5;
+        base.frontKneeA = -(8 + w * 0.5);
+        base.backLegA = -(9 + w * 0.5);
+        base.backKneeA = 9 + w * 0.5;
+        const wp = clamp01(weaponAlpha);
+        base.frontArmA = lerp(12 + w * 1.4 + bow * 4, -22 + w * 1.2 - bow * 6, wp);
+        base.frontForeA = lerp(-14 + w * 1.0 + bow * 6, -44 + w * 1.0, wp);
+        base.swordA = -22 - w * 1.2;
+        base.backArmA = -18 - bow * 24;
+        base.backForeA = -68 - bow * 32;
+        base.phaseLabel = bow > 0.35 ? '女仆鞠躬致意' : (wp < 0.1 ? '脱战空手待机' : '战斗立剑待机');
+        return base;
+      }
+
+      if (state === 'run') {
+        const c = u * Math.PI * 2;
+        const s = Math.sin(c), cs = Math.cos(c);
+        base.py = -Math.abs(s) * 3.6 + 1.8;
+        base.pelvisRot = 10 + s * 2.5;
+        base.torsoRot = 16 + cs * 2.8;
+        base.headRot = -11 - cs * 1.8;
+        base.hairWave = 18 + s * 6;
+        base.ribbonA = 56 + s * 10;
+        base.ribbonB = 22 + cs * 10;
+        base.backLegA = -s * 38;
+        base.backKneeA = Math.max(6, cs * 32 + 16);
+        base.frontLegA = s * 38;
+        base.frontKneeA = Math.max(6, -cs * 32 + 16);
+        const wp = clamp01(weaponAlpha);
+        base.frontArmA = lerp(24 - s * 26, 48 + s * 6, wp);
+        base.frontForeA = lerp(-28, 16, wp);
+        base.swordA = 92;
+        base.backArmA = -28 - s * 22;
+        base.backForeA = -32;
+        base.phaseLabel = wp < 0.1 ? '轻装疾跑' : '拖剑疾跑';
+        return base;
+      }
+
+      if (state === 'jump') {
+        const rising = demoLoop ? (u < 0.5) : (player.vy < 0);
+        const arc = demoLoop ? Math.sin(u * Math.PI) : 0;
+        base.py = demoLoop ? (-arc * 36) : 0;
+        base.torsoRot = rising ? 10 : -5;
+        base.headRot = rising ? -7 : 5;
+        base.hairWave = rising ? 16 : -14;
+        base.ribbonA = rising ? 54 : -16;
+        base.ribbonB = rising ? 20 : -12;
+        base.frontLegA = rising ? -28 : 18;
+        base.frontKneeA = rising ? 50 : 22;
+        base.backLegA = rising ? 22 : -16;
+        base.backKneeA = rising ? 28 : 16;
+        base.frontArmA = rising ? 32 : 16;
+        base.frontForeA = 10;
+        base.swordA = rising ? 84 : 66;
+        base.backArmA = rising ? -46 : -70;
+        base.backForeA = -26;
+        base.phaseLabel = rising ? '腾空跃起' : '滞空下落';
+        return base;
+      }
+
+      if (state === 'dodge') {
+        const p = sampleKeys([
+          [0.00, { px: demoLoop ? -22 : 0, py: 4, torsoRot: 22, headRot: -14, frontArmA: 46, frontForeA: 14, swordA: 96, backArmA: -40, backForeA: -24, frontLegA: 24, frontKneeA: 22, backLegA: -32, backKneeA: 20 }],
+          [0.20, { px: demoLoop ? 6 : 0, py: 7.5, torsoRot: 36, headRot: -22, frontArmA: 58, frontForeA: 12, swordA: 98, backArmA: -54, backForeA: -18, frontLegA: 46, frontKneeA: 18, backLegA: -52, backKneeA: 24 }],
+          [0.64, { px: demoLoop ? 44 : 0, py: 7.0, torsoRot: 34, headRot: -20, frontArmA: 54, frontForeA: 12, swordA: 96, backArmA: -50, backForeA: -20, frontLegA: 40, frontKneeA: 18, backLegA: -46, backKneeA: 22 }],
+          [1.00, { px: demoLoop ? 18 : 0, py: 1.6, torsoRot: 1.0, headRot: -1.0, frontArmA: 12, frontForeA: -14, swordA: -22, backArmA: -18, backForeA: -68, frontLegA: 8, frontKneeA: -8, backLegA: -9, backKneeA: 9 }]
+        ], u);
+        Object.assign(base, p);
+        base.ribbonA = 76;
+        base.ribbonB = 24;
+        base.hairWave = 26;
+        const inInvuln = u >= 0.06 && u <= 0.72;
+        base.invulnAura = inInvuln ? 1 : 0;
+        base.afterimage = inInvuln ? 2 : 0;
+        base.phaseLabel = u < 0.08 ? '垫步起势' : (inInvuln ? '骑士闪避 (i-Frame)' : '稳步收势');
+        return base;
+      }
+
+      if (state === 'attack_seq') {
+        if (u < 0.31) return getPose('a1', (u / 0.31) * 0.46, 0.46);
+        if (u < 0.63) return getPose('a2', ((u - 0.31) / 0.32) * 0.48, 0.48);
+        return getPose('a3', ((u - 0.63) / 0.37) * 0.56, 0.56);
+      }
+
+      // A1: Wide Greatsword Horizontal Sweep
+      if (state === 'a1') {
+        const p = sampleKeys([
+          [0.00, { py: 2, torsoRot: -16, headRot: 8, frontArmA: -134, frontForeA: -22, swordA: -30, backArmA: -108, backForeA: -24, frontLegA: 14, backLegA: -18 }],
+          [0.34, { py: 2, torsoRot: 24, headRot: -14, frontArmA: -32, frontForeA: 6, swordA: 82, backArmA: -24, backForeA: -12, frontLegA: 30, backLegA: -36 }],
+          [0.68, { py: 3, torsoRot: 20, headRot: -10, frontArmA: -18, frontForeA: 10, swordA: 88, backArmA: 12, backForeA: -20, frontLegA: 24, backLegA: -28 }],
+          [1.00, { py: 1.6, torsoRot: 1.0, headRot: -1.0, frontArmA: -22, frontForeA: -44, swordA: -22, backArmA: -18, backForeA: -68, frontLegA: 8, backLegA: -9 }]
+        ], u);
+        Object.assign(base, p);
+        base.ribbonA = 44; base.hairWave = 14;
+        if (u >= 0.22 && u <= 0.68) { base.slashMode = 1; base.slashProgress = (u - 0.22) / 0.46; }
+        base.phaseLabel = u < 0.24 ? '重剑蓄势' : '宽幅横扫！';
+        return base;
+      }
+
+      // A2: Reverse Rising Geo Sweep
+      if (state === 'a2') {
+        const p = sampleKeys([
+          [0.00, { py: 4, torsoRot: 22, headRot: -12, frontArmA: 40, frontForeA: 10, swordA: 72, backArmA: 18, backForeA: -20, frontLegA: 24, backLegA: -28 }],
+          [0.36, { py: -2, torsoRot: -16, headRot: 8, frontArmA: -140, frontForeA: -12, swordA: 82, backArmA: -124, backForeA: -18, frontLegA: 22, backLegA: -26 }],
+          [0.68, { py: 0, torsoRot: -10, headRot: 6, frontArmA: -128, frontForeA: -16, swordA: 70, backArmA: -96, backForeA: -28, frontLegA: 16, backLegA: -18 }],
+          [1.00, { py: 1.6, torsoRot: 1.0, headRot: -1.0, frontArmA: -22, frontForeA: -44, swordA: -22, backArmA: -18, backForeA: -68, frontLegA: 8, backLegA: -9 }]
+        ], u);
+        Object.assign(base, p);
+        base.ribbonA = 48; base.hairWave = 16;
+        if (u >= 0.20 && u <= 0.68) { base.slashMode = 2; base.slashProgress = (u - 0.20) / 0.48; }
+        base.phaseLabel = u < 0.22 ? '沉腰借力' : '反手岩挑！';
+        return base;
+      }
+
+      // A3: Overhead Heavy Ground Slam
+      if (state === 'a3') {
+        const p = sampleKeys([
+          [0.00, { py: 2, torsoRot: -16, headRot: 8, frontArmA: -144, frontForeA: -16, swordA: -22, backArmA: -134, backForeA: -18, frontLegA: 12, backLegA: -16 }],
+          [0.24, { py: -8, torsoRot: -22, headRot: 12, frontArmA: -166, frontForeA: -8, swordA: 64, backArmA: -156, backForeA: -10, frontLegA: -14, backLegA: 18 }],
+          [0.44, { py: 6, torsoRot: 32, headRot: -16, frontArmA: -36, frontForeA: 10, swordA: 82, backArmA: -32, backForeA: -8, frontLegA: 34, backLegA: -40 }],
+          [0.72, { py: 5, torsoRot: 28, headRot: -14, frontArmA: -34, frontForeA: 10, swordA: 82, backArmA: -28, backForeA: -10, frontLegA: 30, backLegA: -36 }],
+          [1.00, { py: 1.6, torsoRot: 1.0, headRot: -1.0, frontArmA: -22, frontForeA: -44, swordA: -22, backArmA: -18, backForeA: -68, frontLegA: 8, backLegA: -9 }]
+        ], u);
+        Object.assign(base, p);
+        base.ribbonA = u < 0.30 ? -10 : 54;
+        base.hairWave = u < 0.30 ? -10 : 18;
+        if (u >= 0.34 && u <= 0.76) { base.slashMode = 3; base.slashProgress = (u - 0.34) / 0.42; }
+        base.phaseLabel = u < 0.28 ? '过顶举剑' : '重剑震地！';
+        return base;
+      }
+
+      // E: Breastplate (护心铠 — 召唤黄金岩盾并周身震退敌人)
+      if (state === 'skill') {
+        const p = sampleKeys([
+          [0.00, { py: 3, torsoRot: 6, headRot: -4, frontArmA: -38, frontForeA: -46, swordA: -18, backArmA: -36, backForeA: -76, frontLegA: 14, backLegA: -16 }],
+          [0.24, { py: 5, torsoRot: 12, headRot: -8, frontArmA: -48, frontForeA: -54, swordA: -12, backArmA: -50, backForeA: -84, frontLegA: 20, backLegA: -22 }],
+          [0.46, { py: 0, torsoRot: -10, headRot: 6, frontArmA: -104, frontForeA: -12, swordA: 64, backArmA: 52, backForeA: -16, frontLegA: 24, backLegA: -26 }],
+          [0.76, { py: 1, torsoRot: -4, headRot: 2, frontArmA: -74, frontForeA: -22, swordA: 42, backArmA: 28, backForeA: -32, frontLegA: 16, backLegA: -18 }],
+          [1.00, { py: 1.6, torsoRot: 1.0, headRot: -1.0, frontArmA: -22, frontForeA: -44, swordA: -22, backArmA: -18, backForeA: -68, frontLegA: 8, backLegA: -9 }]
+        ], u);
+        Object.assign(base, p);
+        base.ribbonA = 56; base.hairWave = 18;
+        if (u >= 0.28 && u <= 0.80) { base.slashMode = 4; base.slashProgress = (u - 0.28) / 0.52; }
+        base.phaseLabel = u < 0.28 ? '凝聚岩盾' : '护心铠·周身震退！';
+        return base;
+      }
+
+      // Q: Sweeping Time (大扫除 — 展开超长黄金巨剑并全力横扫清场!)
+      if (state === 'burst') {
+        const p = sampleKeys([
+          [0.00, { py: 2, torsoRot: -6, headRot: 4, frontArmA: -74, frontForeA: -34, swordA: 14, backArmA: -62, backForeA: -36, frontLegA: 12, backLegA: -14 }],
+          [0.28, { py: 3, torsoRot: -22, headRot: 12, frontArmA: -142, frontForeA: -14, swordA: -20, backArmA: -124, backForeA: -18, frontLegA: 18, backLegA: -22 }],
+          [0.46, { py: 2, torsoRot: 30, headRot: -16, frontArmA: -82, frontForeA: 0, swordA: 84, backArmA: 48, backForeA: -16, frontLegA: 36, backLegA: -44 }],
+          [0.78, { py: 2, torsoRot: 24, headRot: -12, frontArmA: -72, frontForeA: 4, swordA: 86, backArmA: 38, backForeA: -20, frontLegA: 30, backLegA: -36 }],
+          [1.00, { py: 1.6, torsoRot: 1.0, headRot: -1.0, frontArmA: -22, frontForeA: -44, swordA: -22, backArmA: -18, backForeA: -68, frontLegA: 8, backLegA: -9 }]
+        ], u);
+        Object.assign(base, p);
+        base.ribbonA = u < 0.34 ? 22 : 74;
+        base.hairWave = u < 0.34 ? 10 : 28;
+        base.invulnAura = u <= 0.72 ? 1 : 0;
+        if (u >= 0.34 && u <= 0.86) { base.slashMode = 5; base.slashProgress = (u - 0.34) / 0.52; }
+        base.phaseLabel = u < 0.32 ? '大扫除·凝聚黄金巨剑' : (u < 0.76 ? '黄金巨剑全场清扫！' : '巨剑常驻');
+        return base;
+      }
+
+      if (state === 'hurt') {
+        const p = sampleKeys([
+          [0.00, { py: 0, torsoRot: -10, headRot: 10, frontArmA: 10, swordA: 40, backArmA: -40, frontLegA: 14, backLegA: -14, flashWhite: 0 }],
+          [0.18, { py: -3, torsoRot: -24, headRot: 18, frontArmA: -44, frontForeA: -16, swordA: 34, backArmA: 50, backForeA: 14, frontLegA: 24, backLegA: -28, flashWhite: 0.85 }],
+          [0.55, { py: 2, torsoRot: -16, headRot: 12, frontArmA: -22, frontForeA: -12, swordA: 20, backArmA: 30, backForeA: 8, frontLegA: 18, backLegA: -20, flashWhite: 0.15 }],
+          [1.00, { py: 1.6, torsoRot: 1.0, headRot: -1.0, frontArmA: 12, frontForeA: -14, swordA: -22, backArmA: -18, backForeA: -68, frontLegA: 8, backLegA: -9, flashWhite: 0 }]
+        ], u);
+        Object.assign(base, p);
+        base.ribbonA = -16; base.hairWave = -12;
+        base.phaseLabel = u < 0.24 ? '受击闪白' : '恢复架势';
+        return base;
+      }
+
+      return base;
+    }
+
+    // =========================================================================
+    // 6. Miliastra Wonderland Primitive Hierarchy Builder (100001 / 100002)
+    // =========================================================================
+    function childFrame(parent, dx, dy, dRotDeg) {
+      const rad = deg2rad(parent.rot);
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      return {
+        x: parent.x + dx * cos - dy * sin,
+        y: parent.y + dx * sin + dy * cos,
+        rot: parent.rot + dRotDeg
+      };
+    }
+
+    function addPrim(list, frame, type, cx, cy, w, h, rotDeg, color, alpha = 1, tag = 'body') {
+      const rad = deg2rad(frame.rot);
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      list.push({
+        type,
+        id: PRIM_ASSET_ID[type] || 100001,
+        x: frame.x + cx * cos - cy * sin,
+        y: frame.y + cx * sin + cy * cos,
+        w,
+        h,
+        rot: frame.rot + rotDeg,
+        color,
+        alpha,
+        tag
+      });
+    }
+
+    /**
+     * Helper: Whiteblind / Favonius Greatsword -> Transforms into MASSIVE Glowing Geo Blade during Q (Sweeping Time)!
+     * Supports Genshin-style weapon fade-out/dissolve with golden elemental sparkles via alphaMul.
+     */
+    function addNoelleClaymore(list, handFrame, pal, giantMode, alphaMul = 1) {
+      if (alphaMul <= 0.02) return;
+      const a = clamp01(alphaMul);
+
+      // Base broad silver-gold claymore
+      addPrim(list, handFrame, 'rect', 22.5, 0, 36.5, 10.6, 0, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 22.0, 0, 33.6, 7.8, 0, pal.swordMid, a);
+      addPrim(list, handFrame, 'rect', 41.0, 0, 4.8, 7.8, 0, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 40.6, 0, 3.2, 5.6, 0, pal.swordHi, a);
+      addPrim(list, handFrame, 'rect', 22.4, -2.4, 33.0, 2.0, 0, pal.swordHi, a);
+      addPrim(list, handFrame, 'rect', 22.0, 0.4, 29.0, 2.2, 0, pal.goldMid, a);
+
+      // Sweeping Time (大扫除) GIANT Golden Geo Energy Greatsword Extension!
+      if (giantMode) {
+        addPrim(list, handFrame, 'rect', 46.0, 0, 82.0, 19.5, 0, pal.geoMain, 0.38 * a, 'fx');
+        addPrim(list, handFrame, 'rect', 45.0, 0, 78.0, 13.6, 0, pal.geoMid, 0.78 * a, 'fx');
+        addPrim(list, handFrame, 'rect', 46.0, -1.6, 74.0, 6.2, 0, pal.geoCore, 0.94 * a, 'fx');
+        addPrim(list, handFrame, 'rect', 85.0, 0, 6.4, 11.0, 0, pal.geoCore, 0.90 * a, 'fx');
+        addPrim(list, handFrame, 'rect', 34, 0, 5.6, 5.6, 45, '#ffffff', 0.95 * a, 'fx');
+        addPrim(list, handFrame, 'rect', 54, 0, 5.2, 5.2, 45, '#ffffff', 0.92 * a, 'fx');
+        addPrim(list, handFrame, 'rect', 72, 0, 4.4, 4.4, 45, '#ffffff', 0.88 * a, 'fx');
+      }
+
+      // Ornate Golden Crossguard + Geo Gem
+      addPrim(list, handFrame, 'rect', 3.8, 0, 5.8, 15.6, 0, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 3.8, 0, 3.8, 13.4, 0, pal.goldMid, a);
+      addPrim(list, handFrame, 'rect', 4.4, -5.2, 4.2, 3.0, -16, pal.goldHi, a);
+      addPrim(list, handFrame, 'rect', 4.4, 5.2, 4.2, 3.0, 16, pal.goldHi, a);
+      addPrim(list, handFrame, 'rect', 4.0, 0, 3.8, 3.8, 45, giantMode ? pal.geoCore : pal.visionGlow, a);
+
+      // Wrapped two-handed knightly hilt + gold pommel
+      addPrim(list, handFrame, 'rect', -6.2, 0, 14.0, 4.0, 0, pal.ink, a);
+      addPrim(list, handFrame, 'rect', -6.2, 0, 12.0, 2.2, 0, pal.dressMid, a);
+      addPrim(list, handFrame, 'rect', -13.0, 0, 4.0, 4.0, 45, pal.ink, a);
+      addPrim(list, handFrame, 'rect', -13.0, 0, 2.4, 2.4, 45, pal.goldHi, a);
+
+      // Genshin-style golden starlight dissolve sparkles when sheathing / materializing!
+      if (a > 0.04 && a < 0.96) {
+        const dissolve = Math.sin(a * Math.PI);
+        const drift = (1 - a) * 14;
+        addPrim(list, handFrame, 'rect', 12, -4 - drift * 0.6, 4.2, 4.2, 45, pal.geoCore, dissolve * 0.95, 'fx');
+        addPrim(list, handFrame, 'rect', 24, 5 + drift * 0.5, 3.8, 3.8, 45, pal.geoMid, dissolve * 0.90, 'fx');
+        addPrim(list, handFrame, 'rect', 36, -6 - drift * 0.8, 4.6, 4.6, 45, '#ffffff', dissolve * 0.92, 'fx');
+      }
+    }
+
+    /**
+     * Crisp Graphic Block-Style Chibi Noelle (银灰齐肩波波头 + 侧辫 + 女仆红玫瑰发带 + 银甲蓬蓬裙)
+     */
+    function buildCharacterPrims(pose, pal) {
+      const p = [];
+      const root = { x: pose.px, y: pose.py, rot: 0 };
+      const pelvis = childFrame(root, 0, -28, pose.pelvisRot);
+      const torso = childFrame(pelvis, 0, -3.5, pose.torsoRot);
+      const head = childFrame(torso, 1, -20.2, pose.headRot);
+      const giantMode = sweepingTimer > 0 || (demoLoop && currentState === 'burst' && pose.slashMode === 5);
+
+      // -----------------------------------------------------------------------
+      // 1. Flowing Red Waist Ribbon Tails behind Armored Maid Dress
+      // -----------------------------------------------------------------------
+      const ribTop = childFrame(pelvis, -8.5, 0, pose.ribbonA);
+      const ribBot = childFrame(ribTop, -1.5, 13.0, pose.ribbonB);
+      addPrim(p, ribTop, 'rect', -1.8, 6.5, 8.6, 15.6, 12, pal.ink);
+      addPrim(p, ribTop, 'rect', -1.8, 6.5, 6.2, 13.0, 12, pal.roseDark);
+      addPrim(p, ribBot, 'rect', -2.4, 6.5, 9.6, 15.0, 8, pal.ink);
+      addPrim(p, ribBot, 'rect', -2.4, 6.5, 7.0, 12.4, 8, pal.roseMid);
+      addPrim(p, ribBot, 'rect', -2.6, 11.4, 6.6, 1.8, 8, pal.goldMid);
+
+      // -----------------------------------------------------------------------
+      // 2. Back Arm + Puffy Maid Sleeve & Armored Gauntlet (零空隙)
+      // -----------------------------------------------------------------------
+      const bSh = childFrame(torso, 5.0, -17.0, pose.backArmA);
+      const bEl = childFrame(bSh, 0, 9.5, pose.backForeA);
+      addPrim(p, bSh, 'rect', 0.2, 4.2, 9.2, 12.6, 0, pal.ink);
+      addPrim(p, bSh, 'rect', 0.2, 4.2, 6.8, 10.4, 0, pal.laceShade);
+      addPrim(p, bEl, 'rect', 0, 4.0, 7.6, 12.0, 0, pal.ink);
+      addPrim(p, bEl, 'rect', 0, 4.0, 5.4, 9.8, 0, pal.armorDark);
+      addPrim(p, bEl, 'rect', 0, 9.4, 5.4, 4.8, 0, pal.ink);
+      addPrim(p, bEl, 'rect', 0, 9.4, 3.6, 3.2, 0, pal.glove);
+
+      // -----------------------------------------------------------------------
+      // 3. Back Leg + Black Stocking & Armored Greave Boot
+      // -----------------------------------------------------------------------
+      const bHip = childFrame(pelvis, 2.2, 3.5, pose.backLegA);
+      const bKnee = childFrame(bHip, 0, 11, pose.backKneeA);
+      addPrim(p, bHip, 'rect', 0, 5.5, 9.0, 14.2, 0, pal.ink);
+      addPrim(p, bHip, 'rect', 0, 5.5, 6.8, 12.0, 0, pal.dressDark);
+      addPrim(p, bKnee, 'rect', 0, 5.8, 9.2, 13.2, 0, pal.ink);
+      addPrim(p, bKnee, 'rect', 0, 5.8, 7.0, 11.0, 0, pal.armorDark);
+      addPrim(p, bKnee, 'rect', 0, 1.8, 7.2, 2.0, 0, pal.goldDark);
+      addPrim(p, bKnee, 'rect', 2.0, 12.2, 11.4, 5.6, 0, pal.ink);
+      addPrim(p, bKnee, 'rect', 2.0, 12.2, 9.2, 3.6, 0, pal.boot);
+
+      // -----------------------------------------------------------------------
+      // 4. Front Leg + Silver Armored Greave & Gold Trim Boot
+      // -----------------------------------------------------------------------
+      const fHip = childFrame(pelvis, -2.2, 3.5, pose.frontLegA);
+      const fKnee = childFrame(fHip, 0, 11, pose.frontKneeA);
+      addPrim(p, fHip, 'rect', 0, 5.5, 9.4, 14.2, 0, pal.ink);
+      addPrim(p, fHip, 'rect', 0, 5.5, 7.2, 12.0, 0, pal.dressMid);
+      addPrim(p, fKnee, 'rect', 0, 5.8, 9.6, 13.2, 0, pal.ink);
+      addPrim(p, fKnee, 'rect', 0, 5.8, 7.4, 11.0, 0, pal.armorMid);
+      addPrim(p, fKnee, 'rect', 1.4, 1.4, 4.4, 4.4, 45, pal.goldHi);
+      addPrim(p, fKnee, 'rect', 2.2, 12.2, 12.0, 5.8, 0, pal.ink);
+      addPrim(p, fKnee, 'rect', 2.2, 12.2, 9.8, 3.8, 0, pal.armorHi);
+      addPrim(p, fKnee, 'rect', 5.8, 11.8, 3.6, 2.6, -12, pal.goldMid);
+
+      // -----------------------------------------------------------------------
+      // 5. Iconic Wide Flared Maid Armor Skirt, White Lace Apron, Red Bow & Geo Vision
+      // -----------------------------------------------------------------------
+      // Wide ruffled bell-shaped maid dress base
+      addPrim(p, pelvis, 'rect', 0, 6.2, 28.4, 15.0, 0, pal.ink);
+      addPrim(p, pelvis, 'rect', 0, 6.2, 25.4, 12.4, 0, pal.dressMid);
+      // White ruffled lace petticoat hem along bottom of skirt
+      addPrim(p, pelvis, 'rect', 0, 11.4, 26.8, 3.4, 0, pal.lace);
+      // Armored silver-gold hip tassets flanking left & right of skirt
+      addPrim(p, pelvis, 'rect', -10.8, 6.0, 10.6, 13.8, 16, pal.ink);
+      addPrim(p, pelvis, 'rect', -10.8, 6.0, 8.2, 11.4, 16, pal.armorMid);
+      addPrim(p, pelvis, 'rect', -10.4, 10.2, 8.0, 2.2, 16, pal.goldMid);
+      addPrim(p, pelvis, 'rect', 10.6, 5.6, 10.2, 13.0, -16, pal.ink);
+      addPrim(p, pelvis, 'rect', 10.6, 5.6, 7.8, 10.6, -16, pal.armorHi);
+      addPrim(p, pelvis, 'rect', 10.2, 9.6, 7.6, 2.2, -16, pal.goldMid);
+      // White pleated maid apron panel down center front
+      addPrim(p, pelvis, 'rect', 1.2, 6.2, 10.2, 12.2, 0, pal.ink);
+      addPrim(p, pelvis, 'rect', 1.2, 6.2, 8.0, 10.2, 0, pal.lace);
+      addPrim(p, pelvis, 'rect', 1.2, 10.0, 7.6, 1.8, 0, pal.goldMid);
+      // Waist belt + Red Ribbon Bow + Glowing Geo Vision
+      addPrim(p, pelvis, 'rect', 0, -1.0, 23.4, 5.0, 0, pal.ink);
+      addPrim(p, pelvis, 'rect', 0, -1.0, 20.8, 2.8, 0, pal.dressDark);
+      addPrim(p, pelvis, 'rect', -5.4, -0.4, 7.4, 4.4, -10, pal.roseMid);
+      addPrim(p, pelvis, 'ellipse', 7.4, 0.8, 8.2, 8.2, 0, pal.ink);
+      addPrim(p, pelvis, 'ellipse', 7.4, 0.8, 6.6, 6.6, 0, pal.goldHi);
+      addPrim(p, pelvis, 'ellipse', 7.4, 0.8, 4.4, 4.4, 0, pal.visionGlow);
+      addPrim(p, pelvis, 'ellipse', 6.8, 0.1, 1.7, 1.7, 0, pal.visionCore);
+
+      // -----------------------------------------------------------------------
+      // 6. Upper Body: Silver-Gold Maid Cuirass, White Collar, Red Chest Rose & Neck Bridge
+      // -----------------------------------------------------------------------
+      addPrim(p, torso, 'rect', 0, -10.2, 22.8, 23.8, 0, pal.ink);
+      addPrim(p, torso, 'rect', 0, -10.2, 19.8, 21.0, 0, pal.dressMid);
+      // Silver-gold knightly chestplate over maid outfit
+      addPrim(p, torso, 'rect', 0.4, -13.0, 19.4, 12.6, 0, pal.ink);
+      addPrim(p, torso, 'rect', 0.4, -13.0, 16.8, 10.2, 0, pal.armorMid);
+      addPrim(p, torso, 'rect', 2.4, -13.4, 11.4, 8.2, 0, pal.armorHi);
+      addPrim(p, torso, 'rect', 0.4, -17.0, 16.6, 2.0, 0, pal.goldMid);
+      addPrim(p, torso, 'rect', 0.4, -8.8, 16.6, 2.0, 0, pal.goldMid);
+      // Iconic Crimson Rose Crest on center chestplate
+      addPrim(p, torso, 'ellipse', 2.2, -13.0, 5.8, 5.8, 0, pal.ink);
+      addPrim(p, torso, 'ellipse', 2.2, -13.0, 4.2, 4.2, 0, pal.roseMid);
+      addPrim(p, torso, 'ellipse', 2.2, -13.0, 1.8, 1.8, 0, pal.roseHi);
+      // Solid neck bridge connecting torso up into head (zero neck gap)
+      addPrim(p, torso, 'rect', 0.8, -23.0, 10.6, 8.0, 0, pal.ink);
+      addPrim(p, torso, 'rect', 0.8, -23.0, 7.8, 6.0, 0, pal.skinShade);
+      // Crisp white ruffled maid neck collar
+      addPrim(p, torso, 'rect', 0.4, -20.6, 17.6, 5.4, 0, pal.ink);
+      addPrim(p, torso, 'rect', 0.4, -20.6, 15.0, 3.2, 0, pal.lace);
+
+      // -----------------------------------------------------------------------
+      // 7. Noelle Head: Silver-Lilac Bob Hair + Blunt Bangs + Side Braid + Maid Rose Headband
+      // -----------------------------------------------------------------------
+      const hw = pose.hairWave;
+
+      // Full Rounded Silver-Lilac Bob Hair Mass framing the back & lower cheeks (齐肩内扣波波头)
+      addPrim(p, head, 'rect', -8.8, -12.6, 13.6, 23.0, 6, pal.ink);
+      addPrim(p, head, 'rect', -8.8, -12.6, 10.8, 20.2, 6, pal.hairDark);
+      addPrim(p, head, 'rect', -11.0, -5.2, 9.8, 11.2, -10 + hw * 0.25, pal.ink);
+      addPrim(p, head, 'rect', -11.0, -5.2, 7.2, 8.6, -10 + hw * 0.25, pal.hairMid);
+
+      // Crisp Chibi Face Block
+      addPrim(p, head, 'rect', 1.2, -14.8, 24.0, 22.8, -2, pal.ink);
+      addPrim(p, head, 'rect', 1.4, -14.8, 20.8, 19.6, -2, pal.skin);
+      addPrim(p, head, 'rect', -5.4, -14.2, 7.4, 18.4, -2, pal.skinShade);
+
+      // Sweet rosy maid blush
+      addPrim(p, head, 'rect', -0.4, -9.0, 3.4, 1.5, 0, pal.blush, 0.48);
+      addPrim(p, head, 'rect', 10.0, -9.0, 2.8, 1.5, 0, pal.blush, 0.48);
+
+      // Warm Olive-Gold Earnest Eyes
+      addPrim(p, head, 'rect', 1.4, -13.2, 5.4, 5.8, 0, '#fbf8f6');
+      addPrim(p, head, 'rect', 1.8, -13.8, 4.0, 3.2, 0, pal.eyeDeep);
+      addPrim(p, head, 'rect', 1.8, -11.6, 4.0, 2.2, 0, pal.eyeMid);
+      addPrim(p, head, 'rect', 2.4, -14.2, 1.6, 1.6, 0, '#ffffff');
+      addPrim(p, head, 'rect', 1.8, -10.8, 2.6, 1.1, 0, pal.eyeGlow, 0.92);
+      addPrim(p, head, 'rect', 1.3, -16.2, 6.2, 1.8, 2, pal.ink);
+
+      addPrim(p, head, 'rect', 9.0, -13.2, 4.6, 5.6, 0, '#fbf8f6');
+      addPrim(p, head, 'rect', 8.8, -13.8, 3.6, 3.0, 0, pal.eyeDeep);
+      addPrim(p, head, 'rect', 8.8, -11.6, 3.6, 2.2, 0, pal.eyeMid);
+      addPrim(p, head, 'rect', 9.2, -14.2, 1.4, 1.4, 0, '#ffffff');
+      addPrim(p, head, 'rect', 8.8, -10.8, 2.4, 1.1, 0, pal.eyeGlow, 0.92);
+      addPrim(p, head, 'rect', 9.0, -16.2, 5.2, 1.8, -2, pal.ink);
+
+      // Gentle earnest eyebrows & polite smile
+      addPrim(p, head, 'rect', 1.4, -18.4, 5.0, 1.2, 4, pal.brow);
+      addPrim(p, head, 'rect', 9.0, -18.4, 4.2, 1.2, -4, pal.brow);
+      addPrim(p, head, 'rect', 5.8, -8.2, 3.4, 1.2, -6, pal.ink, 0.8);
+
+      // Smooth Rounded Silver-Lilac Bob Hair Crown + Straight Blunt Bangs (整齐平刘海 + 圆润波波头)
+      addPrim(p, head, 'rect', 0.8, -25.0, 25.0, 9.6, -2, pal.ink);
+      addPrim(p, head, 'rect', 0.8, -25.0, 22.0, 7.2, -2, pal.hairMid);
+      addPrim(p, head, 'rect', 1.8, -26.4, 17.6, 2.4, -2, pal.hairHi);
+
+      // Neat straight-cut blunt bangs across forehead (distinct from Jean/Diluc/Childe!)
+      addPrim(p, head, 'rect', 1.4, -20.6, 21.8, 5.4, -2, pal.ink);
+      addPrim(p, head, 'rect', 1.4, -20.6, 19.6, 3.6, -2, pal.hairMid);
+      addPrim(p, head, 'rect', 2.0, -21.4, 16.4, 1.4, -2, pal.hairHi);
+      // Subtle vertical hair parting notches in blunt bangs
+      addPrim(p, head, 'rect', -2.4, -19.2, 1.2, 2.6, 0, pal.ink);
+      addPrim(p, head, 'rect', 4.4, -19.2, 1.2, 2.6, 0, pal.ink);
+
+      // Bob inward-curved cheek locks + Iconic Left-Side Braided Lock (左侧麻花辫)
+      addPrim(p, head, 'rect', -8.8, -12.8, 6.2, 17.2, 2, pal.ink);
+      addPrim(p, head, 'rect', -8.8, -12.8, 4.2, 15.0, 2, pal.hairMid);
+      addPrim(p, head, 'rect', -7.2, -4.6, 6.2, 5.6, -16, pal.ink);
+      addPrim(p, head, 'rect', -7.2, -4.6, 4.2, 3.8, -16, pal.hairMid);
+      // Braided segments along left cheek
+      addPrim(p, head, 'rect', -8.6, -15.4, 3.4, 3.4, 45, pal.hairHi);
+      addPrim(p, head, 'rect', -8.6, -11.8, 3.4, 3.4, 45, pal.hairDark);
+      addPrim(p, head, 'rect', -8.6, -8.2, 3.4, 3.4, 45, pal.hairHi);
+      // Far-right inward bob lock
+      addPrim(p, head, 'rect', 12.6, -13.6, 4.8, 15.4, -4, pal.ink);
+      addPrim(p, head, 'rect', 12.6, -13.6, 2.8, 13.4, -4, pal.hairMid);
+
+      // Signature Black & White Ruffled Maid Headband + Crimson Rose & Gold Emblem!
+      const hb = childFrame(head, 0.2, -28.6, -3);
+      addPrim(p, hb, 'rect', 0, 0, 24.4, 6.2, 0, pal.ink);
+      addPrim(p, hb, 'rect', 0, -0.6, 21.8, 4.0, 0, pal.lace);
+      addPrim(p, hb, 'rect', 0, 1.0, 21.8, 2.2, 0, pal.dressDark);
+      // Iconic Red Rose Hair Ornament on left side of headband
+      addPrim(p, hb, 'ellipse', -8.8, 0.4, 8.6, 8.6, 0, pal.ink);
+      addPrim(p, hb, 'ellipse', -8.8, 0.4, 6.6, 6.6, 0, pal.roseMid);
+      addPrim(p, hb, 'ellipse', -8.8, 0.4, 3.2, 3.2, 0, pal.roseHi);
+      addPrim(p, hb, 'rect', -4.2, -0.4, 4.0, 4.0, 45, pal.goldHi);
+
+      // -----------------------------------------------------------------------
+      // 8. Front Arm + Silver Winged Pauldron + Whiteblind / Giant Geo Claymore
+      // -----------------------------------------------------------------------
+      const fSh = childFrame(torso, -4.4, -17.0, pose.frontArmA);
+      const fEl = childFrame(fSh, 0, 9.5, pose.frontForeA);
+      const fHand = childFrame(fEl, 0, 8.5, pose.swordA);
+
+      addPrim(p, fSh, 'rect', -0.2, 4.2, 9.4, 12.6, 0, pal.ink);
+      addPrim(p, fSh, 'rect', -0.2, 4.2, 7.0, 10.4, 0, pal.lace);
+      // Iconic silver-gold knight pauldron with red rose trim
+      addPrim(p, fSh, 'rect', -0.8, -0.6, 13.4, 8.8, 10, pal.ink);
+      addPrim(p, fSh, 'rect', -0.8, -0.4, 10.8, 6.4, 10, pal.armorHi);
+      addPrim(p, fSh, 'rect', -1.0, -2.2, 11.0, 2.2, 10, pal.goldMid);
+      addPrim(p, fSh, 'rect', -4.2, -0.6, 3.0, 3.0, 45, pal.roseMid);
+
+      addPrim(p, fEl, 'rect', 0, 4.0, 8.2, 12.0, 0, pal.ink);
+      addPrim(p, fEl, 'rect', 0, 4.0, 6.0, 9.8, 0, pal.armorMid);
+      addPrim(p, fEl, 'rect', 0, 2.2, 6.2, 2.0, 0, pal.goldMid);
+
+      if (weaponAlpha > 0.02) {
+        addNoelleClaymore(p, fHand, pal, giantMode, weaponAlpha);
+      }
+
+      // Armored gauntlet fist (grips claymore hilt when visible, relaxes cleanly when weapon is hidden)
+      addPrim(p, fHand, 'rect', weaponAlpha > 0.02 ? -2.8 : 0, 0, 6.2, 5.6, 0, pal.ink);
+      addPrim(p, fHand, 'rect', weaponAlpha > 0.02 ? -2.8 : 0, 0, 4.2, 3.8, 0, pal.glove);
+      addPrim(p, fHand, 'rect', weaponAlpha > 0.02 ? -2.2 : 0, 0, 2.0, 2.2, 0, pal.goldMid);
+
+      // -----------------------------------------------------------------------
+      // 9. Geo Greatsword Waves, Giant Sweeping Arcs & Breastplate Shield Burst FX
+      // -----------------------------------------------------------------------
+      if (pose.slashMode > 0) {
+        const sp = clamp01(pose.slashProgress);
+        const fade = sp < 0.22 ? sp / 0.22 : 1 - (sp - 0.22) / 0.78;
+        const fxOrigin = childFrame(torso, 14, -8, 0);
+        const reachScale = giantMode ? 1.65 : 1.0;
+        const mainCol = (giantMode || pose.slashMode >= 4) ? pal.geoMid : '#e2e8f0';
+        const edgeCol = (giantMode || pose.slashMode >= 4) ? pal.geoMain : '#eab308';
+        const coreCol = (giantMode || pose.slashMode >= 4) ? pal.geoCore : '#ffffff';
+
+        if (pose.slashMode === 1 || pose.slashMode === 2) {
+          const dir = pose.slashMode === 1 ? 1 : -1;
+          const count = giantMode ? 9 : 6;
+          for (let i = 0; i < count; i++) {
+            const ang = (-64 + i * (128 / (count - 1)) + sp * 28) * dir;
+            const f = childFrame(fxOrigin, 4, 0, ang);
+            const r = 42 * reachScale;
+            addPrim(p, f, 'rect', r, 0, 22 * reachScale - i * 1.1, 8.6 * (giantMode ? 1.35 : 1), 80 * dir, edgeCol, fade * 0.80, 'fx');
+            addPrim(p, f, 'rect', r + 2, 0, 16 * reachScale - i * 0.8, 3.8 * (giantMode ? 1.25 : 1), 80 * dir, coreCol, fade * 0.96, 'fx');
+          }
+        } else if (pose.slashMode === 3) {
+          const slamOrigin = childFrame(root, pose.px + 28 * reachScale, 0, 0);
+          const spread = (20 + sp * 62) * reachScale;
+          addPrim(p, slamOrigin, 'rect', 0, -4, spread * 1.4, 8.0 * fade + 2, 0, edgeCol, fade * 0.86, 'fx');
+          addPrim(p, slamOrigin, 'rect', 0, -5, spread * 0.9, 3.8, 0, coreCol, fade * 0.96, 'fx');
+          for (let j = -1; j <= 1; j++) {
+            const h = (38 * reachScale) * (1 - sp * 0.35);
+            addPrim(p, slamOrigin, 'rect', j * 20 * reachScale, -h * 0.45, 9, h, j * 18, mainCol, fade * 0.84, 'fx');
+            addPrim(p, slamOrigin, 'rect', j * 20 * reachScale, -h * 0.45, 4, h * 0.8, j * 18, coreCol, fade * 0.95, 'fx');
+          }
+        } else if (pose.slashMode === 4) {
+          // E Breastplate Omnidirectional Geo Shield Knockback Wave
+          const shOrigin = childFrame(root, pose.px, pose.py - 32, 0);
+          const rad = 24 + sp * 54;
+          addPrim(p, shOrigin, 'ellipse', 0, 0, rad * 2.0, rad * 2.0, 0, pal.geoMain, fade * 0.24, 'fx');
+          for (let i = 0; i < 8; i++) {
+            const ang = (i * 45) + sp * 45;
+            const f = childFrame(shOrigin, 0, 0, ang);
+            addPrim(p, f, 'rect', rad, 0, 7.5, 16, 0, pal.geoMid, fade * 0.86, 'fx');
+            addPrim(p, f, 'rect', rad - 2, 0, 3.5, 12, 0, pal.geoCore, fade * 0.95, 'fx');
+          }
+        } else if (pose.slashMode === 5) {
+          // Q Sweeping Time MASSIVE Golden Geo Arena-Wide Horizontal Wave!
+          const qOrigin = childFrame(root, pose.px, pose.py - 34, 0);
+          const spread = 42 + sp * 110;
+          addPrim(p, qOrigin, 'rect', 0, 0, spread * 2.1, 22 * fade + 6, 0, pal.geoMain, fade * 0.72, 'fx');
+          addPrim(p, qOrigin, 'rect', 0, 0, spread * 1.9, 10 * fade + 4, 0, pal.geoMid, fade * 0.90, 'fx');
+          addPrim(p, qOrigin, 'rect', 0, 0, spread * 1.7, 4.4, 0, '#ffffff', fade * 0.98, 'fx');
+          for (const dir of [-1, 1]) {
+            addPrim(p, qOrigin, 'rect', dir * spread * 0.95, 0, 12, 42 * fade + 8, dir * 16, pal.geoCore, fade * 0.90, 'fx');
+          }
+        }
+      }
+
+      return p;
+    }
+
+    // =========================================================================
+    // 7. Simplified Genshin Action, E Shield, Q Giant Blade & Platform Physics
+    // =========================================================================
+    function addPopup(worldX, worldY, text, color) {
+      floatPopups.push({ worldX, worldY, text, color, life: 0.85, maxLife: 0.85 });
+      if (floatPopups.length > 14) floatPopups.shift();
+    }
+
+    function enterPlayMode() {
+      if (!demoLoop) return;
+      demoLoop = false;
+      currentState = 'idle';
+      stateTime = 0;
+      hitFired = false;
+      player.facing = flipCheck.checked ? -1 : 1;
+      syncPresetBtnHighlight();
+    }
+
+    function startAction(st) {
+      enterPlayMode();
+      currentState = st;
+      stateTime = 0;
+      hitFired = false;
+      if (st === 'dodge') {
+        const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+        if (steer !== 0) player.facing = steer;
+        dodgeCd = DODGE_CD_MAX;
+        invulnTimer = 0.28;
+        player.vx = player.facing * 275;
+        if (!player.onGround) player.vy = Math.min(player.vy, 0) * 0.2;
+      } else if (st === 'a1' || st === 'a2' || st === 'a3') {
+        combatWeaponTimer = 2.2;
+        weaponAlpha = 1;
+        player.vx = player.facing * 45;
+      } else if (st === 'skill') {
+        combatWeaponTimer = 2.2;
+        weaponAlpha = 1;
+        skillCd = SKILL_CD_MAX;
+        shieldTimer = 6.0;
+        player.vx *= 0.2;
+      } else if (st === 'burst') {
+        combatWeaponTimer = 8.0;
+        weaponAlpha = 1;
+        sweepingTimer = 8.0;
+        player.vx = 0;
+      }
+    }
+
+    function triggerDodge() {
+      enterPlayMode();
+      if (currentState === 'burst') return;
+      if (dodgeCd > 0) {
+        addPopup(player.x, player.y - 74, `闪避冷却 ${dodgeCd.toFixed(1)}s`, '#94a3b8');
+        return;
+      }
+      addPopup(player.x, player.y - 72, '骑士闪避 · 无敌', '#fde047');
+      startAction('dodge');
+    }
+
+    function triggerAttack() {
+      enterPlayMode();
+      if (currentState === 'burst' || currentState === 'dodge' || currentState === 'skill') return;
+      if (currentState === 'a1' || currentState === 'a2' || currentState === 'a3') {
+        const meta = STATE_META[currentState];
+        if (stateTime < meta.duration * 0.48) return;
+      }
+      const nextStep = (comboWindow > 0 || currentState === 'a1' || currentState === 'a2')
+        ? ((attackComboStep % 3) + 1)
+        : 1;
+      attackComboStep = nextStep;
+      comboWindow = 0.65;
+      startAction('a' + nextStep);
+    }
+
+    function triggerSkill() {
+      enterPlayMode();
+      if (currentState === 'burst' || currentState === 'dodge') return;
+      if (skillCd > 0) {
+        addPopup(player.x, player.y - 76, `E 冷却 ${skillCd.toFixed(1)}s`, '#94a3b8');
+        return;
+      }
+      addPopup(player.x, player.y - 82, '护心铠 · 黄金岩盾 6s!', '#facc15');
+      startAction('skill');
+    }
+
+    function triggerBurst() {
+      enterPlayMode();
+      if (energy < ENERGY_MAX) {
+        energyWarnTimer = 0.8;
+        addPopup(player.x, player.y - 80, `能量不足 (${Math.floor(energy)}/100)`, '#f43f5e');
+        return;
+      }
+      energy = 0;
+      addPopup(player.x, player.y - 84, '大扫除时间！(8s 黄金巨剑)', '#facc15');
+      startAction('burst');
+    }
+
+    function triggerJump() {
+      enterPlayMode();
+      if (currentState === 'burst' || currentState === 'dodge') return;
+      if (keys.down && player.onGround && player.y < -10) {
+        player.dropTimer = 0.22;
+        player.onGround = false;
+        player.y += 4;
+        return;
+      }
+      if (player.jumpsLeft > 0) {
+        player.vy = player.jumpsLeft === 2 ? -248 : -218;
+        player.onGround = false;
+        player.jumpsLeft--;
+        if (currentState === 'idle' || currentState === 'run') {
+          currentState = 'jump';
+          stateTime = 0;
+        }
+      }
+    }
+
+    function applyAttackHits(state) {
+      if (!showDummiesCheck.checked) return;
+      const facing = demoLoop ? (flipCheck.checked ? -1 : 1) : player.facing;
+      const px = demoLoop ? 0 : player.x;
+      const py = demoLoop ? 0 : player.y;
+      const isGiant = sweepingTimer > 0 || (demoLoop && currentState === 'burst');
+      const rangeMul = isGiant ? 1.65 : 1.0;
+      const kbMul = isGiant ? 1.45 : 1.0;
+
+      let rangeX = 78 * rangeMul, rangeY = 56 * rangeMul, isBothSides = false;
+      let kbX = 120 * kbMul, kbY = -85, gainE = 14, label = isGiant ? '巨剑横扫!' : '重剑';
+
+      if (state === 'a1') { kbX = 125 * kbMul; kbY = -80; gainE = 14; label = isGiant ? '黄金巨剑1段!' : '重剑1段'; }
+      else if (state === 'a2') { kbX = 135 * kbMul; kbY = -140; gainE = 16; label = isGiant ? '黄金巨剑挑!' : '反手岩挑'; }
+      else if (state === 'a3') { rangeX = 90 * rangeMul; kbX = 215 * kbMul; kbY = -165; gainE = 18; label = isGiant ? '巨剑清场轰飞!!' : '重剑震飞!'; }
+      else if (state === 'skill') { rangeX = 88; rangeY = 66; isBothSides = true; kbX = 235; kbY = -145; gainE = 22; label = '护心铠震退!'; }
+      else if (state === 'burst') { rangeX = 145; rangeY = 82; isBothSides = true; kbX = 325; kbY = -205; gainE = 0; label = '大扫除清场!!'; }
+      else return;
+
+      let hitAny = false;
+      for (const d of dummies) {
+        if (d.respawnTimer > 0) continue;
+        const dx = d.x - px;
+        const dy = Math.abs(d.y - py);
+        const inRange = isBothSides ? (Math.abs(dx) <= rangeX) : (dx * facing >= -20 && dx * facing <= rangeX);
+        if (inRange && dy <= rangeY) {
+          const pushDir = isBothSides ? (dx >= 0 ? 1 : -1) : facing;
+          d.vx = pushDir * kbX;
+          d.vy = kbY;
+          d.onGround = false;
+          d.hitFlash = 0.40;
+          hitAny = true;
+          addPopup(d.x, d.y - 34, label, (isGiant || state === 'burst') ? '#facc15' : '#fef08a');
+        }
+      }
+      if (hitAny && gainE > 0) {
+        energy = Math.min(ENERGY_MAX, energy + gainE);
+        addPopup(px, py - 78, `+${gainE} 能量`, '#34d399');
+      }
+    }
+
+    function stepEntityPlatformPhysics(ent, dt, allowDrop = false) {
+      const prevY = ent.y;
+      ent.vy += 680 * dt;
+      ent.x += ent.vx * dt;
+      ent.y += ent.vy * dt;
+      ent.onGround = false;
+
+      if (ent.vy >= 0) {
+        for (const plat of PLATFORMS) {
+          if (plat.passThrough && allowDrop && ent.dropTimer > 0) continue;
+          if (ent.x >= plat.x1 - 8 && ent.x <= plat.x2 + 8) {
+            if (prevY <= plat.y + 4 && ent.y >= plat.y) {
+              ent.y = plat.y;
+              ent.vy = 0;
+              ent.onGround = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    function stepPhysics(dt) {
+      if (skillCd > 0) skillCd = Math.max(0, skillCd - dt);
+      if (dodgeCd > 0) dodgeCd = Math.max(0, dodgeCd - dt);
+      if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+      if (shieldTimer > 0) shieldTimer = Math.max(0, shieldTimer - dt);
+      if (sweepingTimer > 0) sweepingTimer = Math.max(0, sweepingTimer - dt);
+      if (comboWindow > 0) comboWindow = Math.max(0, comboWindow - dt);
+      if (player.dropTimer > 0) player.dropTimer = Math.max(0, player.dropTimer - dt);
+
+      // Genshin-style Weapon Auto-Hide & Golden Sparkle Dissolve
+      const inCombatMove = (currentState === 'a1' || currentState === 'a2' || currentState === 'a3' || currentState === 'skill' || currentState === 'burst');
+      if (demoLoop) {
+        const wantWeapon = (currentState !== 'idle') || sweepingTimer > 0;
+        if (wantWeapon) weaponAlpha = Math.min(1, weaponAlpha + dt * 9);
+        else weaponAlpha = Math.max(0, weaponAlpha - dt * 2.6);
+      } else {
+        if (inCombatMove || sweepingTimer > 0) {
+          combatWeaponTimer = Math.max(combatWeaponTimer, 2.2);
+        } else if (combatWeaponTimer > 0) {
+          combatWeaponTimer = Math.max(0, combatWeaponTimer - dt);
+        }
+        if (combatWeaponTimer > 0) weaponAlpha = Math.min(1, weaponAlpha + dt * 10);
+        else weaponAlpha = Math.max(0, weaponAlpha - dt * 2.2);
+      }
+
+      // Step Dummies
+      for (const d of dummies) {
+        if (d.hitFlash > 0) d.hitFlash = Math.max(0, d.hitFlash - dt);
+        if (d.respawnTimer > 0) {
+          d.respawnTimer -= dt;
+          if (d.respawnTimer <= 0) {
+            d.x = d.spawnX; d.y = d.spawnY - 26;
+            d.vx = 0; d.vy = 0; d.rot = 0;
+          }
+          continue;
+        }
+        stepEntityPlatformPhysics(d, dt, false);
+        if (d.onGround) {
+          d.vx *= Math.pow(0.015, dt);
+          d.rot *= Math.pow(0.02, dt);
+        } else {
+          d.rot += d.vx * dt * 1.4;
+        }
+        if (d.y > 125 || Math.abs(d.x) > 250) {
+          koCount++;
+          d.respawnTimer = 1.6;
+          addPopup(Math.max(-180, Math.min(180, d.x)), -28, '+1 KO 清扫出界!', '#facc15');
+        }
+      }
+
+      if (demoLoop) {
+        player.x = 0;
+        player.y = 0;
+        player.facing = flipCheck.checked ? -1 : 1;
+        return;
+      }
+
+      const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      const isActionLocked = (
+        currentState === 'a1' || currentState === 'a2' || currentState === 'a3' ||
+        currentState === 'skill' || currentState === 'burst' ||
+        currentState === 'dodge' || currentState === 'hurt'
+      );
+
+      if (!isActionLocked) {
+        if (moveDir !== 0) {
+          player.facing = moveDir;
+          player.vx = lerp(player.vx, moveDir * 144, Math.min(1, dt * 15));
+        } else {
+          player.vx *= Math.pow(0.004, dt);
+        }
+      } else if (currentState === 'dodge') {
+        player.vx *= Math.pow(0.24, dt);
+      } else {
+        player.vx *= Math.pow(0.08, dt);
+      }
+
+      stepEntityPlatformPhysics(player, dt, true);
+      if (currentState === 'dodge' && !player.onGround) {
+        player.vy *= Math.pow(0.25, dt);
+      }
+      if (player.onGround) player.jumpsLeft = 2;
+
+      if (player.y > 130) {
+        player.x = 0; player.y = -48; player.vx = 0; player.vy = 0; player.jumpsLeft = 2;
+        addPopup(0, -68, '女仆返场!', '#facc15');
+      }
+
+      const meta = STATE_META[currentState];
+      const u = stateTime / Math.max(0.01, meta.duration);
+      if (!hitFired) {
+        if ((currentState === 'a1' || currentState === 'a2') && u >= 0.28) {
+          hitFired = true; applyAttackHits(currentState);
+        } else if (currentState === 'a3' && u >= 0.36) {
+          hitFired = true; applyAttackHits('a3');
+        } else if (currentState === 'skill' && u >= 0.30) {
+          hitFired = true; applyAttackHits('skill');
+        } else if (currentState === 'burst' && u >= 0.36) {
+          hitFired = true; applyAttackHits('burst');
+        }
+      }
+
+      if (isActionLocked) {
+        if (stateTime >= meta.duration) {
+          currentState = player.onGround ? (Math.abs(player.vx) > 25 ? 'run' : 'idle') : 'jump';
+          stateTime = 0;
+        }
+      } else {
+        if (!player.onGround) {
+          if (currentState !== 'jump') { currentState = 'jump'; stateTime = 0; }
+        } else if (Math.abs(player.vx) > 25) {
+          if (currentState !== 'run') { currentState = 'run'; stateTime = 0; }
+        } else {
+          if (currentState !== 'idle') { currentState = 'idle'; stateTime = 0; }
+        }
+      }
+
+      // Zone Capture A Logic (1.8x speed with Breastplate Shield active!)
+      const heroInZone = player.onGround && player.y === 0 && player.x >= CAPTURE_ZONE.x1 && player.x <= CAPTURE_ZONE.x2;
+      const enemyInZone = showDummiesCheck.checked && dummies.some(
+        (d) => d.respawnTimer <= 0 && d.y === 0 && d.x >= CAPTURE_ZONE.x1 && d.x <= CAPTURE_ZONE.x2
+      );
+      if (heroInZone && !enemyInZone) {
+        captureProgress = Math.min(100, captureProgress + dt * (shieldTimer > 0 ? 40 : 22));
+      }
+    }
+
+    // =========================================================================
+    // 8. Unified Miliastra Primitive Renderer (100001 / 100002 / 100003)
+    // =========================================================================
+    function drawPrimList(prims, originX, originY, zoom, facing, overrideColor = null, alphaMul = 1, showWire = false) {
+      for (const b of prims) {
+        const cx = originX + b.x * facing * zoom;
+        const cy = originY + b.y * zoom;
+        const rot = deg2rad(b.rot * facing);
+        const w = Math.max(0.01, b.w * zoom);
+        const h = Math.max(0.01, b.h * zoom);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.globalAlpha = clamp01(b.alpha * alphaMul);
+        ctx.fillStyle = overrideColor || b.color;
+
+        if (b.type === 'rect') {
+          ctx.fillRect(-w / 2, -h / 2, w, h);
+        } else if (b.type === 'ellipse') {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (b.type === 'triangle') {
+          ctx.beginPath();
+          ctx.moveTo(0, -h / 2);
+          ctx.lineTo(w / 2, h / 2);
+          ctx.lineTo(-w / 2, h / 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        if (showWire) {
+          ctx.globalAlpha = 0.88;
+          ctx.strokeStyle = WIREFRAME_COLOR[b.type] || '#38bdf8';
+          ctx.lineWidth = 1;
+          if (b.type === 'rect') {
+            ctx.strokeRect(-w / 2, -h / 2, w, h);
+          } else if (b.type === 'ellipse') {
+            ctx.beginPath();
+            ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (b.type === 'triangle') {
+            ctx.beginPath();
+            ctx.moveTo(0, -h / 2);
+            ctx.lineTo(w / 2, h / 2);
+            ctx.lineTo(-w / 2, h / 2);
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    function countPrims(prims) {
+      let rect = 0, ellipse = 0, triangle = 0;
+      for (const b of prims) {
+        if (b.type === 'rect') rect++;
+        else if (b.type === 'ellipse') ellipse++;
+        else if (b.type === 'triangle') triangle++;
+      }
+      return { total: prims.length, rect, ellipse, triangle };
+    }
+
+    function updateTelemetry(pose, meta, counts) {
+      const u = (stateTime % meta.duration) / meta.duration;
+      infoTitle.textContent = meta.title;
+      infoDesc.textContent = meta.desc;
+      modeBadge.textContent = demoLoop ? '循环展示' : '多平台实操';
+      modeBadge.className = demoLoop
+        ? 'shrink-0 px-1.5 py-0.5 rounded-md bg-[#14110c] border border-[var(--card-border)] font-mono text-[10px] text-[var(--muted-foreground)]'
+        : 'shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 font-mono text-[10px] text-amber-300 font-semibold';
+
+      zoneReadout.textContent = `${Math.floor(captureProgress)}%`;
+      koReadout.textContent = `${koCount} 次`;
+      phaseBadge.textContent = pose.phaseLabel;
+      traitBadge.textContent = meta.trait;
+
+      const sText = shieldTimer > 0 ? `岩盾 ${shieldTimer.toFixed(1)}s` : (skillCd > 0 ? `E:${skillCd.toFixed(1)}s` : 'E就绪');
+      const qText = sweepingTimer > 0 ? `巨剑 ${sweepingTimer.toFixed(1)}s` : `Q:${Math.floor(energy)}/100`;
+      resourceBadge.textContent = `${sText} · ${qText}`;
+
+      primTotalEl.textContent = `总计 ${counts.total} 个`;
+      primBreakdownEl.innerHTML =
+        `<span class="text-sky-300">矩100001:${counts.rect}</span> · ` +
+        `<span class="text-emerald-300">圆100002:${counts.ellipse}</span> · ` +
+        `<span class="text-amber-300">三角100003:${counts.triangle}</span>`;
+
+      timeReadout.textContent = `${(stateTime % meta.duration).toFixed(2)}s / ${meta.duration.toFixed(2)}s`;
+      tlWindup.style.width = `${meta.windup * 100}%`;
+      tlActive.style.width = `${meta.active * 100}%`;
+      tlRecover.style.width = `${meta.recover * 100}%`;
+      tlCursor.style.width = `${u * 100}%`;
+    }
+
+    // =========================================================================
+    // 9. Main Render Loop (Golden Geo Arena + Rotating Shield + Giant Claymore)
+    // =========================================================================
+    function renderStage(now) {
+      const dtRaw = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+      const dt = dtRaw * (slowMoCheck.checked ? 0.3 : 1);
+      stateTime += dt;
+      if (energyWarnTimer > 0) energyWarnTimer = Math.max(0, energyWarnTimer - dtRaw);
+      for (let i = floatPopups.length - 1; i >= 0; i--) {
+        floatPopups[i].life -= dtRaw;
+        floatPopups[i].worldY -= dtRaw * 28;
+        if (floatPopups[i].life <= 0) floatPopups.splice(i, 1);
+      }
+
+      stepPhysics(dt);
+
+      const meta = STATE_META[currentState] || STATE_META.idle;
+      const pal = PALETTES[paletteSelect.value];
+      const zoom = parseFloat(zoomSelect.value);
+      const facing = demoLoop ? (flipCheck.checked ? -1 : 1) : player.facing;
+      const showWire = wireframeCheck.checked;
+
+      // Demo loop hit previews
+      if (demoLoop) {
+        const cyc = Math.floor(stateTime / meta.duration);
+        if (cyc !== prevDemoCycle) {
+          prevDemoCycle = cyc;
+          hitFired = false;
+        }
+        const uDemo = (stateTime % meta.duration) / meta.duration;
+        if (!hitFired) {
+          if (currentState === 'skill' && uDemo >= 0.30) {
+            hitFired = true; applyAttackHits('skill');
+          } else if (currentState === 'burst' && uDemo >= 0.36) {
+            hitFired = true; applyAttackHits('burst');
+          } else if (currentState === 'attack_seq' && uDemo >= 0.72) {
+            hitFired = true; applyAttackHits('a3');
+          }
+        }
+      }
+
+      const effT = demoLoop ? (stateTime % meta.duration) : Math.min(stateTime, meta.duration);
+      const pose = getPose(currentState, effT, meta.duration);
+
+      const W = LOGICAL_W, H = LOGICAL_H;
+      ctx.clearRect(0, 0, W, H);
+
+      // Warm Golden Dusk Geo Arena Backdrop
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, '#13100b');
+      bgGrad.addColorStop(0.62, '#241e14');
+      bgGrad.addColorStop(1, '#332919');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Floating Golden Geo Motes
+      for (const gm of GEO_MOTES) {
+        const gy = (gm.y - now * 0.01 * gm.speed * 0.14) % H;
+        const py = gy < 0 ? gy + H : gy;
+        const a = 0.22 + 0.45 * Math.abs(Math.sin(now * 0.0018 + gm.phase));
+        ctx.fillStyle = `rgba(250, 204, 21, ${a.toFixed(2)})`;
+        ctx.fillRect(gm.x, py, gm.size, gm.size);
+      }
+
+      const slamShake = ((currentState === 'a3' || currentState === 'burst' || currentState === 'skill') && effT / meta.duration >= 0.34 && effT / meta.duration <= 0.56)
+        ? Math.sin(effT * 85) * 3.2 : 0;
+      const worldOriginX = W * 0.5;
+      const worldOriginY = (zoom > 1.7 ? 248 : 228) + slamShake;
+
+      // Abyss Ring-Out Edges
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.08)';
+      ctx.fillRect(0, 0, 26, H);
+      ctx.fillRect(W - 26, 0, 26, H);
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.48)';
+      ctx.font = 'bold 9px monospace';
+      ctx.fillText('KO', 7, H - 14);
+      ctx.fillText('KO', W - 20, H - 14);
+
+      // Floating Multi-Platform Arena
+      for (const plat of PLATFORMS) {
+        const sx1 = worldOriginX + plat.x1 * zoom;
+        const sx2 = worldOriginX + plat.x2 * zoom;
+        const sy = worldOriginY + plat.y * zoom;
+        const pw = sx2 - sx1;
+        const ph = plat.thickness * zoom;
+
+        ctx.fillStyle = plat.passThrough ? '#332a1c' : '#241d13';
+        ctx.fillRect(sx1, sy, pw, ph);
+        ctx.fillStyle = plat.passThrough ? '#facc15' : '#eab308';
+        ctx.fillRect(sx1, sy, pw, Math.max(2, 2.5 * zoom));
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx1, sy, pw, ph);
+      }
+
+      // Central Capture Zone A
+      {
+        const zx1 = worldOriginX + CAPTURE_ZONE.x1 * zoom;
+        const zx2 = worldOriginX + CAPTURE_ZONE.x2 * zoom;
+        const zy = worldOriginY + CAPTURE_ZONE.y * zoom;
+        const zw = zx2 - zx1;
+        const captured = captureProgress >= 100;
+        const zoneGrad = ctx.createLinearGradient(0, zy - 44 * zoom, 0, zy);
+        zoneGrad.addColorStop(0, 'rgba(250, 204, 21, 0)');
+        zoneGrad.addColorStop(1, captured ? 'rgba(52, 211, 153, 0.30)' : 'rgba(250, 204, 21, 0.22)');
+        ctx.fillStyle = zoneGrad;
+        ctx.fillRect(zx1, zy - 44 * zoom, zw, 44 * zoom);
+        ctx.fillStyle = captured ? '#34d399' : '#facc15';
+        ctx.fillRect(zx1, zy - 2, zw, 3.5);
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(captured ? '★ A点已占领' : `A 占点区 ${Math.floor(captureProgress)}%`, (zx1 + zx2) * 0.5, zy + 13 * zoom);
+        ctx.textAlign = 'left';
+      }
+
+      // Target Slimes
+      if (showDummiesCheck.checked) {
+        for (const d of dummies) {
+          if (d.respawnTimer > 0) continue;
+          const dx = worldOriginX + d.x * zoom;
+          const dy = worldOriginY + d.y * zoom;
+          const bob = d.onGround ? Math.sin(stateTime * 4 + d.spawnX) * 1.2 : 0;
+          const df = { x: 0, y: bob - 10, rot: d.rot };
+          const dPrims = [];
+          if (d.onGround) {
+            addPrim(dPrims, { x: 0, y: 2.5, rot: 0 }, 'rect', 0, 0, 22, 4.5, 0, '#0d0a06', 0.38, 'dummy');
+          }
+          addPrim(dPrims, df, 'rect', 0, 0, 22, 18, 0, pal.ink, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, 0, 18, 14, 0, d.body, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, -4, 13, 5, 0, d.hi, 0.9, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, -10.5, 4.8, 4.8, 45, pal.ink, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, -10.5, 3.0, 3.0, 45, d.crest, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', -3.5, -1, 2.8, 4.2, 0, pal.ink, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 2.5, -1, 2.8, 4.2, 0, pal.ink, 1, 'dummy');
+
+          drawPrimList(dPrims, dx, dy, zoom, 1, null, 1, showWire);
+          if (d.hitFlash > 0) drawPrimList(dPrims, dx, dy, zoom, 1, '#ffffff', d.hitFlash * 2, false);
+        }
+      }
+
+      // Hero Noelle
+      const heroOriginX = worldOriginX + player.x * zoom;
+      const heroOriginY = worldOriginY + player.y * zoom;
+      const heroPrims = buildCharacterPrims(pose, pal);
+      const shadowPrim = { type: 'rect', id: 100001, x: 0, y: 2.5, w: 38, h: 5.0, rot: 0, color: '#0d0a06', alpha: player.onGround ? 0.48 : 0.12, tag: 'body' };
+      drawPrimList([shadowPrim], heroOriginX, heroOriginY, zoom, facing, null, 1, showWire);
+
+      lastRenderedHeroPrims = [shadowPrim, ...heroPrims];
+      const counts = countPrims(lastRenderedHeroPrims);
+
+      if (pose.afterimage > 0) {
+        const ghostCount = pose.afterimage === 2 ? 3 : 2;
+        for (let g = ghostCount; g >= 1; g--) {
+          drawPrimList(heroPrims, heroOriginX - g * 13 * facing * zoom, heroOriginY, zoom, facing, pal.afterimage, (ghostCount + 1 - g) * 0.13, false);
+        }
+      }
+
+      if (pose.invulnAura > 0 || invulnTimer > 0) {
+        drawPrimList(
+          [{ type: 'rect', id: 100001, x: 0, y: pose.py - 34, w: 40, h: 72, rot: 0, color: '#facc15', alpha: 0.15, tag: 'fx' }],
+          heroOriginX, heroOriginY, zoom, facing, null, 1, false
+        );
+      }
+
+      drawPrimList(heroPrims, heroOriginX, heroOriginY, zoom, facing, null, 1, showWire);
+      if (pose.flashWhite > 0.05) {
+        drawPrimList(heroPrims, heroOriginX, heroOriginY, zoom, facing, '#ffffff', pose.flashWhite * 0.55, false);
+      }
+
+      // Active Breastplate Rotating Golden Geo Shield Overlay (护心铠)
+      if (shieldTimer > 0 || (demoLoop && currentState === 'skill')) {
+        const sOriginX = heroOriginX;
+        const sOriginY = heroOriginY + (pose.py - 36) * zoom;
+        const r = 36 * zoom;
+        ctx.save();
+        ctx.translate(sOriginX, sOriginY);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+        ctx.fillStyle = 'rgba(234, 179, 8, 0.12)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 1.06, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Orbiting golden Geo shield diamonds
+        for (let i = 0; i < 4; i++) {
+          const ang = now * 0.003 + i * (Math.PI / 2);
+          const ox = Math.cos(ang) * r;
+          const oy = Math.sin(ang) * r * 0.55;
+          ctx.save();
+          ctx.translate(ox, oy);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(-3.5, -3.5, 7, 7);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // Floating Popups
+      for (const fp of floatPopups) {
+        const fx = worldOriginX + fp.worldX * zoom;
+        const fy = worldOriginY + fp.worldY * zoom;
+        ctx.save();
+        ctx.globalAlpha = clamp01(fp.life / fp.maxLife);
+        ctx.font = 'bold 11.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0e0b07';
+        ctx.fillText(fp.text, fx + 1, fy + 1);
+        ctx.fillStyle = fp.color;
+        ctx.fillText(fp.text, fx, fy);
+        ctx.restore();
+      }
+
+      // Top-Left HUD
+      ctx.fillStyle = 'rgba(254, 243, 199, 0.78)';
+      ctx.font = '10.5px monospace';
+      ctx.fillText(`诺艾尔 · 图元 ${counts.total} (矩:${counts.rect} 圆:${counts.ellipse})`, 12, 18);
+      if (shieldTimer > 0) {
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(`◆ 护心铠岩盾 ${shieldTimer.toFixed(1)}s (1.8x占点)`, 12, 33);
+      } else if (sweepingTimer > 0) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText(`✦ 大扫除黄金巨剑 ${sweepingTimer.toFixed(1)}s`, 12, 33);
+      } else if (pose.invulnAura > 0 || invulnTimer > 0) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('● 骑士闪避无敌 (i-Frame)', 12, 33);
+      }
+
+      // Top-Right Genshin Energy Bar
+      {
+        const barW = 128, barH = 9, bx = W - barW - 14, by = 12;
+        const warnFlash = energyWarnTimer > 0 && Math.floor(energyWarnTimer * 18) % 2 === 0;
+        ctx.save();
+        ctx.fillStyle = 'rgba(20, 17, 12, 0.88)';
+        ctx.fillRect(bx - 5, by - 4, barW + 10, barH + 19);
+        ctx.strokeStyle = warnFlash ? '#f43f5e' : (energy >= ENERGY_MAX ? '#facc15' : 'rgba(234, 179, 8, 0.35)');
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx - 5, by - 4, barW + 10, barH + 19);
+        ctx.fillStyle = '#292318';
+        ctx.fillRect(bx, by, barW, barH);
+        ctx.fillStyle = energy >= ENERGY_MAX ? '#eab308' : '#78716c';
+        ctx.fillRect(bx, by, (energy / ENERGY_MAX) * barW, barH);
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = warnFlash ? '#fda4af' : (energy >= ENERGY_MAX ? '#fef08a' : '#cbd5e1');
+        ctx.fillText(`能量 ${Math.floor(energy)}/100`, bx, by + 19);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = energy >= ENERGY_MAX ? '#facc15' : '#78716c';
+        ctx.fillText(energy >= ENERGY_MAX ? 'Q 大扫除就绪' : '普攻/E充能', bx + barW, by + 19);
+        ctx.textAlign = 'left';
+        ctx.restore();
+      }
+
+      btnBurst.classList.toggle('opacity-50', energy < ENERGY_MAX);
+      btnSkill.classList.toggle('opacity-60', skillCd > 0);
+      btnSkill.textContent = skillCd > 0 ? `E ${skillCd.toFixed(1)}s` : '战技 E';
+      btnDodge.classList.toggle('opacity-60', dodgeCd > 0);
+      btnDodge.textContent = dodgeCd > 0 ? `闪 ${dodgeCd.toFixed(1)}s` : '闪避 Sh';
+
+      updateTelemetry(pose, meta, counts);
+      requestAnimationFrame(renderStage);
+    }
+
+    // =========================================================================
+    // 10. UI Bindings, Simplified Genshin Keyboard Controls & Lua Export
+    // =========================================================================
+    function syncPresetBtnHighlight() {
+      btns.forEach((b) => {
+        const active = demoLoop && b.dataset.state === currentState;
+        b.className = active
+          ? 'st-btn px-2.5 py-1 rounded-lg border border-amber-400 bg-amber-500/20 text-amber-200 font-semibold transition'
+          : 'st-btn px-2.5 py-1 rounded-lg border border-[var(--card-border)] bg-[#14110c]/70 text-[var(--foreground)] hover:border-amber-400/50 font-medium transition';
+      });
+    }
+
+    function setDemoState(st) {
+      demoLoop = true;
+      currentState = st;
+      stateTime = 0;
+      hitFired = false;
+      prevDemoCycle = -1;
+      combatWeaponTimer = 0;
+      weaponAlpha = (st === 'idle') ? 0 : 1;
+      player.x = 0; player.y = 0; player.vx = 0; player.vy = 0;
+      syncPresetBtnHighlight();
+    }
+
+    function resetArena() {
+      dummies = createInitialDummies();
+      captureProgress = 0;
+      koCount = 0;
+      skillCd = 0;
+      dodgeCd = 0;
+      invulnTimer = 0;
+      shieldTimer = 0;
+      sweepingTimer = 0;
+      combatWeaponTimer = 0;
+      weaponAlpha = 0;
+      energy = 100;
+      player.x = 0; player.y = 0; player.vx = 0; player.vy = 0; player.jumpsLeft = 2;
+      addPopup(0, -68, '舞台已重置', '#facc15');
+    }
+
+    function copyCurrentFrameLua() {
+      const lines = [
+        `-- Miliastra Wonderland (千星奇域) UI Primitives: Noelle [${currentState}]`,
+        'local NoelleFramePrims = {'
+      ];
+      for (const item of lastRenderedHeroPrims) {
+        lines.push(
+          `  { id = ${item.id}, x = ${item.x.toFixed(2)}, y = ${item.y.toFixed(2)}, ` +
+          `w = ${item.w.toFixed(2)}, h = ${item.h.toFixed(2)}, rot = ${item.rot.toFixed(2)}, ` +
+          `color = "${item.color}", alpha = ${item.alpha.toFixed(2)} },`
+        );
+      }
+      lines.push('}');
+      const ta = document.createElement('textarea');
+      ta.value = lines.join('\n');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        copyLuaLabel.textContent = `已复制! (${lastRenderedHeroPrims.length} 个图元)`;
+        btnCopyLua.classList.add('border-emerald-400', 'text-emerald-300');
+        setTimeout(() => {
+          copyLuaLabel.textContent = '复制当前帧千星 Lua 图元';
+          btnCopyLua.classList.remove('border-emerald-400', 'text-emerald-300');
+        }, 1600);
+      } catch (err) {
+        copyLuaLabel.textContent = '复制失败，请手动重试';
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+
+    btns.forEach((b) => b.addEventListener('click', () => setDemoState(b.dataset.state)));
+    btnResetArena.addEventListener('click', resetArena);
+    btnRefillEnergy.addEventListener('click', () => {
+      energy = ENERGY_MAX;
+      addPopup(player.x, player.y - 74, '能量已满 (100)', '#34d399');
+    });
+    btnCopyLua.addEventListener('click', copyCurrentFrameLua);
+
+    btnAttack.addEventListener('click', triggerAttack);
+    btnSkill.addEventListener('click', triggerSkill);
+    btnBurst.addEventListener('click', triggerBurst);
+    btnJump.addEventListener('click', triggerJump);
+    btnDodge.addEventListener('click', triggerDodge);
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'a' || k === 'arrowleft') { keys.left = true; enterPlayMode(); }
+      else if (k === 'd' || k === 'arrowright') { keys.right = true; enterPlayMode(); }
+      else if (k === 's' || k === 'arrowdown') { keys.down = true; }
+      else if (e.repeat) return;
+      else if (k === 'j') triggerAttack();
+      else if (k === 'e') triggerSkill();
+      else if (k === 'q') triggerBurst();
+      else if (k === 'shift' || k === 'k') {
+        e.preventDefault();
+        triggerDodge();
+      }
+      else if (k === ' ' || k === 'w' || k === 'arrowup') {
+        e.preventDefault();
+        triggerJump();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'a' || k === 'arrowleft') keys.left = false;
+      else if (k === 'd' || k === 'arrowright') keys.right = false;
+      else if (k === 's' || k === 'arrowdown') keys.down = false;
+    });
+
+    window.addEventListener('resize', setupHiDPICanvas);
+
+    window.onload = function () {
+      setupHiDPICanvas();
+      setDemoState('idle');
+      requestAnimationFrame(renderStage);
+    };
+  </script>
+</body>
+
+</html>

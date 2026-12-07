@@ -1,0 +1,2270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>达达利亚 (Q版) · 千星奇域图元骨骼预览</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #0d101a;
+      --card: rgba(20, 25, 38, 0.94);
+      --card-border: rgba(56, 189, 248, 0.28);
+      --foreground: #f3f4f6;
+      --muted-foreground: #9ca3af;
+      --primary: #38bdf8;
+      --gold: #d4a64a;
+    }
+
+    body {
+      background: radial-gradient(circle at 50% 0%, #17243f 0%, var(--background) 70%);
+      color: var(--foreground);
+      font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .genshin-shell {
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(56, 189, 248, 0.18);
+    }
+  </style>
+</head>
+
+<body class="min-h-screen text-[var(--foreground)] antialiased p-3 sm:p-4 m-0" tabindex="0">
+  <div
+    class="max-w-[1020px] mx-auto rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-3 genshin-shell space-y-2.5 select-none">
+
+    <!-- Header & Global Controls -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
+      <div class="flex items-center gap-2">
+        <span
+          class="inline-flex items-center justify-center w-6 h-6 rounded-full border border-sky-400/70 bg-sky-500/20 text-sky-300 text-xs font-bold">水</span>
+        <div>
+          <h1 class="text-sm font-bold tracking-wide text-[#e0f2fe] leading-tight">
+            达达利亚 (Q版) · 原神双形态模组预览 (1/4)
+          </h1>
+          <p class="text-[10px] text-[var(--muted-foreground)]">
+            愚人众末席 · 千星图元：<span class="text-sky-300">100001 矩形</span> · <span class="text-emerald-300">100002 圆形</span> · E水弓↔双刃水枪切换 · 断流引爆 · 双形态Q
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <select id="palette-select"
+          class="px-2 py-1 rounded-lg border border-[var(--card-border)] bg-[#0d101a] text-[var(--foreground)] text-xs focus:outline-none focus:border-sky-400">
+          <option value="hydro_childe">愚人众执行官 · 纯水武装</option>
+          <option value="foul_legacy">魔王武装 · 深渊暗雷</option>
+          <option value="delusion_electro">邪眼解放 · 极冬赤纹</option>
+        </select>
+        <select id="zoom-select"
+          class="px-2 py-1 rounded-lg border border-[var(--card-border)] bg-[#0d101a] text-[var(--foreground)] text-xs focus:outline-none focus:border-sky-400">
+          <option value="1.15" selected>1.15x 全场舞台</option>
+          <option value="1.6">1.6x 中景</option>
+          <option value="2.0">2.0x 特写</option>
+        </select>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200">
+          <input id="slow-mo" type="checkbox" class="accent-sky-400" />
+          <span>0.3x</span>
+        </label>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200">
+          <input id="flip-dir" type="checkbox" class="accent-sky-400" />
+          <span>朝左</span>
+        </label>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200"
+          title="显示可挂断流印记与推落的靶怪">
+          <input id="show-dummies" type="checkbox" checked class="accent-sky-400" />
+          <span>靶怪</span>
+        </label>
+        <label class="flex items-center gap-1 text-[var(--muted-foreground)] cursor-pointer hover:text-slate-200"
+          title="按千星图元 ID 分色高亮轮廓：蓝100001 / 绿100002">
+          <input id="wireframe" type="checkbox" class="accent-sky-400" />
+          <span>拆解</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Top Bar: Authentic Tartaglia Dual-Stance Showcase Buttons -->
+    <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-[var(--card-border)] text-xs">
+      <div class="flex flex-wrap items-center gap-1" id="state-btns">
+        <button data-state="idle" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">待机(隐武器)</button>
+        <button data-state="run" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">奔跑</button>
+        <button data-state="jump" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">跳跃</button>
+        <button data-state="dodge" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">闪避</button>
+        <button data-state="bow_seq" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">弓·普攻3连</button>
+        <button data-state="melee_seq" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">双刃·水枪3连</button>
+        <button data-state="stance_switch" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">E·切水刃</button>
+        <button data-state="burst_bow" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">远程Q·魔弹</button>
+        <button data-state="burst_melee" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">近战Q·水光</button>
+        <button data-state="hurt" class="st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] font-medium transition">受击</button>
+      </div>
+      <button id="btn-reset-arena"
+        class="px-2 py-1 rounded-lg border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 font-medium transition">
+        重置靶怪 & 占点
+      </button>
+    </div>
+
+    <!-- Main Stage (8 cols) + Right Genshin Control & Telemetry Panel (4 cols) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
+      <div class="lg:col-span-8 relative overflow-hidden rounded-xl border border-[var(--card-border)] bg-[#0f1424]">
+        <canvas id="stage" class="block w-full h-auto"></canvas>
+      </div>
+
+      <div
+        class="lg:col-span-4 rounded-xl border border-[var(--card-border)] bg-[#101524] p-2.5 flex flex-col justify-between text-xs gap-2">
+        <div class="space-y-2">
+          <!-- Title & Mode -->
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-semibold text-[#e0f2fe] truncate" id="info-title">待机 Idle</span>
+            <span id="mode-badge"
+              class="shrink-0 px-1.5 py-0.5 rounded-md bg-[#0d101a] border border-[var(--card-border)] font-mono text-[10px] text-[var(--muted-foreground)]">循环展示</span>
+          </div>
+          <div class="text-[11px] text-[var(--muted-foreground)] leading-snug min-h-[34px]" id="info-desc"></div>
+
+          <!-- Simplified Genshin 5-Action Pad -->
+          <div class="pt-1.5 border-t border-[var(--card-border)] space-y-1.5">
+            <div class="flex items-center justify-between text-[11px]">
+              <span id="stance-pill" class="font-semibold text-sky-300">当前姿态：远程水弓</span>
+              <button id="btn-refill-energy"
+                class="px-1.5 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 font-mono text-[10px] text-emerald-300 transition"
+                title="立刻充满元素能量">+满能量</button>
+            </div>
+            <div class="grid grid-cols-5 gap-1">
+              <button id="btn-attack"
+                class="px-1 py-2 rounded-lg border border-sky-400/45 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 font-semibold text-[10.5px] active:scale-95 transition">射箭 J</button>
+              <button id="btn-skill"
+                class="px-1 py-2 rounded-lg border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 font-semibold text-[10.5px] active:scale-95 transition">切双刃 E</button>
+              <button id="btn-burst"
+                class="px-1 py-2 rounded-lg border border-amber-400/55 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-semibold text-[10.5px] active:scale-95 transition">魔弹 Q</button>
+              <button id="btn-jump"
+                class="px-1 py-2 rounded-lg border border-indigo-400/45 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 font-semibold text-[10.5px] active:scale-95 transition">跳跃 Sp</button>
+              <button id="btn-dodge"
+                class="px-1 py-2 rounded-lg border border-teal-400/45 bg-teal-500/15 hover:bg-teal-500/25 text-teal-200 font-semibold text-[10.5px] active:scale-95 transition">闪避 Sh</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+              <div class="rounded-lg border border-[var(--card-border)] bg-[#0d101a] px-2 py-1 flex items-center justify-between">
+                <span class="text-[10px] text-[var(--muted-foreground)]">占点进度 A</span>
+                <span id="zone-readout" class="font-mono font-semibold text-sky-300 text-[11px]">0%</span>
+              </div>
+              <div class="rounded-lg border border-[var(--card-border)] bg-[#0d101a] px-2 py-1 flex items-center justify-between">
+                <span class="text-[10px] text-[var(--muted-foreground)]">推落 KO</span>
+                <span id="ko-readout" class="font-mono font-semibold text-amber-300 text-[11px]">0 次</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Telemetry -->
+          <div class="pt-1.5 border-t border-[var(--card-border)] space-y-1 text-[11px]">
+            <div class="flex justify-between gap-2">
+              <span class="text-[var(--muted-foreground)] shrink-0">当前阶段</span>
+              <span id="phase-badge" class="font-mono font-semibold text-sky-300 text-right">-</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-[var(--muted-foreground)] shrink-0">原版还原机制</span>
+              <span id="trait-badge" class="font-mono text-slate-200 text-right">-</span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-[var(--muted-foreground)] shrink-0">武装 / 能量</span>
+              <span id="resource-badge" class="font-mono font-semibold text-cyan-300 tabular-nums text-right">-</span>
+            </div>
+            <div class="space-y-0.5">
+              <div class="flex justify-between">
+                <span class="text-[var(--muted-foreground)]">图元统计</span>
+                <span id="prim-total" class="font-mono font-semibold text-[#e0f2fe] tabular-nums">-</span>
+              </div>
+              <div id="prim-breakdown" class="font-mono text-[10px] text-slate-300 text-right tabular-nums">-</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Timeline & Lua Export Utility -->
+        <div class="space-y-2 pt-1.5 border-t border-[var(--card-border)]">
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11px] text-[var(--muted-foreground)]">
+              <span>动作时间轴</span>
+              <span id="time-readout" class="font-mono tabular-nums">0.00s</span>
+            </div>
+            <div class="h-1.5 w-full rounded overflow-hidden bg-[#0d101a] border border-[var(--card-border)] flex">
+              <div id="tl-windup" class="h-full bg-amber-400/80" style="width:0%"></div>
+              <div id="tl-active" class="h-full bg-sky-400/95" style="width:0%"></div>
+              <div id="tl-recover" class="h-full bg-indigo-400/75" style="width:0%"></div>
+            </div>
+            <div class="h-1 w-full rounded bg-[#0d101a] overflow-hidden">
+              <div id="tl-cursor" class="h-full bg-[#38bdf8]" style="width:0%"></div>
+            </div>
+          </div>
+
+          <button id="btn-copy-lua"
+            class="w-full py-1.5 px-2 rounded-lg border border-sky-400/45 bg-sky-500/12 hover:bg-sky-500/22 text-[#e0f2fe] font-medium text-[11px] transition flex items-center justify-center gap-1.5 active:scale-[0.99]">
+            <span id="copy-lua-label">复制当前帧千星 Lua 图元</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer Hint -->
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
+      <span>远程 <b class="text-sky-300">J 射箭</b> 中距骚扰并甩箭挂<b class="text-cyan-300">断流</b>，按 <b class="text-amber-300">E 切双刃</b> 合体<b class="text-sky-200">纯水长枪</b>引爆推人；不同形态按 <b class="text-amber-300">Q</b> 释放不同大招！</span>
+      <span class="font-mono text-sky-300/85">A/D 移动 · Sp 跳跃 · Shift/K 闪避 · J 普攻 · E 切形态 · Q 双形态大招</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Canvas Setup, Miliastra Primitive Constants & DOM References
+    // =========================================================================
+    const LOGICAL_W = 540;
+    const LOGICAL_H = 304;
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    function setupHiDPICanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(LOGICAL_W * dpr);
+      canvas.height = Math.round(LOGICAL_H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    const PRIM_ASSET_ID = {
+      rect: 100001,
+      ellipse: 100002,
+      triangle: 100003
+    };
+    const WIREFRAME_COLOR = {
+      rect: '#38bdf8',
+      ellipse: '#34d399',
+      triangle: '#fbbf24'
+    };
+
+    const btns = document.querySelectorAll('.st-btn');
+    const paletteSelect = document.getElementById('palette-select');
+    const zoomSelect = document.getElementById('zoom-select');
+    const slowMoCheck = document.getElementById('slow-mo');
+    const flipCheck = document.getElementById('flip-dir');
+    const showDummiesCheck = document.getElementById('show-dummies');
+    const wireframeCheck = document.getElementById('wireframe');
+
+    const stancePill = document.getElementById('stance-pill');
+    const btnAttack = document.getElementById('btn-attack');
+    const btnSkill = document.getElementById('btn-skill');
+    const btnBurst = document.getElementById('btn-burst');
+    const btnJump = document.getElementById('btn-jump');
+    const btnDodge = document.getElementById('btn-dodge');
+    const btnRefillEnergy = document.getElementById('btn-refill-energy');
+    const btnResetArena = document.getElementById('btn-reset-arena');
+    const btnCopyLua = document.getElementById('btn-copy-lua');
+    const copyLuaLabel = document.getElementById('copy-lua-label');
+
+    const infoTitle = document.getElementById('info-title');
+    const infoDesc = document.getElementById('info-desc');
+    const modeBadge = document.getElementById('mode-badge');
+    const zoneReadout = document.getElementById('zone-readout');
+    const koReadout = document.getElementById('ko-readout');
+    const phaseBadge = document.getElementById('phase-badge');
+    const traitBadge = document.getElementById('trait-badge');
+    const resourceBadge = document.getElementById('resource-badge');
+    const primTotalEl = document.getElementById('prim-total');
+    const primBreakdownEl = document.getElementById('prim-breakdown');
+    const timeReadout = document.getElementById('time-readout');
+    const tlWindup = document.getElementById('tl-windup');
+    const tlActive = document.getElementById('tl-active');
+    const tlRecover = document.getElementById('tl-recover');
+    const tlCursor = document.getElementById('tl-cursor');
+
+    // =========================================================================
+    // 2. Genshin Tartaglia Palettes
+    // =========================================================================
+    const PALETTES = {
+      hydro_childe: {
+        id: 'hydro_childe',
+        isFoulLegacy: false,
+        isDelusion: false,
+        ink: '#171521',
+        skin: '#fde3cc',
+        skinShade: '#e8b999',
+        blush: '#ef7f7f',
+        hairDark: '#963b18',
+        hairMid: '#d4672c',
+        hairHi: '#f4a152',
+        brow: '#7c3014',
+        eyeDeep: '#102959',
+        eyeMid: '#215eb8',
+        eyeGlow: '#5cc8fa',
+        maskWhite: '#f4f7fc',
+        maskShade: '#cfd8e8',
+        maskRed: '#c82337',
+        scarfDark: '#6b1322',
+        scarfMid: '#b51f33',
+        scarfHi: '#e03e50',
+        coatDark: '#556075',
+        coatMid: '#919db3',
+        coatHi: '#d8e1ef',
+        shirt: '#222736',
+        pants: '#283042',
+        boot: '#1a1f2d',
+        leather: '#2c2329',
+        goldDark: '#9c7126',
+        goldMid: '#dfb252',
+        goldHi: '#fce59d',
+        visionGlow: '#38bdf8',
+        visionCore: '#e0f2fe',
+        bowBody: '#cbd5e1',
+        bowAccent: '#0284c7',
+        bladeEdge: '#0b4f8a',
+        bladeAura: '#38bdf8',
+        bladeMid: '#22b8f5',
+        bladeCore: '#effaff',
+        slashMain: '#38bdf8',
+        slashCore: '#ffffff',
+        slashEdge: '#0284c7',
+        slashCyan: '#7dd3fc',
+        afterimage: '#38bdf8'
+      },
+      foul_legacy: {
+        id: 'foul_legacy',
+        isFoulLegacy: true,
+        isDelusion: false,
+        ink: '#0d091a',
+        skin: '#201736',
+        skinShade: '#140e24',
+        blush: '#4c1d95',
+        hairDark: '#1c1433',
+        hairMid: '#312354',
+        hairHi: '#62489e',
+        brow: '#4c1d95',
+        eyeDeep: '#5b21b6',
+        eyeMid: '#c084fc',
+        eyeGlow: '#38bdf8',
+        maskWhite: '#261b40',
+        maskShade: '#18112b',
+        maskRed: '#c084fc',
+        scarfDark: '#230d45',
+        scarfMid: '#4c1d95',
+        scarfHi: '#8b5cf6',
+        coatDark: '#19132e',
+        coatMid: '#2e244d',
+        coatHi: '#6c5aa3',
+        shirt: '#120d21',
+        pants: '#171129',
+        boot: '#100b1f',
+        leather: '#1b1429',
+        goldDark: '#6b21a8',
+        goldMid: '#b779f5',
+        goldHi: '#f3e8ff',
+        visionGlow: '#c084fc',
+        visionCore: '#38bdf8',
+        bowBody: '#4c1d95',
+        bowAccent: '#c084fc',
+        bladeEdge: '#3b0764',
+        bladeAura: '#8b5cf6',
+        bladeMid: '#a855f7',
+        bladeCore: '#f5f3ff',
+        slashMain: '#a855f7',
+        slashCore: '#ffffff',
+        slashEdge: '#38bdf8',
+        slashCyan: '#c084fc',
+        afterimage: '#9333ea'
+      },
+      delusion_electro: {
+        id: 'delusion_electro',
+        isFoulLegacy: false,
+        isDelusion: true,
+        ink: '#14111d',
+        skin: '#fde3cc',
+        skinShade: '#e8b999',
+        blush: '#eb7a8d',
+        hairDark: '#963b18',
+        hairMid: '#d4672c',
+        hairHi: '#f4a152',
+        brow: '#7c3014',
+        eyeDeep: '#2e1065',
+        eyeMid: '#7c3aed',
+        eyeGlow: '#c084fc',
+        maskWhite: '#e4e9f5',
+        maskShade: '#bfc8db',
+        maskRed: '#be123c',
+        scarfDark: '#520c20',
+        scarfMid: '#9f1239',
+        scarfHi: '#e11d48',
+        coatDark: '#231e33',
+        coatMid: '#3d3554',
+        coatHi: '#746796',
+        shirt: '#171324',
+        pants: '#1c172b',
+        boot: '#130f1e',
+        leather: '#221a29',
+        goldDark: '#9c7126',
+        goldMid: '#dfb252',
+        goldHi: '#fce59d',
+        visionGlow: '#a855f7',
+        visionCore: '#f3e8ff',
+        bowBody: '#746796',
+        bowAccent: '#e11d48',
+        bladeEdge: '#4c1d95',
+        bladeAura: '#7c3aed',
+        bladeMid: '#a855f7',
+        bladeCore: '#fff1f2',
+        slashMain: '#c084fc',
+        slashCore: '#ffffff',
+        slashEdge: '#e11d48',
+        slashCyan: '#a855f7',
+        afterimage: '#c084fc'
+      }
+    };
+
+    // =========================================================================
+    // 3. Authentic Tartaglia Dual-Stance Move Metadata
+    // =========================================================================
+    const STATE_META = {
+      idle: {
+        title: '待机 Idle · 愚人众自信站姿 (隐武器)',
+        desc: '脱战 2.2 秒后水弓/纯水双刃自动星尘消散，单手叉腰自信微昂，红围巾轻摆；出招瞬间武器凝形！',
+        duration: 2.4, windup: 0, active: 0, recover: 1,
+        trait: '脱战隐武器 / 出招瞬发凝形'
+      },
+      run: {
+        title: '奔跑 Run',
+        desc: '敏捷前倾疾跑，在三层浮空平台间快速抢点与拉扯，近战态手持纯水双刃掠风疾行。',
+        duration: 0.50, windup: 0, active: 1, recover: 0,
+        trait: '高机动抢点 / 游走拉扯'
+      },
+      jump: {
+        title: '跳跃 Jump (支持二段跳)',
+        desc: '轻盈跃上左右高台，支持 S 键下穿高台与空中 Shift 水步闪避返场。',
+        duration: 0.68, windup: 0.15, active: 0.65, recover: 0.20,
+        trait: '跨平台机动 / 返场'
+      },
+      dodge: {
+        title: '闪避 Dodge · 激流闪步',
+        desc: '化作纯水残影高速前冲！自带【无敌帧】并可瞬发取消普攻后摇，空中也可水平返场！(CD 1.1s)',
+        duration: 0.34, windup: 0.08, active: 0.64, recover: 0.28,
+        trait: '无敌帧躲击退 / 取消后摇'
+      },
+      bow_seq: {
+        title: '远程弓 · 断雨 3连 (含徒手甩箭)',
+        desc: '三段截然不同的动作：B1 挺身平射 → B2 低姿垫步速射 → B3 还原原神名场面【徒手甩出断流箭】！中距离骚扰挂印记，不超模！',
+        duration: 1.32, windup: 0.20, active: 0.50, recover: 0.30,
+        trait: '中距骚扰挂断流 (微弱击退防超模)'
+      },
+      b1: {
+        title: '远程普攻 1段 · 挺身速射',
+        desc: '胸前平举水弓快速点射（中短射程），几乎无击退，仅用于骚扰与回能 +8。',
+        duration: 0.36, windup: 0.22, active: 0.38, recover: 0.40,
+        trait: '中距点射 / 极微击退 / 回能 +8'
+      },
+      b2: {
+        title: '远程普攻 2段 · 低姿垫步射',
+        desc: '压低重心向前垫步低射，灵活拉扯身位，命中回能 +10。',
+        duration: 0.40, windup: 0.22, active: 0.38, recover: 0.40,
+        trait: '低姿拉扯 / 极微击退 / 回能 +10'
+      },
+      b3: {
+        title: '远程普攻 3段 · 徒手甩断流箭！',
+        desc: '还原原神公子最不擅长弓术的名场面：干脆收弓、过顶蓄力直接徒手把水箭甩出去！命中必挂 6 秒【断流】印记！',
+        duration: 0.52, windup: 0.28, active: 0.38, recover: 0.34,
+        trait: '徒手甩箭必挂【断流】 / 轻推防超模'
+      },
+      melee_seq: {
+        title: '近战双刃 · 魔王武装 3连 (合体水枪终结)',
+        desc: 'E 切近战态专属连招！双刃高速连斩，第 3 段双刃合体为【超长纯水双头长枪】大范围横扫并引爆断流！',
+        duration: 1.26, windup: 0.18, active: 0.54, recover: 0.28,
+        trait: '双刃快斩 + 合体水长枪横扫引爆断流'
+      },
+      m1: {
+        title: '近战 1段 · 右刃斜斩',
+        desc: '极速纯水右刃斜斩，命中挂断流敌人自动触发【断流·斩】范围水爆！',
+        duration: 0.34, windup: 0.16, active: 0.44, recover: 0.40,
+        trait: '极速起手 / 引爆断流'
+      },
+      m2: {
+        title: '近战 2段 · 左刃反撩',
+        desc: '转身左刃上撩连斩，将目标微抬便于衔接第 3 段合体水长枪横扫！',
+        duration: 0.36, windup: 0.16, active: 0.44, recover: 0.40,
+        trait: '微浮空 / 衔接水长枪'
+      },
+      m3: {
+        title: '近战 3段 · 纯水长枪横扫！',
+        desc: '还原原神公子标志性收尾！双刃瞬间合体为超长纯水双头长枪，大范围水平横扫并引爆强力【断流·斩】！',
+        duration: 0.52, windup: 0.22, active: 0.46, recover: 0.32,
+        trait: '合体水长枪大范围横扫 / 强推人'
+      },
+      stance_switch: {
+        title: '战技 E · 魔王武装·狂澜 (水弓 ↔ 双刃)',
+        desc: '释放纯水爆发震退周围敌人，在【远程水弓】与【近战纯水双刃】之间自由切换！',
+        duration: 0.42, windup: 0.16, active: 0.48, recover: 0.36,
+        trait: '形态切换 + 周身水浪震退 (CD 2.2s)'
+      },
+      burst_bow: {
+        title: '远程大招 Q · 极恶技·魔弹一闪',
+        desc: '弓形态专属大招！跃起拉满纯水魔弹箭，中远距轰炸并挂全体断流，同时【返还 35 能量】，击退低于近战 Q 以防超模。',
+        duration: 0.78, windup: 0.30, active: 0.38, recover: 0.32,
+        trait: '中远距挂断流 + 返还 35 能量'
+      },
+      burst_melee: {
+        title: '近战大招 Q · 极恶技·尽灭水光',
+        desc: '双刃形态专属终结技！双刃合体为巨型纯水长枪，360° 斩裂全场并引爆【断流·爆】，是公子真正的核心推人 KO 手段！',
+        duration: 0.86, windup: 0.28, active: 0.44, recover: 0.28,
+        trait: '核心推人 KO 终结技 + 断流·爆'
+      },
+      hurt: {
+        title: '受击 Hurt',
+        desc: '受到击退时的短暂后仰硬直与闪白反馈。',
+        duration: 0.46, windup: 0.10, active: 0.45, recover: 0.45,
+        trait: '短暂受击硬直'
+      }
+    };
+
+    const SWITCH_CD_MAX = 2.2;
+    const DODGE_CD_MAX = 1.1;
+    const ENERGY_MAX = 100;
+
+    // Multi-platform Arena Layout
+    const PLATFORMS = [
+      { id: 'main', x1: -146, x2: 146, y: 0, thickness: 18, passThrough: false },
+      { id: 'left_high', x1: -172, x2: -82, y: -62, thickness: 10, passThrough: true },
+      { id: 'right_high', x1: 82, x2: 172, y: -62, thickness: 10, passThrough: true }
+    ];
+    const CAPTURE_ZONE = { x1: -44, x2: 44, y: 0 };
+
+    // =========================================================================
+    // 4. Runtime State, Dual-Stance, Riptide Marks & Auto-Hide Weapon
+    // =========================================================================
+    let demoLoop = true;
+    let currentState = 'idle';
+    let stateTime = 0;
+    let stance = 'bow';          // 'bow' | 'melee'
+    let attackComboStep = 0;
+    let comboWindow = 0;
+    let switchCd = 0;
+    let dodgeCd = 0;
+    let invulnTimer = 0;
+    let combatWeaponTimer = 0;   // 脱战 2.2s 自动收武器
+    let weaponAlpha = 0;         // 0=隐藏, 1=显示
+    let energy = 100;
+    let energyWarnTimer = 0;
+    let captureProgress = 0;
+    let koCount = 0;
+    let hitFired = false;
+    let demoStepMask = 0;
+    let prevDemoCycle = -1;
+    let floatPopups = [];
+    let arrows = [];             // { x, y, vx, vy, gravity, facing, isBurst, isRiptide, age, maxAge }
+    let riptideBursts = [];      // { x, y, age, maxAge, size }
+    let lastRenderedHeroPrims = [];
+    let lastTs = performance.now();
+
+    const keys = { left: false, right: false, down: false };
+    const player = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      onGround: true,
+      jumpsLeft: 2,
+      dropTimer: 0
+    };
+
+    function createInitialDummies() {
+      return [
+        {
+          id: 'pyro',
+          spawnX: 74, spawnY: 0,
+          x: 74, y: 0, vx: 0, vy: 0, rot: 0,
+          onGround: true, hitFlash: 0, respawnTimer: 0, riptideTimer: 0,
+          body: '#dc2626', hi: '#fee2e2', crest: '#facc15'
+        },
+        {
+          id: 'electro',
+          spawnX: -122, spawnY: -62,
+          x: -122, y: -62, vx: 0, vy: 0, rot: 0,
+          onGround: true, hitFlash: 0, respawnTimer: 0, riptideTimer: 0,
+          body: '#7c3aed', hi: '#ede9fe', crest: '#facc15'
+        }
+      ];
+    }
+    let dummies = createInitialDummies();
+
+    const HYDRO_MOTES = Array.from({ length: 24 }, (_, i) => ({
+      x: (i * 83 + 17) % LOGICAL_W,
+      y: (i * 51 + 19) % 240,
+      speed: 9 + (i % 4) * 4,
+      size: (i % 3 === 0) ? 2.5 : 1.6,
+      phase: i * 0.9
+    }));
+
+    const deg2rad = (d) => (d * Math.PI) / 180;
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    const smooth = (t) => t * t * (3 - 2 * t);
+
+    function sampleKeys(keyList, u) {
+      if (u <= keyList[0][0]) return { ...keyList[0][1] };
+      if (u >= keyList[keyList.length - 1][0]) return { ...keyList[keyList.length - 1][1] };
+      for (let i = 0; i < keyList.length - 1; i++) {
+        const [t0, a] = keyList[i];
+        const [t1, b] = keyList[i + 1];
+        if (u >= t0 && u <= t1) {
+          const f = smooth((u - t0) / Math.max(1e-5, t1 - t0));
+          const out = {};
+          for (const k of Object.keys(a)) out[k] = lerp(a[k], b[k], f);
+          return out;
+        }
+      }
+      return { ...keyList[0][1] };
+    }
+
+    // =========================================================================
+    // 5. Authentic Tartaglia Skeletal Keyframe Solver (Bow / Daggers / Hydro Polearm)
+    // =========================================================================
+    function getPose(state, t, dur) {
+      const u = clamp01(t / Math.max(0.01, dur));
+      const defaultWeapon = (stance === 'melee') ? 'daggers' : 'bow';
+      const base = {
+        px: 0, py: 0,
+        pelvisRot: 0, torsoRot: 0, headRot: 0, plumeWave: 0,
+        capeA: 12, capeB: 10,
+        backLegA: -10, backKneeA: 10,
+        frontLegA: 10, frontKneeA: -10,
+        backArmA: -22, backForeA: -44, backSwordA: 40,
+        frontArmA: 14, frontForeA: -48, frontSwordA: 40,
+        weaponMode: defaultWeapon, // 'bow' | 'daggers' | 'polearm'
+        bowDraw: 0,                // 0..1 string pull tension for bow shots
+        handArrow: 0,              // 1 when Childe holds a hydro arrow in throwing hand (B3)
+        slashMode: 0,              // 1:M1, 2:M2, 3:M3 polearm sweep, 4:E switch wave, 5:Bow Q flash, 6:Melee Q Havoc Slash, 7:B3 throw streak
+        slashProgress: 0,
+        invulnAura: 0,
+        afterimage: 0,
+        flashWhite: 0,
+        phaseLabel: '循环'
+      };
+
+      // Idle: Confident Harbinger hand-on-hip stance when weapon is hidden; ready stance when active
+      if (state === 'idle') {
+        const w = Math.sin(u * Math.PI * 2);
+        const w2 = Math.cos(u * Math.PI * 2);
+        const wp = clamp01(weaponAlpha);
+        base.py = 1.8 + w * 0.5;
+        base.torsoRot = -1.5 + w * 1.1;
+        base.headRot = 1.5 - w * 0.9;
+        base.plumeWave = w2 * 5.0;
+        base.capeA = 12 + w2 * 4.0;
+        base.capeB = 9 + w * 4.5;
+        base.frontLegA = 11 + w * 0.6;
+        base.frontKneeA = -(11 + w * 0.6);
+        base.backLegA = -(11 + w * 0.6);
+        base.backKneeA = 11 + w * 0.6;
+        if (stance === 'melee') {
+          base.frontArmA = lerp(18 + w * 1.5, 24 + w * 1.5, wp);
+          base.frontForeA = lerp(-54, -22, wp);
+          base.frontSwordA = 56 - w * 1.5;
+          base.backArmA = lerp(-12, -26, wp);
+          base.backForeA = lerp(-24, -46, wp);
+          base.backSwordA = 62;
+        } else {
+          base.frontArmA = lerp(18 + w * 1.5, -24 + w * 1.5, wp);
+          base.frontForeA = lerp(-54, -26, wp);
+          base.frontSwordA = 96;
+          base.backArmA = lerp(-12, 12, wp);
+          base.backForeA = lerp(-24, -32, wp);
+        }
+        base.phaseLabel = wp < 0.1 ? '脱战叉腰待机' : (stance === 'melee' ? '纯水双刃待战' : '冬极水弓待战');
+        return base;
+      }
+
+      if (state === 'run') {
+        const c = u * Math.PI * 2;
+        const s = Math.sin(c), cs = Math.cos(c);
+        base.py = -Math.abs(s) * 4.0 + 1.6;
+        base.pelvisRot = 10 + s * 2.5;
+        base.torsoRot = 16 + cs * 3.0;
+        base.headRot = -12 - cs * 2.0;
+        base.plumeWave = 22 + s * 8;
+        base.capeA = 58 + s * 10;
+        base.capeB = 24 + cs * 10;
+        base.backLegA = -s * 42;
+        base.backKneeA = Math.max(6, cs * 36 + 16);
+        base.frontLegA = s * 42;
+        base.frontKneeA = Math.max(6, -cs * 36 + 16);
+        const wp = clamp01(weaponAlpha);
+        base.frontArmA = lerp(28 - s * 28, 48 + s * 10, wp);
+        base.frontForeA = lerp(-24, 14, wp);
+        base.frontSwordA = stance === 'melee' ? 46 : 86;
+        base.backArmA = lerp(-28 + s * 28, 52 - s * 12, wp);
+        base.backForeA = lerp(-24, 14, wp);
+        base.backSwordA = 50;
+        base.phaseLabel = stance === 'melee' ? '双刃疾跑' : '敏捷疾跑';
+        return base;
+      }
+
+      if (state === 'jump') {
+        const rising = demoLoop ? (u < 0.5) : (player.vy < 0);
+        const arc = demoLoop ? Math.sin(u * Math.PI) : 0;
+        base.py = demoLoop ? (-arc * 36) : 0;
+        base.torsoRot = rising ? 12 : -5;
+        base.headRot = rising ? -8 : 5;
+        base.plumeWave = rising ? 18 : -16;
+        base.capeA = rising ? 58 : -16;
+        base.capeB = rising ? 22 : -14;
+        base.frontLegA = rising ? -30 : 20;
+        base.frontKneeA = rising ? 54 : 24;
+        base.backLegA = rising ? 24 : -18;
+        base.backKneeA = rising ? 30 : 16;
+        base.frontArmA = rising ? 34 : 14;
+        base.frontForeA = 10;
+        base.frontSwordA = 68;
+        base.backArmA = rising ? -46 : -70;
+        base.backForeA = -24;
+        base.backSwordA = 44;
+        base.phaseLabel = rising ? '腾空跃起' : '滞空下落';
+        return base;
+      }
+
+      if (state === 'dodge') {
+        const p = sampleKeys([
+          [0.00, { px: demoLoop ? -22 : 0, py: 4, torsoRot: 22, headRot: -14, frontArmA: 56, frontForeA: 12, frontSwordA: 42, backArmA: 64, backForeA: 10, backSwordA: 38, frontLegA: 26, frontKneeA: 22, backLegA: -34, backKneeA: 20 }],
+          [0.20, { px: demoLoop ? 6 : 0, py: 8.0, torsoRot: 36, headRot: -22, frontArmA: 72, frontForeA: 12, frontSwordA: 38, backArmA: 78, backForeA: 10, backSwordA: 34, frontLegA: 48, frontKneeA: 18, backLegA: -54, backKneeA: 24 }],
+          [0.64, { px: demoLoop ? 44 : 0, py: 7.5, torsoRot: 34, headRot: -20, frontArmA: 68, frontForeA: 12, frontSwordA: 40, backArmA: 74, backForeA: 10, backSwordA: 36, frontLegA: 42, frontKneeA: 18, backLegA: -48, backKneeA: 22 }],
+          [1.00, { px: demoLoop ? 18 : 0, py: 1.8, torsoRot: -1.5, headRot: 1.5, frontArmA: 18, frontForeA: -48, frontSwordA: 56, backArmA: -14, backForeA: -26, backSwordA: 52, frontLegA: 11, frontKneeA: -11, backLegA: -11, backKneeA: 11 }]
+        ], u);
+        Object.assign(base, p);
+        base.capeA = 78; base.capeB = 26; base.plumeWave = 30;
+        const inInvuln = u >= 0.06 && u <= 0.72;
+        base.invulnAura = inInvuln ? 1 : 0;
+        base.afterimage = inInvuln ? 2 : 0;
+        base.phaseLabel = u < 0.08 ? '水步起势' : (inInvuln ? '激流闪步无敌 (i-Frame)' : '急停收势');
+        return base;
+      }
+
+      // Showcase Sequences
+      if (state === 'bow_seq') {
+        if (u < 0.28) return getPose('b1', (u / 0.28) * 0.36, 0.36);
+        if (u < 0.59) return getPose('b2', ((u - 0.28) / 0.31) * 0.40, 0.40);
+        return getPose('b3', ((u - 0.59) / 0.41) * 0.52, 0.52);
+      }
+
+      if (state === 'melee_seq') {
+        if (u < 0.28) return getPose('m1', (u / 0.28) * 0.34, 0.34);
+        if (u < 0.58) return getPose('m2', ((u - 0.28) / 0.30) * 0.36, 0.36);
+        return getPose('m3', ((u - 0.58) / 0.42) * 0.52, 0.52);
+      }
+
+      // -----------------------------------------------------------------------
+      // RANGED BOW MOVES (B1 Upright Level Shot / B2 Low Crouch Step Shot / B3 Iconic Hand-Throw!)
+      // -----------------------------------------------------------------------
+      if (state === 'b1') {
+        const p = sampleKeys([
+          [0.00, { py: 1.5, torsoRot: 4, headRot: -3, frontArmA: -78, frontForeA: -4, frontSwordA: 82, backArmA: -62, backForeA: -44, frontLegA: 14, backLegA: -16 }],
+          [0.26, { py: 2.0, torsoRot: 6, headRot: -4, frontArmA: -76, frontForeA: -4, frontSwordA: 80, backArmA: 34, backForeA: -102, frontLegA: 18, backLegA: -20 }],
+          [0.48, { py: 1.5, torsoRot: 2, headRot: -2, frontArmA: -82, frontForeA: -2, frontSwordA: 84, backArmA: 54, backForeA: -56, frontLegA: 16, backLegA: -18 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: -30, frontForeA: -26, frontSwordA: 92, backArmA: 10, backForeA: -30, frontLegA: 12, backLegA: -12 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'bow';
+        base.bowDraw = u < 0.28 ? smooth(u / 0.28) : (u < 0.42 ? 1 - (u - 0.28) / 0.14 : 0);
+        base.capeA = 24; base.plumeWave = 8;
+        base.phaseLabel = u < 0.28 ? 'B1 胸前拉弓' : 'B1 平射速箭';
+        return base;
+      }
+
+      if (state === 'b2') {
+        const p = sampleKeys([
+          [0.00, { px: 0, py: 4.0, torsoRot: 16, headRot: -10, frontArmA: -86, frontForeA: -4, frontSwordA: 74, backArmA: -40, backForeA: -60, frontLegA: 28, frontKneeA: -28, backLegA: -30, backKneeA: 30 }],
+          [0.26, { px: demoLoop ? 8 : 0, py: 6.5, torsoRot: 24, headRot: -16, frontArmA: -94, frontForeA: -4, frontSwordA: 74, backArmA: 48, backForeA: -112, frontLegA: 42, frontKneeA: -44, backLegA: -44, backKneeA: 46 }],
+          [0.52, { px: demoLoop ? 12 : 0, py: 5.5, torsoRot: 20, headRot: -14, frontArmA: -96, frontForeA: -2, frontSwordA: 78, backArmA: 68, backForeA: -48, frontLegA: 38, frontKneeA: -38, backLegA: -40, backKneeA: 40 }],
+          [1.00, { px: demoLoop ? 4 : 0, py: 1.8, torsoRot: 2, headRot: -2, frontArmA: -30, frontForeA: -26, frontSwordA: 92, backArmA: 10, backForeA: -30, frontLegA: 12, frontKneeA: -12, backLegA: -12, backKneeA: 12 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'bow';
+        base.bowDraw = u < 0.28 ? smooth(u / 0.28) : (u < 0.44 ? 1 - (u - 0.28) / 0.16 : 0);
+        base.capeA = 50; base.plumeWave = 18;
+        base.phaseLabel = u < 0.28 ? 'B2 低姿垫步' : 'B2 贴地速射';
+        return base;
+      }
+
+      if (state === 'b3') {
+        const p = sampleKeys([
+          [0.00, { py: 2.0, torsoRot: -10, headRot: 6, frontArmA: 32, frontForeA: -18, frontSwordA: 76, backArmA: -126, backForeA: -30, frontLegA: 14, backLegA: -18 }],
+          [0.30, { py: 0.5, torsoRot: -22, headRot: 12, frontArmA: 46, frontForeA: -12, frontSwordA: 64, backArmA: -168, backForeA: -22, frontLegA: -8, backLegA: -24 }],
+          [0.50, { py: 3.0, torsoRot: 26, headRot: -14, frontArmA: 56, frontForeA: 6, frontSwordA: 54, backArmA: -56, backForeA: 8, frontLegA: 36, backLegA: -42 }],
+          [0.74, { py: 2.5, torsoRot: 20, headRot: -10, frontArmA: 48, frontForeA: 2, frontSwordA: 60, backArmA: -44, backForeA: 10, frontLegA: 28, backLegA: -32 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: -30, frontForeA: -26, frontSwordA: 92, backArmA: 10, backForeA: -30, frontLegA: 12, backLegA: -12 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'bow';
+        base.bowDraw = 0;
+        base.handArrow = u < 0.36 ? 1 : 0;
+        base.capeA = u < 0.34 ? 18 : 60;
+        base.plumeWave = u < 0.34 ? -8 : 22;
+        if (u >= 0.34 && u <= 0.72) { base.slashMode = 7; base.slashProgress = (u - 0.34) / 0.38; }
+        base.phaseLabel = u < 0.34 ? 'B3 收弓·过顶蓄力' : 'B3 徒手甩出断流箭！';
+        return base;
+      }
+
+      // Ranged Burst Q: Flash of Havoc (魔弹一闪)
+      if (state === 'burst_bow') {
+        const p = sampleKeys([
+          [0.00, { py: 2, torsoRot: 4, headRot: -2, frontArmA: -78, frontForeA: -4, frontSwordA: 82, backArmA: -36, backForeA: -76, frontLegA: 18, backLegA: -22 }],
+          [0.34, { py: -9, torsoRot: 8, headRot: -6, frontArmA: -82, frontForeA: -2, frontSwordA: 78, backArmA: 52, backForeA: -116, frontLegA: -16, backLegA: 20 }],
+          [0.54, { py: 3, torsoRot: -6, headRot: 4, frontArmA: -88, frontForeA: 0, frontSwordA: 92, backArmA: 72, backForeA: -38, frontLegA: 28, backLegA: -34 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: -30, frontForeA: -26, frontSwordA: 92, backArmA: 10, backForeA: -30, frontLegA: 12, backLegA: -12 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'bow';
+        base.bowDraw = u < 0.38 ? smooth(u / 0.38) : (u < 0.50 ? 1 - (u - 0.38) / 0.12 : 0);
+        base.invulnAura = u <= 0.68 ? 1 : 0;
+        base.capeA = 62; base.plumeWave = 24;
+        if (u >= 0.36 && u <= 0.78) { base.slashMode = 5; base.slashProgress = (u - 0.36) / 0.42; }
+        base.phaseLabel = u < 0.38 ? '极恶技·拉满水魔弹' : '魔弹一闪轰射！';
+        return base;
+      }
+
+      // -----------------------------------------------------------------------
+      // MELEE HYDRO DAGGERS + COMBINED HYDRO POLEARM MOVES (M1 / M2 / M3 / E / Q)
+      // -----------------------------------------------------------------------
+      if (state === 'm1') {
+        const p = sampleKeys([
+          [0.00, { py: 2, torsoRot: -14, headRot: 8, frontArmA: -120, frontForeA: -32, frontSwordA: -26, backArmA: 32, backForeA: 12, backSwordA: 48, frontLegA: 18, backLegA: -22 }],
+          [0.30, { py: 0, torsoRot: 22, headRot: -12, frontArmA: 52, frontForeA: 8, frontSwordA: 28, backArmA: 42, backForeA: 10, backSwordA: 46, frontLegA: 30, backLegA: -36 }],
+          [0.64, { py: 1, torsoRot: 16, headRot: -8, frontArmA: 68, frontForeA: 10, frontSwordA: 34, backArmA: -34, backForeA: -20, backSwordA: 22, frontLegA: 22, backLegA: -26 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: 24, frontForeA: -22, frontSwordA: 56, backArmA: -26, backForeA: -46, backSwordA: 62, frontLegA: 11, backLegA: -11 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'daggers';
+        base.capeA = 44; base.plumeWave = 14;
+        if (u >= 0.16 && u <= 0.68) { base.slashMode = 1; base.slashProgress = (u - 0.16) / 0.52; }
+        base.phaseLabel = u < 0.18 ? '水刃起手' : 'M1 右刃斜斩';
+        return base;
+      }
+
+      if (state === 'm2') {
+        const p = sampleKeys([
+          [0.00, { py: 3, torsoRot: 16, headRot: -10, frontArmA: 62, frontForeA: 12, frontSwordA: 36, backArmA: 54, backForeA: 22, backSwordA: 62, frontLegA: 20, backLegA: -24 }],
+          [0.34, { py: -2, torsoRot: -14, headRot: 8, frontArmA: 46, frontForeA: 8, frontSwordA: 44, backArmA: -132, backForeA: -18, backSwordA: -18, frontLegA: 28, backLegA: -34 }],
+          [0.66, { py: 1, torsoRot: -6, headRot: 4, frontArmA: -76, frontForeA: -24, frontSwordA: -20, backArmA: -136, backForeA: -14, backSwordA: -14, frontLegA: 20, backLegA: -22 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: 24, frontForeA: -22, frontSwordA: 56, backArmA: -26, backForeA: -46, backSwordA: 62, frontLegA: 11, backLegA: -11 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'daggers';
+        base.capeA = 48; base.plumeWave = 16;
+        if (u >= 0.16 && u <= 0.68) { base.slashMode = 2; base.slashProgress = (u - 0.16) / 0.52; }
+        base.phaseLabel = u < 0.18 ? '旋身蓄刃' : 'M2 左刃反撩';
+        return base;
+      }
+
+      if (state === 'm3') {
+        // Iconic Genshin Childe Finisher: Twin daggers fuse into LONG DOUBLE-HEADED HYDRO POLEARM!
+        const p = sampleKeys([
+          [0.00, { py: 3, torsoRot: -18, headRot: 10, frontArmA: -116, frontForeA: -24, frontSwordA: 72, backArmA: -62, backForeA: -34, frontLegA: 18, backLegA: -24 }],
+          [0.36, { py: 2, torsoRot: 28, headRot: -16, frontArmA: -86, frontForeA: 0, frontSwordA: 86, backArmA: 44, backForeA: -18, frontLegA: 36, backLegA: -44 }],
+          [0.70, { py: 2, torsoRot: 22, headRot: -12, frontArmA: -76, frontForeA: 4, frontSwordA: 88, backArmA: 36, backForeA: -20, frontLegA: 30, backLegA: -36 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: 24, frontForeA: -22, frontSwordA: 56, backArmA: -26, backForeA: -46, backSwordA: 62, frontLegA: 11, backLegA: -11 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'polearm';
+        base.capeA = 64; base.plumeWave = 24;
+        if (u >= 0.22 && u <= 0.76) { base.slashMode = 3; base.slashProgress = (u - 0.22) / 0.54; }
+        base.phaseLabel = u < 0.22 ? '双刃合体·水长枪' : 'M3 水长枪横扫引爆断流！';
+        return base;
+      }
+
+      // E: Foul Legacy: Raging Tide (形态切换水浪爆开)
+      if (state === 'stance_switch') {
+        const p = sampleKeys([
+          [0.00, { py: 3, torsoRot: 8, headRot: -6, frontArmA: -32, frontForeA: -52, frontSwordA: 64, backArmA: -26, backForeA: -58, backSwordA: 64, frontLegA: 16, backLegA: -18 }],
+          [0.34, { py: -2, torsoRot: -12, headRot: 6, frontArmA: 66, frontForeA: 6, frontSwordA: 56, backArmA: -110, backForeA: -6, backSwordA: 72, frontLegA: 28, backLegA: -32 }],
+          [0.72, { py: 1, torsoRot: -4, headRot: 2, frontArmA: 44, frontForeA: -8, frontSwordA: 56, backArmA: -68, backForeA: -24, backSwordA: 60, frontLegA: 18, backLegA: -20 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: 24, frontForeA: -22, frontSwordA: 56, backArmA: -26, backForeA: -46, backSwordA: 62, frontLegA: 11, backLegA: -11 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = demoLoop ? 'daggers' : (stance === 'melee' ? 'daggers' : 'bow');
+        base.capeA = 62; base.plumeWave = 22;
+        if (u >= 0.16 && u <= 0.76) { base.slashMode = 4; base.slashProgress = (u - 0.16) / 0.60; }
+        base.phaseLabel = u < 0.24 ? '凝聚水刃' : '魔王武装·狂澜切换！';
+        return base;
+      }
+
+      // Melee Burst Q: Havoc: Obliteration (尽灭水光 — 巨型纯水长枪 360° 全场斩裂!)
+      if (state === 'burst_melee') {
+        const p = sampleKeys([
+          [0.00, { py: 2, torsoRot: -8, headRot: 4, frontArmA: -74, frontForeA: -32, frontSwordA: 16, backArmA: -62, backForeA: -36, frontLegA: 14, backLegA: -16 }],
+          [0.28, { py: 4, torsoRot: -24, headRot: 12, frontArmA: -146, frontForeA: -14, frontSwordA: -18, backArmA: -124, backForeA: -18, frontLegA: 20, backLegA: -24 }],
+          [0.48, { py: 1, torsoRot: 32, headRot: -18, frontArmA: -84, frontForeA: 0, frontSwordA: 86, backArmA: 50, backForeA: -14, frontLegA: 38, backLegA: -46 }],
+          [0.78, { py: 2, torsoRot: 24, headRot: -12, frontArmA: -74, frontForeA: 4, frontSwordA: 88, backArmA: 40, backForeA: -18, frontLegA: 30, backLegA: -36 }],
+          [1.00, { py: 1.8, torsoRot: 0, headRot: 0, frontArmA: 24, frontForeA: -22, frontSwordA: 56, backArmA: -26, backForeA: -46, backSwordA: 62, frontLegA: 11, backLegA: -11 }]
+        ], u);
+        Object.assign(base, p);
+        base.weaponMode = 'polearm';
+        base.invulnAura = u <= 0.72 ? 1 : 0;
+        base.capeA = u < 0.34 ? 22 : 76;
+        base.plumeWave = u < 0.34 ? 10 : 30;
+        if (u >= 0.34 && u <= 0.86) { base.slashMode = 6; base.slashProgress = (u - 0.34) / 0.52; }
+        base.phaseLabel = u < 0.32 ? '合体巨型纯水长枪' : '尽灭水光·全场断流爆！';
+        return base;
+      }
+
+      if (state === 'hurt') {
+        const p = sampleKeys([
+          [0.00, { py: 0, torsoRot: -10, headRot: 10, frontArmA: 10, frontSwordA: 40, backArmA: -40, backSwordA: 10, frontLegA: 14, backLegA: -14, flashWhite: 0 }],
+          [0.18, { py: -3, torsoRot: -26, headRot: 20, frontArmA: -48, frontForeA: -18, frontSwordA: -24, backArmA: 56, backForeA: 16, backSwordA: 46, frontLegA: 26, backLegA: -30, flashWhite: 0.85 }],
+          [0.55, { py: 2, torsoRot: -18, headRot: 14, frontArmA: -26, frontForeA: -12, frontSwordA: 10, backArmA: 36, backForeA: 10, backSwordA: 42, frontLegA: 20, backLegA: -22, flashWhite: 0.15 }],
+          [1.00, { py: 1.8, torsoRot: -1.5, headRot: 1.5, frontArmA: 18, frontForeA: -48, frontSwordA: 56, backArmA: -14, backForeA: -26, backSwordA: 52, frontLegA: 11, backLegA: -11, flashWhite: 0 }]
+        ], u);
+        Object.assign(base, p);
+        base.capeA = -16; base.plumeWave = -12;
+        base.phaseLabel = u < 0.24 ? '受击闪白' : '恢复架势';
+        return base;
+      }
+
+      return base;
+    }
+
+    // =========================================================================
+    // 6. Miliastra Wonderland Primitive Hierarchy Builder (100001 / 100002)
+    // =========================================================================
+    function childFrame(parent, dx, dy, dRotDeg) {
+      const rad = deg2rad(parent.rot);
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      return {
+        x: parent.x + dx * cos - dy * sin,
+        y: parent.y + dx * sin + dy * cos,
+        rot: parent.rot + dRotDeg
+      };
+    }
+
+    function addPrim(list, frame, type, cx, cy, w, h, rotDeg, color, alpha = 1, tag = 'body') {
+      const rad = deg2rad(frame.rot);
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      list.push({
+        type,
+        id: PRIM_ASSET_ID[type] || 100001,
+        x: frame.x + cx * cos - cy * sin,
+        y: frame.y + cx * sin + cy * cos,
+        w,
+        h,
+        rot: frame.rot + rotDeg,
+        color,
+        alpha,
+        tag
+      });
+    }
+
+    function addRiptideStar(list, frame, cx, cy, size, rotDeg, outerCol, coreCol, alpha) {
+      addPrim(list, frame, 'rect', cx, cy, size, size * 0.26, rotDeg, outerCol, alpha, 'fx');
+      addPrim(list, frame, 'rect', cx, cy, size * 0.26, size, rotDeg, outerCol, alpha, 'fx');
+      addPrim(list, frame, 'rect', cx, cy, size * 0.42, size * 0.42, rotDeg + 45, coreCol, alpha, 'fx');
+    }
+
+    /**
+     * Weapon 1: Compact Chibi Polar Star Hydro Recurve Bow (比例收紧并前推，彻底远离面部不穿模!)
+     */
+    function addHydroBow(list, handFrame, pal, drawRatio, alphaMul = 1) {
+      if (alphaMul <= 0.02) return;
+      const a = clamp01(alphaMul);
+
+      addPrim(list, handFrame, 'rect', 8.0, -7.8, 4.2, 12.6, -24, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 8.0, -7.8, 2.5, 10.6, -24, pal.bowBody, a);
+      addPrim(list, handFrame, 'rect', 4.8, -14.8, 3.8, 7.2, -46, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 4.8, -14.8, 2.2, 5.4, -46, pal.bowAccent, a);
+
+      addPrim(list, handFrame, 'rect', 8.0, 7.8, 4.2, 12.6, 24, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 8.0, 7.8, 2.5, 10.6, 24, pal.bowBody, a);
+      addPrim(list, handFrame, 'rect', 4.8, 14.8, 3.8, 7.2, 46, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 4.8, 14.8, 2.2, 5.4, 46, pal.bowAccent, a);
+
+      addPrim(list, handFrame, 'rect', 9.2, 0, 4.8, 8.2, 0, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 9.2, 0, 3.0, 6.4, 0, pal.goldMid, a);
+      addPrim(list, handFrame, 'rect', 10.0, 0, 3.0, 3.0, 45, pal.bladeCore, a);
+
+      const pullX = 2.6 - drawRatio * 10.5;
+      const strAng = drawRatio * 26;
+      addPrim(list, handFrame, 'rect', (pullX + 2.6) * 0.5, -7.6, 1.4, 16.0, strAng, pal.bladeCore, 0.85 * a, 'fx');
+      addPrim(list, handFrame, 'rect', (pullX + 2.6) * 0.5, 7.6, 1.4, 16.0, -strAng, pal.bladeCore, 0.85 * a, 'fx');
+
+      if (drawRatio > 0.08) {
+        const ax = pullX + 12.5;
+        addPrim(list, handFrame, 'rect', ax, 0, 22, 4.0, 0, pal.bladeAura, 0.45 * a, 'fx');
+        addPrim(list, handFrame, 'rect', ax, 0, 20, 2.0, 0, pal.bladeCore, 0.96 * a, 'fx');
+        addPrim(list, handFrame, 'rect', ax + 10.5, 0, 4.2, 4.2, 45, pal.bladeMid, 0.95 * a, 'fx');
+      }
+
+      if (a > 0.04 && a < 0.96) {
+        const dis = Math.sin(a * Math.PI);
+        addPrim(list, handFrame, 'rect', 7, -10, 3.8, 3.8, 45, pal.bladeCore, dis * 0.95, 'fx');
+        addPrim(list, handFrame, 'rect', 7, 10, 3.8, 3.8, 45, pal.bladeAura, dis * 0.90, 'fx');
+      }
+    }
+
+    /**
+     * Weapon 2: Broad Gently Curved Hydro Twin Blade (宽厚微弯纯水双刃，无细尖刺)
+     */
+    function addHydroBlade(list, handFrame, pal, scale = 1.0, alphaMul = 1) {
+      if (alphaMul <= 0.02) return;
+      const a = clamp01(alphaMul);
+      const s = scale;
+      addPrim(list, handFrame, 'rect', 19 * s, 0.3 * s, 32 * s, 10.8 * s, 0, pal.bladeAura, 0.28 * a, 'fx');
+      addPrim(list, handFrame, 'rect', 14.2 * s, 0, 18.8 * s, 7.4 * s, 0, pal.bladeEdge, a);
+      addPrim(list, handFrame, 'rect', 14.0 * s, 0, 16.8 * s, 5.2 * s, 0, pal.bladeMid, a);
+      addPrim(list, handFrame, 'rect', 14.2 * s, -0.7 * s, 15.6 * s, 2.3 * s, 0, pal.bladeCore, 0.95 * a);
+      addPrim(list, handFrame, 'rect', 27.6 * s, -1.6 * s, 13.6 * s, 6.2 * s, -12, pal.bladeEdge, a);
+      addPrim(list, handFrame, 'rect', 27.4 * s, -1.6 * s, 11.6 * s, 4.2 * s, -12, pal.bladeMid, a);
+      addPrim(list, handFrame, 'rect', 27.6 * s, -2.1 * s, 10.6 * s, 2.0 * s, -12, pal.bladeCore, 0.96 * a);
+      addPrim(list, handFrame, 'rect', 3.4 * s, 0, 4.6 * s, 11.4 * s, 0, pal.ink, a);
+      addPrim(list, handFrame, 'rect', 3.4 * s, 0, 2.8 * s, 9.2 * s, 0, pal.bladeCore, a);
+      addPrim(list, handFrame, 'rect', 3.8 * s, 0, 2.6 * s, 5.2 * s, 0, pal.bladeMid, a);
+      addPrim(list, handFrame, 'rect', -4.8 * s, 0, 10.4 * s, 3.6 * s, 0, pal.ink, a);
+      addPrim(list, handFrame, 'rect', -4.8 * s, 0, 8.6 * s, 2.0 * s, 0, pal.leather, a);
+      addPrim(list, handFrame, 'rect', -9.4 * s, 0, 2.6 * s, 3.2 * s, 0, pal.goldMid, a);
+    }
+
+    /**
+     * Weapon 3: Combined Double-Headed Hydro Polearm (M3 & Melee Q 招牌双刃合体纯水长枪!)
+     */
+    function addHydroPolearm(list, handFrame, pal, giantMode = false, alphaMul = 1) {
+      if (alphaMul <= 0.02) return;
+      const a = clamp01(alphaMul);
+      const len = giantMode ? 1.45 : 1.0;
+
+      // Long glowing hydro shaft extending both forward & backward from grip
+      addPrim(list, handFrame, 'rect', 12 * len, 0, 74 * len, 8.8, 0, pal.bladeAura, 0.34 * a, 'fx');
+      addPrim(list, handFrame, 'rect', 12 * len, 0, 68 * len, 4.8, 0, pal.bladeEdge, a);
+      addPrim(list, handFrame, 'rect', 12 * len, 0, 66 * len, 2.4, 0, pal.bladeCore, 0.96 * a);
+
+      // Front broad flat-beveled hydro halberd blade head
+      addPrim(list, handFrame, 'rect', 48 * len, 0, 22 * len, 11.4, 0, pal.bladeEdge, a);
+      addPrim(list, handFrame, 'rect', 48 * len, 0, 19 * len, 8.2, 0, pal.bladeMid, a);
+      addPrim(list, handFrame, 'rect', 49 * len, -1.2, 17 * len, 3.4, 0, pal.bladeCore, 0.98 * a);
+      addPrim(list, handFrame, 'rect', 36 * len, 0, 5.2, 15.0, 0, pal.bladeCore, 0.92 * a);
+
+      // Rear counter-blade head (double-headed water lance!)
+      addPrim(list, handFrame, 'rect', -24 * len, 0, 15 * len, 8.8, 0, pal.bladeEdge, a);
+      addPrim(list, handFrame, 'rect', -24 * len, 0, 12.5 * len, 6.0, 0, pal.bladeMid, a);
+      addPrim(list, handFrame, 'rect', -24 * len, -0.8, 11 * len, 2.4, 0, pal.bladeCore, 0.95 * a);
+    }
+
+    /**
+     * Crisp Graphic Block-Style Chibi Tartaglia (零空隙骨骼 + 俏皮碎刘海 + 愚人众面具 + 飘动红围巾)
+     */
+    function buildCharacterPrims(pose, pal) {
+      const p = [];
+      const root = { x: pose.px, y: pose.py, rot: 0 };
+      const pelvis = childFrame(root, 0, -28, pose.pelvisRot);
+      const torso = childFrame(pelvis, 0, -3.5, pose.torsoRot);
+      const head = childFrame(torso, 1, -20.2, pose.headRot);
+      const isGiantPolearm = (currentState === 'burst_melee');
+
+      // 1. Flowing Red Harbinger Scarf
+      const scarfTop = childFrame(torso, -7, -17.5, pose.capeA);
+      const scarfBot = childFrame(scarfTop, 0, 18.5, pose.capeB);
+      addPrim(p, scarfTop, 'rect', -2, 9.5, 13.5, 22.5, 9, pal.ink);
+      addPrim(p, scarfTop, 'rect', -2, 9.5, 10.6, 19.8, 9, pal.scarfDark);
+      addPrim(p, scarfTop, 'rect', -0.2, 9.5, 4.6, 18.5, 9, pal.scarfMid);
+      addPrim(p, scarfBot, 'rect', -3.2, 10.0, 15.0, 21.0, 6, pal.ink);
+      addPrim(p, scarfBot, 'rect', -3.2, 10.0, 12.0, 18.2, 6, pal.scarfMid);
+      addPrim(p, scarfBot, 'rect', -1.2, 9.5, 4.2, 16.5, 6, pal.scarfHi);
+      addPrim(p, scarfBot, 'rect', -3.6, 16.4, 11.4, 2.2, 6, pal.goldMid);
+      addPrim(p, scarfBot, 'rect', -3.2, 10.8, 3.8, 3.8, 51, pal.goldHi);
+
+      // 2. Back Arm + Secondary Dagger / Hand-Thrown Arrow (B3)
+      const bSh = childFrame(torso, 5.2, -17.0, pose.backArmA);
+      const bEl = childFrame(bSh, 0, 9.5, pose.backForeA);
+      const bHand = childFrame(bEl, 0, 8.5, pose.backSwordA);
+      addPrim(p, bSh, 'rect', 0.2, 4.2, 9.4, 12.6, 0, pal.ink);
+      addPrim(p, bSh, 'rect', 0.2, 4.2, 7.0, 10.4, 0, pal.coatDark);
+      addPrim(p, bEl, 'rect', 0, 4.0, 7.8, 12.0, 0, pal.ink);
+      addPrim(p, bEl, 'rect', 0, 4.0, 5.6, 9.8, 0, pal.shirt);
+      addPrim(p, bEl, 'rect', 0, 6.8, 5.8, 2.0, 0, pal.goldDark);
+      if (pose.weaponMode === 'daggers' && weaponAlpha > 0.02) {
+        addHydroBlade(p, bHand, pal, 0.94, weaponAlpha);
+      } else if (pose.handArrow > 0 && weaponAlpha > 0.02) {
+        addPrim(p, bHand, 'rect', 6, 0, 24, 5.2, 0, pal.bladeAura, 0.50 * weaponAlpha, 'fx');
+        addPrim(p, bHand, 'rect', 6, 0, 22, 2.6, 0, pal.bladeCore, 0.98 * weaponAlpha, 'fx');
+        addPrim(p, bHand, 'rect', 17, 0, 5.2, 5.2, 45, pal.bladeMid, 0.96 * weaponAlpha, 'fx');
+      }
+      addPrim(p, bHand, 'rect', (pose.weaponMode === 'daggers' && weaponAlpha > 0.02) ? -2.6 : 0, 0, 6.2, 5.6, 0, pal.ink);
+      addPrim(p, bHand, 'rect', (pose.weaponMode === 'daggers' && weaponAlpha > 0.02) ? -2.6 : 0, 0, 4.2, 3.6, 0, pal.shirt);
+
+      // 3. Back Leg + Boot
+      const bHip = childFrame(pelvis, 2.4, 3.5, pose.backLegA);
+      const bKnee = childFrame(bHip, 0, 11, pose.backKneeA);
+      addPrim(p, bHip, 'rect', 0, 5.5, 9.6, 14.4, 0, pal.ink);
+      addPrim(p, bHip, 'rect', 0, 5.5, 7.4, 12.2, 0, pal.pants);
+      addPrim(p, bKnee, 'rect', 0, 5.8, 9.2, 13.2, 0, pal.ink);
+      addPrim(p, bKnee, 'rect', 0, 5.8, 7.0, 11.0, 0, pal.boot);
+      addPrim(p, bKnee, 'rect', 0, 2.2, 7.2, 2.0, 0, pal.scarfDark);
+      addPrim(p, bKnee, 'rect', 2.2, 12.2, 11.6, 5.8, 0, pal.ink);
+      addPrim(p, bKnee, 'rect', 2.2, 12.2, 9.4, 3.8, 0, pal.boot);
+
+      // 4. Front Leg + Red-Trimmed Tall Combat Boot
+      const fHip = childFrame(pelvis, -2.4, 3.5, pose.frontLegA);
+      const fKnee = childFrame(fHip, 0, 11, pose.frontKneeA);
+      addPrim(p, fHip, 'rect', 0, 5.5, 10.0, 14.4, 0, pal.ink);
+      addPrim(p, fHip, 'rect', 0, 5.5, 7.8, 12.2, 0, pal.pants);
+      addPrim(p, fHip, 'rect', 2.2, 5.5, 1.8, 11.4, 0, pal.coatMid);
+      addPrim(p, fKnee, 'rect', 0, 5.8, 9.6, 13.2, 0, pal.ink);
+      addPrim(p, fKnee, 'rect', 0, 5.8, 7.4, 11.0, 0, pal.boot);
+      addPrim(p, fKnee, 'rect', 0, 1.8, 7.6, 2.2, 0, pal.scarfMid);
+      addPrim(p, fKnee, 'rect', 1.5, 5.6, 7.4, 1.8, 0, pal.coatMid);
+      addPrim(p, fKnee, 'rect', 2.4, 12.2, 12.6, 6.0, 0, pal.ink);
+      addPrim(p, fKnee, 'rect', 2.4, 12.2, 10.2, 4.0, 0, pal.boot);
+      addPrim(p, fKnee, 'rect', 6.4, 11.8, 3.8, 2.6, -12, pal.coatMid);
+
+      // 5. Pelvis, Coat Tails, Leather Belt & Glowing Hydro Vision
+      addPrim(p, pelvis, 'rect', 0, 2.8, 22.8, 11.6, 0, pal.ink);
+      addPrim(p, pelvis, 'rect', 0, 2.8, 19.8, 9.0, 0, pal.pants);
+      addPrim(p, pelvis, 'rect', -6.8, 5.4, 10.6, 12.0, 12, pal.ink);
+      addPrim(p, pelvis, 'rect', -6.8, 5.4, 8.2, 9.6, 12, pal.coatDark);
+      addPrim(p, pelvis, 'rect', -6.4, 8.8, 8.0, 2.0, 12, pal.scarfMid);
+      addPrim(p, pelvis, 'rect', 6.8, 4.8, 9.8, 10.8, -12, pal.ink);
+      addPrim(p, pelvis, 'rect', 6.8, 4.8, 7.4, 8.6, -12, pal.coatMid);
+      addPrim(p, pelvis, 'rect', 0, -1.2, 24.0, 5.2, 0, pal.ink);
+      addPrim(p, pelvis, 'rect', 0, -1.2, 21.4, 3.0, 0, pal.leather);
+      addPrim(p, pelvis, 'rect', 1.8, -1.2, 4.8, 4.2, 0, pal.goldMid);
+      addPrim(p, pelvis, 'ellipse', 8.0, 1.2, 8.4, 8.4, 0, pal.ink);
+      addPrim(p, pelvis, 'ellipse', 8.0, 1.2, 6.8, 6.8, 0, pal.goldHi);
+      addPrim(p, pelvis, 'ellipse', 8.0, 1.2, 4.6, 4.6, 0, pal.visionGlow);
+      addPrim(p, pelvis, 'ellipse', 7.3, 0.5, 1.8, 1.8, 0, pal.visionCore);
+
+      // 6. Upper Body: Snezhnaya Jacket, Diagonal Strap, Exposed Waist & Neck Bridge
+      addPrim(p, torso, 'rect', 0, -10.2, 24.0, 24.0, 0, pal.ink);
+      addPrim(p, torso, 'rect', 0, -10.2, 21.0, 21.2, 0, pal.shirt);
+      if (!pal.isFoulLegacy) {
+        addPrim(p, torso, 'rect', 6.0, -4.6, 5.2, 5.4, 0, pal.skin);
+        addPrim(p, torso, 'rect', 4.4, -4.6, 2.0, 5.4, 0, pal.skinShade);
+      }
+      addPrim(p, torso, 'rect', -6.2, -13.0, 9.6, 15.8, 2, pal.coatMid);
+      addPrim(p, torso, 'rect', -8.4, -13.0, 4.0, 14.8, 2, pal.coatDark);
+      addPrim(p, torso, 'rect', 6.6, -14.2, 8.4, 12.6, -2, pal.coatMid);
+      addPrim(p, torso, 'rect', 8.8, -14.4, 3.6, 11.4, -2, pal.coatHi);
+      addPrim(p, torso, 'rect', 0.2, -12.6, 21.5, 3.6, -26, pal.ink);
+      addPrim(p, torso, 'rect', 0.2, -12.6, 20.0, 2.2, -26, pal.leather);
+      addPrim(p, torso, 'rect', 3.4, -14.2, 3.4, 3.4, -26, pal.coatHi);
+      addPrim(p, torso, 'ellipse', 1.6, -15.4, 2.4, 2.4, 0, pal.goldHi);
+      addPrim(p, torso, 'ellipse', 1.4, -10.2, 2.4, 2.4, 0, pal.goldMid);
+      addPrim(p, torso, 'rect', 0.8, -23.0, 11.4, 8.2, 0, pal.ink);
+      addPrim(p, torso, 'rect', 0.8, -23.0, 8.6, 6.2, 0, pal.skinShade);
+      addPrim(p, torso, 'rect', 0.4, -20.2, 20.2, 6.4, 0, pal.ink);
+      addPrim(p, torso, 'rect', 0.4, -20.2, 17.6, 4.2, 0, pal.scarfMid);
+      addPrim(p, torso, 'rect', 1.4, -21.2, 13.0, 1.6, 0, pal.scarfHi);
+
+      // 7. Childe Head: Playful Messy Short Curls + Fatui Mask + Red Earring
+      const hw = pose.plumeWave;
+      addPrim(p, head, 'rect', -9.8, -14.8, 12.2, 18.6, 12 + hw * 0.16, pal.ink);
+      addPrim(p, head, 'rect', -9.8, -14.8, 9.6, 16.0, 12 + hw * 0.16, pal.hairDark);
+      addPrim(p, head, 'rect', -12.6, -19.4, 8.4, 7.0, -18 + hw * 0.28, pal.ink);
+      addPrim(p, head, 'rect', -12.6, -19.4, 6.2, 4.8, -18 + hw * 0.28, pal.hairMid);
+      addPrim(p, head, 'rect', -12.8, -10.2, 8.6, 7.6, 22 + hw * 0.24, pal.ink);
+      addPrim(p, head, 'rect', -12.8, -10.2, 6.4, 5.4, 22 + hw * 0.24, pal.hairMid);
+
+      addPrim(p, head, 'rect', 1.2, -14.8, 24.4, 23.0, -2, pal.ink);
+      addPrim(p, head, 'rect', 1.4, -14.8, 21.2, 19.8, -2, pal.skin);
+      addPrim(p, head, 'rect', -5.4, -14.2, 7.6, 18.6, -2, pal.skinShade);
+
+      if (pal.isFoulLegacy) {
+        addPrim(p, head, 'rect', 2.6, -14.4, 17.4, 12.4, -2, '#140c24');
+        addPrim(p, head, 'rect', 5.2, -14.4, 11.4, 3.0, -2, pal.visionGlow);
+        addPrim(p, head, 'rect', 5.2, -14.4, 7.2, 1.5, -2, '#ffffff');
+      } else {
+        addPrim(p, head, 'rect', -0.4, -9.2, 3.4, 1.5, 0, pal.blush, 0.45);
+        addPrim(p, head, 'rect', 10.2, -9.2, 2.8, 1.5, 0, pal.blush, 0.45);
+        addPrim(p, head, 'rect', 1.4, -13.2, 5.4, 5.8, 0, '#fbf8f6');
+        addPrim(p, head, 'rect', 1.8, -13.8, 4.0, 3.2, 0, pal.eyeDeep);
+        addPrim(p, head, 'rect', 1.8, -11.6, 4.0, 2.2, 0, pal.eyeMid);
+        addPrim(p, head, 'rect', 1.8, -10.8, 2.6, 1.2, 0, pal.eyeGlow, 0.85);
+        addPrim(p, head, 'rect', 1.3, -16.2, 6.2, 1.8, 3, pal.ink);
+        addPrim(p, head, 'rect', 9.2, -13.2, 4.6, 5.6, 0, '#fbf8f6');
+        addPrim(p, head, 'rect', 9.0, -13.8, 3.6, 3.0, 0, pal.eyeDeep);
+        addPrim(p, head, 'rect', 9.0, -11.6, 3.6, 2.2, 0, pal.eyeMid);
+        addPrim(p, head, 'rect', 9.0, -10.8, 2.4, 1.2, 0, pal.eyeGlow, 0.85);
+        addPrim(p, head, 'rect', 9.2, -16.2, 5.2, 1.8, -3, pal.ink);
+        addPrim(p, head, 'rect', 1.4, -18.5, 5.4, 1.4, 8, pal.brow);
+        addPrim(p, head, 'rect', 9.2, -18.5, 4.6, 1.4, -8, pal.brow);
+        addPrim(p, head, 'rect', 5.8, -8.2, 4.2, 1.4, -10, pal.ink, 0.88);
+      }
+
+      // Messy Fluffy Orange-Brown Short Hair Crown & 4 Varied Choppy Bangs
+      addPrim(p, head, 'rect', -1.8, -25.6, 19.6, 9.4, -8, pal.ink);
+      addPrim(p, head, 'rect', -1.8, -25.6, 16.8, 7.0, -8, pal.hairMid);
+      addPrim(p, head, 'rect', 6.4, -25.4, 13.4, 8.6, 12, pal.ink);
+      addPrim(p, head, 'rect', 6.4, -25.4, 10.8, 6.2, 12, pal.hairMid);
+      addPrim(p, head, 'rect', 5.2, -26.8, 9.4, 2.4, 6, pal.hairHi);
+      addPrim(p, head, 'rect', -0.4, -30.2, 7.6, 7.0, -16 + hw * 0.42, pal.ink);
+      addPrim(p, head, 'rect', -0.4, -30.2, 5.4, 5.0, -16 + hw * 0.42, pal.hairHi);
+      addPrim(p, head, 'rect', 5.4, -30.4, 6.0, 6.2, 22 + hw * 0.48, pal.ink);
+      addPrim(p, head, 'rect', 5.4, -30.4, 4.0, 4.4, 22 + hw * 0.48, pal.hairMid);
+
+      addPrim(p, head, 'rect', -5.4, -20.6, 5.0, 8.2, 22, pal.ink);
+      addPrim(p, head, 'rect', -5.4, -20.6, 3.2, 6.6, 22, pal.hairMid);
+      addPrim(p, head, 'rect', -0.6, -20.4, 4.6, 7.6, -14, pal.ink);
+      addPrim(p, head, 'rect', -0.6, -20.4, 2.8, 6.0, -14, pal.hairHi);
+      addPrim(p, head, 'rect', 4.6, -19.2, 4.8, 10.6, 8, pal.ink);
+      addPrim(p, head, 'rect', 4.6, -19.2, 3.0, 8.8, 8, pal.hairMid);
+      addPrim(p, head, 'rect', 9.6, -20.8, 4.6, 7.2, -20, pal.ink);
+      addPrim(p, head, 'rect', 9.6, -20.8, 2.8, 5.6, -20, pal.hairHi);
+
+      // Short Ear-Level Sideburns exposing Left Red Earring
+      addPrim(p, head, 'rect', -8.8, -16.8, 5.0, 9.6, 10, pal.ink);
+      addPrim(p, head, 'rect', -8.8, -16.8, 3.2, 7.6, 10, pal.hairMid);
+      addPrim(p, head, 'rect', 12.6, -16.6, 4.0, 9.0, -10, pal.ink);
+      addPrim(p, head, 'rect', 12.6, -16.6, 2.2, 7.2, -10, pal.hairMid);
+
+      // Iconic Red Fatui Earring
+      addPrim(p, head, 'ellipse', -8.2, -8.8, 2.4, 2.4, 0, pal.goldHi);
+      addPrim(p, head, 'rect', -8.2, -5.6, 3.8, 5.6, 0, pal.ink);
+      addPrim(p, head, 'rect', -8.2, -5.6, 2.2, 4.0, 0, pal.scarfHi);
+
+      // Signature Tilted Fatui Mask
+      const mask = childFrame(head, -5.6, -25.4, -24);
+      addPrim(p, mask, 'rect', 0, 0, 14.4, 9.6, 0, pal.ink);
+      addPrim(p, mask, 'rect', 0, 0, 11.8, 7.2, 0, pal.maskWhite);
+      addPrim(p, mask, 'rect', -3.0, 0, 2.6, 6.8, -12, pal.maskRed);
+      addPrim(p, mask, 'rect', 3.0, -2.0, 3.6, 1.8, 6, pal.maskRed);
+      addPrim(p, mask, 'rect', -2.6, 0.8, 3.4, 1.4, -14, pal.ink);
+      addPrim(p, mask, 'rect', 2.8, 0.8, 3.2, 1.4, 10, pal.ink);
+      addPrim(p, mask, 'rect', 0.2, -1.6, 2.4, 2.4, 45, pal.goldHi);
+
+      // 8. Front Arm + Shoulder Trim + Dynamic Weapon (Bow / Hydro Dagger / Combined Polearm)
+      const fSh = childFrame(torso, -4.5, -17.0, pose.frontArmA);
+      const fEl = childFrame(fSh, 0, 9.5, pose.frontForeA);
+      const fHand = childFrame(fEl, 0, 8.5, pose.frontSwordA);
+
+      addPrim(p, fSh, 'rect', -0.2, 4.2, 9.8, 12.6, 0, pal.ink);
+      addPrim(p, fSh, 'rect', -0.2, 4.2, 7.4, 10.4, 0, pal.coatMid);
+      addPrim(p, fSh, 'rect', -0.6, -0.8, 12.6, 8.8, 10, pal.ink);
+      addPrim(p, fSh, 'rect', -0.6, -0.6, 10.0, 6.4, 10, pal.coatMid);
+      addPrim(p, fSh, 'rect', -0.4, -2.6, 10.4, 3.0, 10, pal.scarfMid);
+      addPrim(p, fSh, 'rect', -3.4, -2.6, 2.6, 2.6, 45, pal.goldHi);
+
+      addPrim(p, fEl, 'rect', 0, 4.0, 8.4, 12.0, 0, pal.ink);
+      addPrim(p, fEl, 'rect', 0, 4.0, 6.2, 9.8, 0, pal.shirt);
+      addPrim(p, fEl, 'rect', 0, 7.0, 6.4, 2.2, 0, pal.goldMid);
+
+      if (weaponAlpha > 0.02) {
+        if (pose.weaponMode === 'bow') {
+          addHydroBow(p, fHand, pal, pose.bowDraw, weaponAlpha);
+        } else if (pose.weaponMode === 'polearm') {
+          addHydroPolearm(p, fHand, pal, isGiantPolearm, weaponAlpha);
+        } else {
+          addHydroBlade(p, fHand, pal, 1.0, weaponAlpha);
+        }
+      }
+
+      addPrim(p, fHand, 'rect', (pose.weaponMode === 'daggers' && weaponAlpha > 0.02) ? -2.6 : 0, 0, 6.4, 5.8, 0, pal.ink);
+      addPrim(p, fHand, 'rect', (pose.weaponMode === 'daggers' && weaponAlpha > 0.02) ? -2.6 : 0, 0, 4.4, 3.8, 0, pal.shirt);
+
+      // 9. Hydro Blade, Polearm, Riptide & Throw Slash FX
+      if (pose.slashMode > 0) {
+        const sp = clamp01(pose.slashProgress);
+        const fade = sp < 0.20 ? sp / 0.20 : 1 - (sp - 0.20) / 0.80;
+        const fxOrigin = childFrame(torso, 12, -8, 0);
+
+        if (pose.slashMode === 1 || pose.slashMode === 2) {
+          const dir = pose.slashMode === 1 ? 1 : -1;
+          for (let i = 0; i < 6; i++) {
+            const ang = (-56 + i * 21 + sp * 32) * dir;
+            const f = childFrame(fxOrigin, 2, 0, ang);
+            addPrim(p, f, 'rect', 36, 0, 17 - i * 1.2, 5.6 - i * 0.4, 78 * dir, pal.slashMain, fade * 0.78, 'fx');
+            addPrim(p, f, 'rect', 38, 0, 13 - i * 1.0, 2.6, 78 * dir, pal.slashCore, fade * 0.94, 'fx');
+          }
+        } else if (pose.slashMode === 3) {
+          // M3 Combined Hydro Polearm Wide Horizontal Sweep
+          const poleOrigin = childFrame(torso, 18, -8, 0);
+          const spread = 24 + sp * 68;
+          addPrim(p, poleOrigin, 'rect', spread * 0.5, 0, spread * 1.35, 13 * fade + 4, 0, pal.slashEdge, fade * 0.78, 'fx');
+          addPrim(p, poleOrigin, 'rect', spread * 0.55, 0, spread * 1.15, 6.5 * fade + 2, 0, pal.slashMain, fade * 0.90, 'fx');
+          addPrim(p, poleOrigin, 'rect', spread * 0.6, 0, spread * 0.95, 3.0, 0, pal.slashCore, fade * 0.98, 'fx');
+          addRiptideStar(p, poleOrigin, spread * 0.9, 0, 18 * fade + 4, sp * 60, pal.slashMain, pal.slashCore, fade * 0.94);
+        } else if (pose.slashMode === 4) {
+          // E Stance Switch Omnidirectional Hydro Burst Ring
+          const swOrigin = childFrame(root, pose.px, pose.py - 32, 0);
+          const rad = 22 + sp * 52;
+          addPrim(p, swOrigin, 'ellipse', 0, 0, rad * 2, rad * 2, 0, pal.slashMain, fade * 0.22, 'fx');
+          for (let i = 0; i < 6; i++) {
+            const ang = i * 60 + sp * 50;
+            const f = childFrame(swOrigin, 0, 0, ang);
+            addPrim(p, f, 'rect', rad, 0, 7, 15, 0, pal.slashCyan, fade * 0.86, 'fx');
+            addPrim(p, f, 'rect', rad - 2, 0, 3.2, 11, 0, pal.slashCore, fade * 0.95, 'fx');
+          }
+        } else if (pose.slashMode === 5) {
+          // Ranged Q Flash of Havoc Bow Muzzle Burst
+          const bowOrigin = childFrame(torso, 26, -10, 0);
+          addRiptideStar(p, bowOrigin, 0, 0, 32 * fade + 6, sp * 80, pal.slashMain, pal.slashCore, fade * 0.92);
+          addPrim(p, bowOrigin, 'rect', 22 + sp * 30, 0, 36, 9 * fade + 2, 0, pal.slashCyan, fade * 0.85, 'fx');
+        } else if (pose.slashMode === 6) {
+          // Melee Q Havoc: Obliteration Giant Polearm 360° Arena Cleave
+          const qOrigin = childFrame(root, pose.px, pose.py - 34, 0);
+          const spread = 42 + sp * 116;
+          addPrim(p, qOrigin, 'rect', 0, 0, spread * 2.1, 24 * fade + 6, 0, pal.slashEdge, fade * 0.72, 'fx');
+          addPrim(p, qOrigin, 'rect', 0, 0, spread * 1.9, 11 * fade + 4, 0, pal.slashMain, fade * 0.90, 'fx');
+          addPrim(p, qOrigin, 'rect', 0, 0, spread * 1.7, 4.6, 0, '#ffffff', fade * 0.98, 'fx');
+          for (const dir of [-1, 1]) {
+            addPrim(p, qOrigin, 'rect', dir * spread * 0.92, 0, 14, 48 * fade + 10, dir * 18, pal.slashCyan, fade * 0.92, 'fx');
+            addRiptideStar(p, qOrigin, dir * spread * 0.72, -16, 20 * fade + 4, sp * 90 * dir, pal.slashMain, pal.slashCore, fade * 0.95);
+          }
+        } else if (pose.slashMode === 7) {
+          // B3 Hand-Throw Whip Arc Streak!
+          const throwOrigin = childFrame(torso, 12, -16, 0);
+          for (let i = 0; i < 5; i++) {
+            const ang = -58 + i * 24 + sp * 30;
+            const f = childFrame(throwOrigin, 0, 0, ang);
+            addPrim(p, f, 'rect', 28, 0, 14 - i * 1.2, 4.2, 78, pal.slashCyan, fade * 0.78, 'fx');
+            addPrim(p, f, 'rect', 30, 0, 10 - i * 0.8, 2.0, 78, pal.slashCore, fade * 0.95, 'fx');
+          }
+        }
+      }
+
+      return p;
+    }
+
+    // =========================================================================
+    // 7. Dual-Stance Combat, Riptide Mark Detonation & Multi-Platform Physics
+    // =========================================================================
+    function addPopup(worldX, worldY, text, color) {
+      floatPopups.push({ worldX, worldY, text, color, life: 0.85, maxLife: 0.85 });
+      if (floatPopups.length > 14) floatPopups.shift();
+    }
+
+    function triggerRiptideExplosion(target, isBurstBlast = false) {
+      riptideBursts.push({
+        x: target.x,
+        y: target.y - 16,
+        age: 0,
+        maxAge: isBurstBlast ? 0.44 : 0.34,
+        size: isBurstBlast ? 48 : 30
+      });
+      addPopup(target.x, target.y - 46, isBurstBlast ? '断流·爆!!' : '断流·斩!', '#7dd3fc');
+    }
+
+    function spawnHydroArrow(px, py, facing, mode = 'b1') {
+      let spawnY = py - 44;
+      let speedX = 290;
+      let speedY = 0;
+      let gravity = 0;
+      let maxAge = 0.48; // ~140px mid-range so bow cannot camp full-screen!
+      let isBurst = false;
+      let isRiptide = false;
+
+      if (mode === 'b2') {
+        spawnY = py - 37;
+        speedX = 305;
+        maxAge = 0.46;
+      } else if (mode === 'b3') {
+        spawnY = py - 49;
+        speedX = 320;
+        speedY = -36;
+        gravity = 190;
+        maxAge = 0.56;
+        isRiptide = true;
+      } else if (mode === 'burst_bow') {
+        spawnY = py - 48;
+        speedX = 350;
+        maxAge = 0.85;
+        isBurst = true;
+        isRiptide = true;
+      }
+
+      arrows.push({
+        x: px + facing * 24,
+        y: spawnY,
+        vx: facing * speedX,
+        vy: speedY,
+        gravity,
+        facing,
+        isBurst,
+        isRiptide,
+        age: 0,
+        maxAge
+      });
+    }
+
+    function enterPlayMode() {
+      if (!demoLoop) return;
+      demoLoop = false;
+      currentState = 'idle';
+      stateTime = 0;
+      hitFired = false;
+      player.facing = flipCheck.checked ? -1 : 1;
+      syncPresetBtnHighlight();
+    }
+
+    function startAction(st) {
+      enterPlayMode();
+      currentState = st;
+      stateTime = 0;
+      hitFired = false;
+      if (st === 'dodge') {
+        const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+        if (steer !== 0) player.facing = steer;
+        dodgeCd = DODGE_CD_MAX;
+        invulnTimer = 0.28;
+        player.vx = player.facing * 290;
+        if (!player.onGround) player.vy = Math.min(player.vy, 0) * 0.2;
+      } else if (st === 'b1' || st === 'b2' || st === 'b3') {
+        combatWeaponTimer = 2.2;
+        weaponAlpha = 1;
+        player.vx = st === 'b2' ? player.facing * 75 : player.vx * 0.3;
+      } else if (st === 'm1' || st === 'm2' || st === 'm3') {
+        combatWeaponTimer = 2.2;
+        weaponAlpha = 1;
+        player.vx = player.facing * (st === 'm3' ? 95 : 55);
+      } else if (st === 'stance_switch') {
+        combatWeaponTimer = 2.2;
+        weaponAlpha = 1;
+        switchCd = SWITCH_CD_MAX;
+        player.vx *= 0.2;
+      } else if (st === 'burst_bow' || st === 'burst_melee') {
+        combatWeaponTimer = 2.6;
+        weaponAlpha = 1;
+        player.vx = 0;
+      }
+    }
+
+    function triggerDodge() {
+      enterPlayMode();
+      if (currentState === 'burst_bow' || currentState === 'burst_melee') return;
+      if (dodgeCd > 0) {
+        addPopup(player.x, player.y - 74, `闪避冷却 ${dodgeCd.toFixed(1)}s`, '#94a3b8');
+        return;
+      }
+      addPopup(player.x, player.y - 72, '激流闪步 · 无敌', '#38bdf8');
+      startAction('dodge');
+    }
+
+    function triggerAttack() {
+      enterPlayMode();
+      if (currentState === 'burst_bow' || currentState === 'burst_melee' || currentState === 'dodge' || currentState === 'stance_switch') return;
+      const prefix = stance === 'melee' ? 'm' : 'b';
+      if (currentState === 'b1' || currentState === 'b2' || currentState === 'b3' || currentState === 'm1' || currentState === 'm2' || currentState === 'm3') {
+        const meta = STATE_META[currentState];
+        if (stateTime < meta.duration * 0.48) return;
+      }
+      const nextStep = (comboWindow > 0 || currentState === prefix + '1' || currentState === prefix + '2')
+        ? ((attackComboStep % 3) + 1)
+        : 1;
+      attackComboStep = nextStep;
+      comboWindow = 0.65;
+      startAction(prefix + nextStep);
+    }
+
+    function triggerSkill() {
+      enterPlayMode();
+      if (currentState === 'burst_bow' || currentState === 'burst_melee' || currentState === 'dodge') return;
+      if (switchCd > 0) {
+        addPopup(player.x, player.y - 76, `切换冷却 ${switchCd.toFixed(1)}s`, '#94a3b8');
+        return;
+      }
+      stance = (stance === 'bow') ? 'melee' : 'bow';
+      attackComboStep = 0;
+      comboWindow = 0;
+      addPopup(player.x, player.y - 82, stance === 'melee' ? '魔王武装 · 切换纯水双刃！' : '收刃 · 切换冬极水弓', '#38bdf8');
+      startAction('stance_switch');
+    }
+
+    function triggerBurst() {
+      enterPlayMode();
+      if (energy < ENERGY_MAX) {
+        energyWarnTimer = 0.8;
+        addPopup(player.x, player.y - 80, `能量不足 (${Math.floor(energy)}/100)`, '#f43f5e');
+        return;
+      }
+      if (stance === 'melee') {
+        energy = 0;
+        addPopup(player.x, player.y - 84, '极恶技 · 尽灭水光！', '#7dd3fc');
+        startAction('burst_melee');
+      } else {
+        energy = 35; // Authentic Genshin Tartaglia Ranged Burst 35 Energy Refund!
+        addPopup(player.x, player.y - 84, '魔弹一闪！(返还35能量)', '#38bdf8');
+        startAction('burst_bow');
+      }
+    }
+
+    function triggerJump() {
+      enterPlayMode();
+      if (currentState === 'burst_bow' || currentState === 'burst_melee' || currentState === 'dodge') return;
+      if (keys.down && player.onGround && player.y < -10) {
+        player.dropTimer = 0.22;
+        player.onGround = false;
+        player.y += 4;
+        return;
+      }
+      if (player.jumpsLeft > 0) {
+        player.vy = player.jumpsLeft === 2 ? -255 : -225;
+        player.onGround = false;
+        player.jumpsLeft--;
+        if (currentState === 'idle' || currentState === 'run') {
+          currentState = 'jump';
+          stateTime = 0;
+        }
+      }
+    }
+
+    function applyMoveEffect(state) {
+      const facing = demoLoop ? (flipCheck.checked ? -1 : 1) : player.facing;
+      const px = demoLoop ? 0 : player.x;
+      const py = demoLoop ? 0 : player.y;
+
+      if (state === 'b1' || state === 'b2' || state === 'b3' || state === 'burst_bow') {
+        spawnHydroArrow(px, py, facing, state);
+        return;
+      }
+
+      if (!showDummiesCheck.checked) return;
+
+      let rangeX = 72, rangeY = 54, isBothSides = false;
+      let kbX = 105, kbY = -75, gainE = 12, label = '纯水斩';
+
+      if (state === 'm1') { kbX = 95; kbY = -65; gainE = 12; label = '水刃1段'; }
+      else if (state === 'm2') { kbX = 105; kbY = -125; gainE = 14; label = '水刃反撩'; }
+      else if (state === 'm3') { rangeX = 112; rangeY = 62; kbX = 235; kbY = -165; gainE = 18; label = '水长枪横扫!'; }
+      else if (state === 'stance_switch') { rangeX = 82; rangeY = 64; isBothSides = true; kbX = 185; kbY = -125; gainE = 16; label = '狂澜水浪!'; }
+      else if (state === 'burst_melee') { rangeX = 148; rangeY = 84; isBothSides = true; kbX = 330; kbY = -205; gainE = 0; label = '尽灭水光!!'; }
+      else return;
+
+      let hitAny = false;
+      for (const d of dummies) {
+        if (d.respawnTimer > 0) continue;
+        const dx = d.x - px;
+        const dy = Math.abs(d.y - py);
+        const inRange = isBothSides ? (Math.abs(dx) <= rangeX) : (dx * facing >= -18 && dx * facing <= rangeX);
+        if (inRange && dy <= rangeY) {
+          const pushDir = isBothSides ? (dx >= 0 ? 1 : -1) : facing;
+          const hadRiptide = d.riptideTimer > 0;
+          const ripBonus = hadRiptide ? (state === 'burst_melee' ? 1.35 : 1.25) : 1.0;
+          d.vx = pushDir * kbX * ripBonus;
+          d.vy = kbY;
+          d.onGround = false;
+          d.hitFlash = 0.40;
+          hitAny = true;
+          addPopup(d.x, d.y - 34, label, state === 'burst_melee' ? '#7dd3fc' : '#bae6fd');
+          if (hadRiptide) {
+            triggerRiptideExplosion(d, state === 'burst_melee');
+            if (state === 'burst_melee') d.riptideTimer = 0;
+          } else if (state === 'm3') {
+            d.riptideTimer = 6.0;
+          }
+        }
+      }
+      if (hitAny && gainE > 0) {
+        energy = Math.min(ENERGY_MAX, energy + gainE);
+        addPopup(px, py - 78, `+${gainE} 能量`, '#34d399');
+      }
+    }
+
+    function stepEntityPlatformPhysics(ent, dt, allowDrop = false) {
+      const prevY = ent.y;
+      ent.vy += 680 * dt;
+      ent.x += ent.vx * dt;
+      ent.y += ent.vy * dt;
+      ent.onGround = false;
+
+      if (ent.vy >= 0) {
+        for (const plat of PLATFORMS) {
+          if (plat.passThrough && allowDrop && ent.dropTimer > 0) continue;
+          if (ent.x >= plat.x1 - 8 && ent.x <= plat.x2 + 8) {
+            if (prevY <= plat.y + 4 && ent.y >= plat.y) {
+              ent.y = plat.y;
+              ent.vy = 0;
+              ent.onGround = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    function stepPhysics(dt) {
+      if (switchCd > 0) switchCd = Math.max(0, switchCd - dt);
+      if (dodgeCd > 0) dodgeCd = Math.max(0, dodgeCd - dt);
+      if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+      if (comboWindow > 0) comboWindow = Math.max(0, comboWindow - dt);
+      if (player.dropTimer > 0) player.dropTimer = Math.max(0, player.dropTimer - dt);
+
+      // Auto-Hide Weapon Logic
+      const inCombatMove = (
+        currentState === 'b1' || currentState === 'b2' || currentState === 'b3' ||
+        currentState === 'm1' || currentState === 'm2' || currentState === 'm3' ||
+        currentState === 'stance_switch' || currentState === 'burst_bow' || currentState === 'burst_melee'
+      );
+      if (demoLoop) {
+        const wantWeapon = (currentState !== 'idle');
+        if (wantWeapon) weaponAlpha = Math.min(1, weaponAlpha + dt * 9);
+        else weaponAlpha = Math.max(0, weaponAlpha - dt * 2.6);
+      } else {
+        if (inCombatMove) {
+          combatWeaponTimer = Math.max(combatWeaponTimer, 2.2);
+        } else if (combatWeaponTimer > 0) {
+          combatWeaponTimer = Math.max(0, combatWeaponTimer - dt);
+        }
+        if (combatWeaponTimer > 0) weaponAlpha = Math.min(1, weaponAlpha + dt * 10);
+        else weaponAlpha = Math.max(0, weaponAlpha - dt * 2.2);
+      }
+
+      // Step Hydro Arrows & Burst Havoc Shot
+      for (let i = arrows.length - 1; i >= 0; i--) {
+        const ar = arrows[i];
+        ar.age += dt;
+        ar.vy += (ar.gravity || 0) * dt;
+        ar.x += ar.vx * dt;
+        ar.y += ar.vy * dt;
+        let hit = false;
+        if (showDummiesCheck.checked) {
+          for (const d of dummies) {
+            if (d.respawnTimer > 0) continue;
+            const dx = Math.abs(d.x - ar.x);
+            const dy = Math.abs((d.y - 16) - ar.y);
+            if (dx <= (ar.isBurst ? 32 : 18) && dy <= (ar.isBurst ? 42 : 30)) {
+              hit = true;
+              if (ar.isBurst) {
+                d.vx = ar.facing * 205;
+                d.vy = -150;
+                d.onGround = false;
+                d.hitFlash = 0.45;
+                d.riptideTimer = 6.0;
+                triggerRiptideExplosion(d, false);
+              } else {
+                d.vx = ar.facing * (ar.isRiptide ? 52 : 22);
+                d.vy = ar.isRiptide ? -55 : -20;
+                d.onGround = false;
+                d.hitFlash = 0.28;
+                if (ar.isRiptide) {
+                  d.riptideTimer = 6.0;
+                  addPopup(d.x, d.y - 36, '甩箭挂【断流】!', '#38bdf8');
+                } else {
+                  addPopup(d.x, d.y - 34, '水箭骚扰', '#bae6fd');
+                }
+                const gainE = ar.isRiptide ? 12 : 8;
+                energy = Math.min(ENERGY_MAX, energy + gainE);
+                addPopup(player.x, player.y - 78, `+${gainE} 能量`, '#34d399');
+              }
+              break;
+            }
+          }
+        }
+        if (hit || ar.age >= ar.maxAge || Math.abs(ar.x) > 290) {
+          if (!hit && ar.age >= ar.maxAge) {
+            riptideBursts.push({ x: ar.x, y: ar.y, age: 0, maxAge: 0.22, size: 10 });
+          }
+          arrows.splice(i, 1);
+        }
+      }
+
+      // Step Riptide Explosion Visuals
+      for (let i = riptideBursts.length - 1; i >= 0; i--) {
+        riptideBursts[i].age += dt;
+        if (riptideBursts[i].age >= riptideBursts[i].maxAge) riptideBursts.splice(i, 1);
+      }
+
+      // Step Dummies
+      for (const d of dummies) {
+        if (d.hitFlash > 0) d.hitFlash = Math.max(0, d.hitFlash - dt);
+        if (d.riptideTimer > 0) d.riptideTimer = Math.max(0, d.riptideTimer - dt);
+        if (d.respawnTimer > 0) {
+          d.respawnTimer -= dt;
+          if (d.respawnTimer <= 0) {
+            d.x = d.spawnX; d.y = d.spawnY - 26;
+            d.vx = 0; d.vy = 0; d.rot = 0; d.riptideTimer = 0;
+          }
+          continue;
+        }
+        stepEntityPlatformPhysics(d, dt, false);
+        if (d.onGround) {
+          d.vx *= Math.pow(0.015, dt);
+          d.rot *= Math.pow(0.02, dt);
+        } else {
+          d.rot += d.vx * dt * 1.4;
+        }
+        if (d.y > 125 || Math.abs(d.x) > 250) {
+          koCount++;
+          d.respawnTimer = 1.6;
+          addPopup(Math.max(-180, Math.min(180, d.x)), -28, '+1 KO 激流推落!', '#38bdf8');
+        }
+      }
+
+      if (demoLoop) {
+        player.x = 0;
+        player.y = 0;
+        player.facing = flipCheck.checked ? -1 : 1;
+        return;
+      }
+
+      const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      const isActionLocked = (
+        currentState === 'b1' || currentState === 'b2' || currentState === 'b3' ||
+        currentState === 'm1' || currentState === 'm2' || currentState === 'm3' ||
+        currentState === 'stance_switch' || currentState === 'burst_bow' || currentState === 'burst_melee' ||
+        currentState === 'dodge' || currentState === 'hurt'
+      );
+
+      if (!isActionLocked) {
+        if (moveDir !== 0) {
+          player.facing = moveDir;
+          player.vx = lerp(player.vx, moveDir * 162, Math.min(1, dt * 16));
+        } else {
+          player.vx *= Math.pow(0.004, dt);
+        }
+      } else if (currentState === 'dodge') {
+        player.vx *= Math.pow(0.24, dt);
+      } else {
+        player.vx *= Math.pow(0.08, dt);
+      }
+
+      stepEntityPlatformPhysics(player, dt, true);
+      if (currentState === 'dodge' && !player.onGround) {
+        player.vy *= Math.pow(0.25, dt);
+      }
+      if (player.onGround) player.jumpsLeft = 2;
+
+      if (player.y > 130) {
+        player.x = 0; player.y = -48; player.vx = 0; player.vy = 0; player.jumpsLeft = 2;
+        addPopup(0, -68, '激流返场!', '#38bdf8');
+      }
+
+      const meta = STATE_META[currentState];
+      const u = stateTime / Math.max(0.01, meta.duration);
+      if (!hitFired) {
+        if ((currentState === 'b1' || currentState === 'b2') && u >= 0.28) {
+          hitFired = true; applyMoveEffect(currentState);
+        } else if (currentState === 'b3' && u >= 0.36) {
+          hitFired = true; applyMoveEffect('b3');
+        } else if ((currentState === 'm1' || currentState === 'm2') && u >= 0.24) {
+          hitFired = true; applyMoveEffect(currentState);
+        } else if (currentState === 'm3' && u >= 0.32) {
+          hitFired = true; applyMoveEffect('m3');
+        } else if (currentState === 'stance_switch' && u >= 0.24) {
+          hitFired = true; applyMoveEffect('stance_switch');
+        } else if (currentState === 'burst_bow' && u >= 0.38) {
+          hitFired = true; applyMoveEffect('burst_bow');
+        } else if (currentState === 'burst_melee' && u >= 0.36) {
+          hitFired = true; applyMoveEffect('burst_melee');
+        }
+      }
+
+      if (isActionLocked) {
+        if (stateTime >= meta.duration) {
+          currentState = player.onGround ? (Math.abs(player.vx) > 25 ? 'run' : 'idle') : 'jump';
+          stateTime = 0;
+        }
+      } else {
+        if (!player.onGround) {
+          if (currentState !== 'jump') { currentState = 'jump'; stateTime = 0; }
+        } else if (Math.abs(player.vx) > 25) {
+          if (currentState !== 'run') { currentState = 'run'; stateTime = 0; }
+        } else {
+          if (currentState !== 'idle') { currentState = 'idle'; stateTime = 0; }
+        }
+      }
+
+      // Zone Capture A Logic
+      const heroInZone = player.onGround && player.y === 0 && player.x >= CAPTURE_ZONE.x1 && player.x <= CAPTURE_ZONE.x2;
+      const enemyInZone = showDummiesCheck.checked && dummies.some(
+        (d) => d.respawnTimer <= 0 && d.y === 0 && d.x >= CAPTURE_ZONE.x1 && d.x <= CAPTURE_ZONE.x2
+      );
+      if (heroInZone && !enemyInZone) {
+        captureProgress = Math.min(100, captureProgress + dt * 24);
+      }
+    }
+
+    // =========================================================================
+    // 8. Unified Miliastra Primitive Renderer (100001 / 100002 / 100003)
+    // =========================================================================
+    function drawPrimList(prims, originX, originY, zoom, facing, overrideColor = null, alphaMul = 1, showWire = false) {
+      for (const b of prims) {
+        const cx = originX + b.x * facing * zoom;
+        const cy = originY + b.y * zoom;
+        const rot = deg2rad(b.rot * facing);
+        const w = Math.max(0.01, b.w * zoom);
+        const h = Math.max(0.01, b.h * zoom);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.globalAlpha = clamp01(b.alpha * alphaMul);
+        ctx.fillStyle = overrideColor || b.color;
+
+        if (b.type === 'rect') {
+          ctx.fillRect(-w / 2, -h / 2, w, h);
+        } else if (b.type === 'ellipse') {
+          ctx.beginPath();
+          ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (b.type === 'triangle') {
+          ctx.beginPath();
+          ctx.moveTo(0, -h / 2);
+          ctx.lineTo(w / 2, h / 2);
+          ctx.lineTo(-w / 2, h / 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        if (showWire) {
+          ctx.globalAlpha = 0.88;
+          ctx.strokeStyle = WIREFRAME_COLOR[b.type] || '#38bdf8';
+          ctx.lineWidth = 1;
+          if (b.type === 'rect') {
+            ctx.strokeRect(-w / 2, -h / 2, w, h);
+          } else if (b.type === 'ellipse') {
+            ctx.beginPath();
+            ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (b.type === 'triangle') {
+            ctx.beginPath();
+            ctx.moveTo(0, -h / 2);
+            ctx.lineTo(w / 2, h / 2);
+            ctx.lineTo(-w / 2, h / 2);
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    function countPrims(prims) {
+      let rect = 0, ellipse = 0, triangle = 0;
+      for (const b of prims) {
+        if (b.type === 'rect') rect++;
+        else if (b.type === 'ellipse') ellipse++;
+        else if (b.type === 'triangle') triangle++;
+      }
+      return { total: prims.length, rect, ellipse, triangle };
+    }
+
+    function updateTelemetry(pose, meta, counts) {
+      const u = (stateTime % meta.duration) / meta.duration;
+      infoTitle.textContent = meta.title;
+      infoDesc.textContent = meta.desc;
+      modeBadge.textContent = demoLoop ? '循环展示' : '多平台实操';
+      modeBadge.className = demoLoop
+        ? 'shrink-0 px-1.5 py-0.5 rounded-md bg-[#0d101a] border border-[var(--card-border)] font-mono text-[10px] text-[var(--muted-foreground)]'
+        : 'shrink-0 px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/50 font-mono text-[10px] text-sky-300 font-semibold';
+
+      stancePill.textContent = stance === 'melee' ? '当前姿态：近战纯水双刃 / 水长枪' : '当前姿态：远程冬极水弓';
+      stancePill.className = stance === 'melee' ? 'font-semibold text-cyan-300' : 'font-semibold text-sky-300';
+      btnAttack.textContent = stance === 'melee' ? '水刃 J' : '射箭 J';
+      btnSkill.textContent = switchCd > 0 ? `E ${switchCd.toFixed(1)}s` : (stance === 'melee' ? '切水弓 E' : '切双刃 E');
+      btnBurst.textContent = stance === 'melee' ? '水光 Q' : '魔弹 Q';
+
+      zoneReadout.textContent = `${Math.floor(captureProgress)}%`;
+      koReadout.textContent = `${koCount} 次`;
+      phaseBadge.textContent = pose.phaseLabel;
+      traitBadge.textContent = meta.trait;
+      resourceBadge.textContent = `${stance === 'melee' ? '近战双刃' : '远程水弓'} · Q:${Math.floor(energy)}/100`;
+
+      primTotalEl.textContent = `总计 ${counts.total} 个`;
+      primBreakdownEl.innerHTML =
+        `<span class="text-sky-300">矩100001:${counts.rect}</span> · ` +
+        `<span class="text-emerald-300">圆100002:${counts.ellipse}</span> · ` +
+        `<span class="text-amber-300">三角100003:${counts.triangle}</span>`;
+
+      timeReadout.textContent = `${(stateTime % meta.duration).toFixed(2)}s / ${meta.duration.toFixed(2)}s`;
+      tlWindup.style.width = `${meta.windup * 100}%`;
+      tlActive.style.width = `${meta.active * 100}%`;
+      tlRecover.style.width = `${meta.recover * 100}%`;
+      tlCursor.style.width = `${u * 100}%`;
+    }
+
+    // =========================================================================
+    // 9. Main Render Loop (Golden House Arena + Hydro Arrows + Riptide Marks)
+    // =========================================================================
+    function renderStage(now) {
+      const dtRaw = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+      const dt = dtRaw * (slowMoCheck.checked ? 0.3 : 1);
+      stateTime += dt;
+      if (energyWarnTimer > 0) energyWarnTimer = Math.max(0, energyWarnTimer - dtRaw);
+      for (let i = floatPopups.length - 1; i >= 0; i--) {
+        floatPopups[i].life -= dtRaw;
+        floatPopups[i].worldY -= dtRaw * 28;
+        if (floatPopups[i].life <= 0) floatPopups.splice(i, 1);
+      }
+
+      stepPhysics(dt);
+
+      const meta = STATE_META[currentState] || STATE_META.idle;
+      const pal = PALETTES[paletteSelect.value];
+      const zoom = parseFloat(zoomSelect.value);
+      const facing = demoLoop ? (flipCheck.checked ? -1 : 1) : player.facing;
+      const showWire = wireframeCheck.checked;
+
+      // Demo loop previews
+      if (demoLoop) {
+        const cyc = Math.floor(stateTime / meta.duration);
+        if (cyc !== prevDemoCycle) {
+          prevDemoCycle = cyc;
+          hitFired = false;
+          demoStepMask = 0;
+        }
+        const uDemo = (stateTime % meta.duration) / meta.duration;
+        if (currentState === 'bow_seq') {
+          if (!(demoStepMask & 1) && uDemo >= 0.08) { demoStepMask |= 1; applyMoveEffect('b1'); }
+          if (!(demoStepMask & 2) && uDemo >= 0.37) { demoStepMask |= 2; applyMoveEffect('b2'); }
+          if (!(demoStepMask & 4) && uDemo >= 0.73) { demoStepMask |= 4; applyMoveEffect('b3'); }
+        } else if (!hitFired) {
+          if (currentState === 'melee_seq' && uDemo >= 0.70) {
+            hitFired = true; applyMoveEffect('m3');
+          } else if (currentState === 'stance_switch' && uDemo >= 0.24) {
+            hitFired = true; applyMoveEffect('stance_switch');
+          } else if (currentState === 'burst_bow' && uDemo >= 0.38) {
+            hitFired = true; applyMoveEffect('burst_bow');
+          } else if (currentState === 'burst_melee' && uDemo >= 0.36) {
+            hitFired = true; applyMoveEffect('burst_melee');
+          }
+        }
+      }
+
+      const effT = demoLoop ? (stateTime % meta.duration) : Math.min(stateTime, meta.duration);
+      const pose = getPose(currentState, effT, meta.duration);
+
+      const W = LOGICAL_W, H = LOGICAL_H;
+      ctx.clearRect(0, 0, W, H);
+
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, '#0d1324');
+      bgGrad.addColorStop(0.62, '#172038');
+      bgGrad.addColorStop(1, '#1e2c4a');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      for (const hm of HYDRO_MOTES) {
+        const gy = (hm.y - now * 0.01 * hm.speed * 0.14) % H;
+        const py = gy < 0 ? gy + H : gy;
+        const a = 0.22 + 0.45 * Math.abs(Math.sin(now * 0.002 + hm.phase));
+        ctx.fillStyle = `rgba(125, 211, 252, ${a.toFixed(2)})`;
+        ctx.fillRect(hm.x, py, hm.size, hm.size);
+      }
+
+      const slamShake = ((currentState === 'burst_melee' || currentState === 'm3') && effT / meta.duration >= 0.34 && effT / meta.duration <= 0.56)
+        ? Math.sin(effT * 85) * 3.0 : 0;
+      const worldOriginX = W * 0.5;
+      const worldOriginY = (zoom > 1.7 ? 248 : 228) + slamShake;
+
+      // Abyss Ring-Out Edges
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.08)';
+      ctx.fillRect(0, 0, 26, H);
+      ctx.fillRect(W - 26, 0, 26, H);
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.48)';
+      ctx.font = 'bold 9px monospace';
+      ctx.fillText('KO', 7, H - 14);
+      ctx.fillText('KO', W - 20, H - 14);
+
+      // Floating Multi-Platform Arena
+      for (const plat of PLATFORMS) {
+        const sx1 = worldOriginX + plat.x1 * zoom;
+        const sx2 = worldOriginX + plat.x2 * zoom;
+        const sy = worldOriginY + plat.y * zoom;
+        const pw = sx2 - sx1;
+        const ph = plat.thickness * zoom;
+
+        ctx.fillStyle = plat.passThrough ? '#1e2942' : '#182238';
+        ctx.fillRect(sx1, sy, pw, ph);
+        ctx.fillStyle = plat.passThrough ? '#38bdf8' : '#d4a64a';
+        ctx.fillRect(sx1, sy, pw, Math.max(2, 2.5 * zoom));
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx1, sy, pw, ph);
+      }
+
+      // Central Capture Zone A
+      {
+        const zx1 = worldOriginX + CAPTURE_ZONE.x1 * zoom;
+        const zx2 = worldOriginX + CAPTURE_ZONE.x2 * zoom;
+        const zy = worldOriginY + CAPTURE_ZONE.y * zoom;
+        const zw = zx2 - zx1;
+        const captured = captureProgress >= 100;
+        const zoneGrad = ctx.createLinearGradient(0, zy - 44 * zoom, 0, zy);
+        zoneGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+        zoneGrad.addColorStop(1, captured ? 'rgba(52, 211, 153, 0.30)' : 'rgba(56, 189, 248, 0.22)');
+        ctx.fillStyle = zoneGrad;
+        ctx.fillRect(zx1, zy - 44 * zoom, zw, 44 * zoom);
+        ctx.fillStyle = captured ? '#34d399' : '#38bdf8';
+        ctx.fillRect(zx1, zy - 2, zw, 3.5);
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(captured ? '★ A点已占领' : `A 占点区 ${Math.floor(captureProgress)}%`, (zx1 + zx2) * 0.5, zy + 13 * zoom);
+        ctx.textAlign = 'left';
+      }
+
+      // Target Slimes + Active Rotating Riptide Star Marks!
+      if (showDummiesCheck.checked) {
+        for (const d of dummies) {
+          if (d.respawnTimer > 0) continue;
+          const dx = worldOriginX + d.x * zoom;
+          const dy = worldOriginY + d.y * zoom;
+          const bob = d.onGround ? Math.sin(stateTime * 4 + d.spawnX) * 1.2 : 0;
+          const df = { x: 0, y: bob - 10, rot: d.rot };
+          const dPrims = [];
+          if (d.onGround) {
+            addPrim(dPrims, { x: 0, y: 2.5, rot: 0 }, 'rect', 0, 0, 22, 4.5, 0, '#070a12', 0.38, 'dummy');
+          }
+          addPrim(dPrims, df, 'rect', 0, 0, 22, 18, 0, pal.ink, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, 0, 18, 14, 0, d.body, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, -4, 13, 5, 0, d.hi, 0.9, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, -10.5, 4.8, 4.8, 45, pal.ink, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 0, -10.5, 3.0, 3.0, 45, d.crest, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', -3.5, -1, 2.8, 4.2, 0, pal.ink, 1, 'dummy');
+          addPrim(dPrims, df, 'rect', 2.5, -1, 2.8, 4.2, 0, pal.ink, 1, 'dummy');
+
+          drawPrimList(dPrims, dx, dy, zoom, 1, null, 1, showWire);
+          if (d.hitFlash > 0) drawPrimList(dPrims, dx, dy, zoom, 1, '#ffffff', d.hitFlash * 2, false);
+
+          // Active Riptide Mark spinning visibly on target!
+          if (d.riptideTimer > 0) {
+            const rPrims = [];
+            const spinDeg = (now * 0.16) % 360;
+            addRiptideStar(rPrims, { x: 0, y: -12, rot: 0 }, 0, 0, 22, spinDeg, pal.slashMain, pal.slashCore, 0.92);
+            drawPrimList(rPrims, dx, dy, zoom, 1, null, 1, false);
+          }
+        }
+      }
+
+      // Hero Tartaglia
+      const heroOriginX = worldOriginX + player.x * zoom;
+      const heroOriginY = worldOriginY + player.y * zoom;
+      const heroPrims = buildCharacterPrims(pose, pal);
+      const shadowPrim = { type: 'rect', id: 100001, x: 0, y: 2.5, w: 38, h: 5.0, rot: 0, color: '#070a12', alpha: player.onGround ? 0.48 : 0.12, tag: 'body' };
+      drawPrimList([shadowPrim], heroOriginX, heroOriginY, zoom, facing, null, 1, showWire);
+
+      lastRenderedHeroPrims = [shadowPrim, ...heroPrims];
+      const counts = countPrims(lastRenderedHeroPrims);
+
+      if (pose.afterimage > 0) {
+        const ghostCount = pose.afterimage === 2 ? 3 : 2;
+        for (let g = ghostCount; g >= 1; g--) {
+          drawPrimList(heroPrims, heroOriginX - g * 13 * facing * zoom, heroOriginY, zoom, facing, pal.afterimage, (ghostCount + 1 - g) * 0.13, false);
+        }
+      }
+
+      if (pose.invulnAura > 0 || invulnTimer > 0) {
+        drawPrimList(
+          [{ type: 'rect', id: 100001, x: 0, y: pose.py - 34, w: 40, h: 72, rot: 0, color: '#38bdf8', alpha: 0.15, tag: 'fx' }],
+          heroOriginX, heroOriginY, zoom, facing, null, 1, false
+        );
+      }
+
+      drawPrimList(heroPrims, heroOriginX, heroOriginY, zoom, facing, null, 1, showWire);
+      if (pose.flashWhite > 0.05) {
+        drawPrimList(heroPrims, heroOriginX, heroOriginY, zoom, facing, '#ffffff', pose.flashWhite * 0.55, false);
+      }
+
+      // Draw Active Hydro Arrows & Ranged Burst Havoc Shots
+      for (const ar of arrows) {
+        const ax = worldOriginX + ar.x * zoom;
+        const ay = worldOriginY + ar.y * zoom;
+        const tiltDeg = Math.atan2(ar.vy || 0, Math.abs(ar.vx || 1)) * (180 / Math.PI);
+        const aPrims = [];
+        const af = { x: 0, y: 0, rot: tiltDeg };
+        if (ar.isBurst) {
+          addPrim(aPrims, af, 'rect', -6, 0, 42, 16, 0, pal.bladeAura, 0.45, 'fx');
+          addPrim(aPrims, af, 'rect', 0, 0, 38, 8.5, 0, pal.bladeMid, 0.92, 'fx');
+          addPrim(aPrims, af, 'rect', 2, 0, 32, 3.8, 0, '#ffffff', 0.98, 'fx');
+          addRiptideStar(aPrims, af, 16, 0, 18, now * 0.3, pal.slashMain, pal.slashCore, 0.95);
+        } else {
+          addPrim(aPrims, af, 'rect', -2, 0, 24, 6.2, 0, pal.bladeAura, 0.45, 'fx');
+          addPrim(aPrims, af, 'rect', 0, 0, 22, 2.8, 0, '#ffffff', 0.96, 'fx');
+          addPrim(aPrims, af, 'rect', 11, 0, 5.0, 5.0, 45, ar.isRiptide ? pal.slashMain : pal.bladeMid, 0.96, 'fx');
+        }
+        drawPrimList(aPrims, ax, ay, zoom, ar.facing, null, 1, showWire);
+      }
+
+      // Draw Active Riptide Explosion Bursts
+      for (const rb of riptideBursts) {
+        const rx = worldOriginX + rb.x * zoom;
+        const ry = worldOriginY + rb.y * zoom;
+        const prog = clamp01(rb.age / rb.maxAge);
+        const fade = 1 - prog;
+        const rPrims = [];
+        const rf = { x: 0, y: 0, rot: 0 };
+        const sz = rb.size * (0.5 + prog * 1.1);
+        addPrim(rPrims, rf, 'ellipse', 0, 0, sz * 1.4, sz * 1.4, 0, pal.slashMain, fade * 0.28, 'fx');
+        addRiptideStar(rPrims, rf, 0, 0, sz, prog * 90, pal.slashCyan, '#ffffff', fade * 0.95);
+        drawPrimList(rPrims, rx, ry, zoom, 1, null, 1, false);
+      }
+
+      // Floating Popups
+      for (const fp of floatPopups) {
+        const fx = worldOriginX + fp.worldX * zoom;
+        const fy = worldOriginY + fp.worldY * zoom;
+        ctx.save();
+        ctx.globalAlpha = clamp01(fp.life / fp.maxLife);
+        ctx.font = 'bold 11.5px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#070a12';
+        ctx.fillText(fp.text, fx + 1, fy + 1);
+        ctx.fillStyle = fp.color;
+        ctx.fillText(fp.text, fx, fy);
+        ctx.restore();
+      }
+
+      // Top-Left HUD
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.80)';
+      ctx.font = '10.5px monospace';
+      ctx.fillText(`达达利亚 · 图元 ${counts.total} (矩:${counts.rect} 圆:${counts.ellipse})`, 12, 18);
+      if (pose.invulnAura > 0 || invulnTimer > 0) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('● 激流闪步无敌 (i-Frame)', 12, 33);
+      } else {
+        ctx.fillStyle = stance === 'melee' ? '#22d3ee' : '#7dd3fc';
+        ctx.fillText(stance === 'melee' ? '◆ 近战态：纯水双刃 / 合体水长枪' : '◆ 远程态：冬极水弓 (中距挂断流)', 12, 33);
+      }
+
+      // Top-Right Genshin Energy Bar
+      {
+        const barW = 128, barH = 9, bx = W - barW - 14, by = 12;
+        const warnFlash = energyWarnTimer > 0 && Math.floor(energyWarnTimer * 18) % 2 === 0;
+        ctx.save();
+        ctx.fillStyle = 'rgba(13, 16, 26, 0.88)';
+        ctx.fillRect(bx - 5, by - 4, barW + 10, barH + 19);
+        ctx.strokeStyle = warnFlash ? '#f43f5e' : (energy >= ENERGY_MAX ? '#38bdf8' : 'rgba(56, 189, 248, 0.35)');
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx - 5, by - 4, barW + 10, barH + 19);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(bx, by, barW, barH);
+        ctx.fillStyle = energy >= ENERGY_MAX ? '#38bdf8' : '#64748b';
+        ctx.fillRect(bx, by, (energy / ENERGY_MAX) * barW, barH);
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = warnFlash ? '#fda4af' : (energy >= ENERGY_MAX ? '#bae6fd' : '#cbd5e1');
+        ctx.fillText(`能量 ${Math.floor(energy)}/100`, bx, by + 19);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = energy >= ENERGY_MAX ? '#fbbf24' : '#64748b';
+        ctx.fillText(energy >= ENERGY_MAX ? (stance === 'melee' ? 'Q 水光就绪' : 'Q 魔弹就绪') : '普攻/E充能', bx + barW, by + 19);
+        ctx.textAlign = 'left';
+        ctx.restore();
+      }
+
+      btnBurst.classList.toggle('opacity-50', energy < ENERGY_MAX);
+      btnSkill.classList.toggle('opacity-60', switchCd > 0);
+      btnDodge.classList.toggle('opacity-60', dodgeCd > 0);
+      btnDodge.textContent = dodgeCd > 0 ? `闪 ${dodgeCd.toFixed(1)}s` : '闪避 Sh';
+
+      updateTelemetry(pose, meta, counts);
+      requestAnimationFrame(renderStage);
+    }
+
+    // =========================================================================
+    // 10. UI Bindings, Simplified Genshin Keyboard Controls & Lua Export
+    // =========================================================================
+    function syncPresetBtnHighlight() {
+      btns.forEach((b) => {
+        const active = demoLoop && b.dataset.state === currentState;
+        b.className = active
+          ? 'st-btn px-2 py-1 rounded-lg border border-sky-400 bg-sky-500/20 text-sky-200 font-semibold transition'
+          : 'st-btn px-2 py-1 rounded-lg border border-[var(--card-border)] bg-[#0d101a]/70 text-[var(--foreground)] hover:border-sky-400/50 font-medium transition';
+      });
+    }
+
+    function setDemoState(st) {
+      demoLoop = true;
+      currentState = st;
+      stateTime = 0;
+      hitFired = false;
+      demoStepMask = 0;
+      prevDemoCycle = -1;
+      arrows = [];
+      combatWeaponTimer = 0;
+      weaponAlpha = (st === 'idle') ? 0 : 1;
+      if (st === 'melee_seq' || st === 'stance_switch' || st === 'burst_melee') stance = 'melee';
+      else if (st === 'bow_seq' || st === 'burst_bow') stance = 'bow';
+      player.x = 0; player.y = 0; player.vx = 0; player.vy = 0;
+      syncPresetBtnHighlight();
+    }
+
+    function resetArena() {
+      dummies = createInitialDummies();
+      arrows = [];
+      riptideBursts = [];
+      captureProgress = 0;
+      koCount = 0;
+      switchCd = 0;
+      dodgeCd = 0;
+      invulnTimer = 0;
+      combatWeaponTimer = 0;
+      weaponAlpha = 0;
+      energy = 100;
+      player.x = 0; player.y = 0; player.vx = 0; player.vy = 0; player.jumpsLeft = 2;
+      addPopup(0, -68, '舞台已重置', '#38bdf8');
+    }
+
+    function copyCurrentFrameLua() {
+      const lines = [
+        `-- Miliastra Wonderland (千星奇域) UI Primitives: Tartaglia [${currentState}]`,
+        'local TartagliaFramePrims = {'
+      ];
+      for (const item of lastRenderedHeroPrims) {
+        lines.push(
+          `  { id = ${item.id}, x = ${item.x.toFixed(2)}, y = ${item.y.toFixed(2)}, ` +
+          `w = ${item.w.toFixed(2)}, h = ${item.h.toFixed(2)}, rot = ${item.rot.toFixed(2)}, ` +
+          `color = "${item.color}", alpha = ${item.alpha.toFixed(2)} },`
+        );
+      }
+      lines.push('}');
+      const ta = document.createElement('textarea');
+      ta.value = lines.join('\n');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        copyLuaLabel.textContent = `已复制! (${lastRenderedHeroPrims.length} 个图元)`;
+        btnCopyLua.classList.add('border-emerald-400', 'text-emerald-300');
+        setTimeout(() => {
+          copyLuaLabel.textContent = '复制当前帧千星 Lua 图元';
+          btnCopyLua.classList.remove('border-emerald-400', 'text-emerald-300');
+        }, 1600);
+      } catch (err) {
+        copyLuaLabel.textContent = '复制失败，请手动重试';
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+
+    btns.forEach((b) => b.addEventListener('click', () => setDemoState(b.dataset.state)));
+    btnResetArena.addEventListener('click', resetArena);
+    btnRefillEnergy.addEventListener('click', () => {
+      energy = ENERGY_MAX;
+      addPopup(player.x, player.y - 74, '能量已满 (100)', '#34d399');
+    });
+    btnCopyLua.addEventListener('click', copyCurrentFrameLua);
+
+    btnAttack.addEventListener('click', triggerAttack);
+    btnSkill.addEventListener('click', triggerSkill);
+    btnBurst.addEventListener('click', triggerBurst);
+    btnJump.addEventListener('click', triggerJump);
+    btnDodge.addEventListener('click', triggerDodge);
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'a' || k === 'arrowleft') { keys.left = true; enterPlayMode(); }
+      else if (k === 'd' || k === 'arrowright') { keys.right = true; enterPlayMode(); }
+      else if (k === 's' || k === 'arrowdown') { keys.down = true; }
+      else if (e.repeat) return;
+      else if (k === 'j') triggerAttack();
+      else if (k === 'e') triggerSkill();
+      else if (k === 'q') triggerBurst();
+      else if (k === 'shift' || k === 'k') {
+        e.preventDefault();
+        triggerDodge();
+      }
+      else if (k === ' ' || k === 'w' || k === 'arrowup') {
+        e.preventDefault();
+        triggerJump();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'a' || k === 'arrowleft') keys.left = false;
+      else if (k === 'd' || k === 'arrowright') keys.right = false;
+      else if (k === 's' || k === 'arrowdown') keys.down = false;
+    });
+
+    window.addEventListener('resize', setupHiDPICanvas);
+
+    window.onload = function () {
+      setupHiDPICanvas();
+      setDemoState('idle');
+      requestAnimationFrame(renderStage);
+    };
+  </script>
+</body>
+
+</html>
