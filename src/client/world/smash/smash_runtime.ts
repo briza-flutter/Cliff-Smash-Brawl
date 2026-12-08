@@ -25,9 +25,11 @@ import { CONFIG } from '../../config'
 import { isCombatBusy } from '../action_rules'
 import {
   collectSameInstanceActivePids,
+  ensureValidTeamDistribution,
   getArenaLobbyStartBlockReason,
   getArenaPeerDisplayName,
   isArenaTeamOpponents,
+  MAX_ARENA_TEAM_MEMBERS,
   normalizeArenaTeamSlot,
   reassignMembersForMatchType,
   syncArenaLobbyRoster
@@ -1023,11 +1025,13 @@ function setupSmashMatch(ctx: WorldContext): void {
         if (m?.slot === 'blue') blueCount += 1
         else redCount += 1
       }
-      if (redCount <= 0 || blueCount <= 0) {
-        world.playSfx('uiError')
-        world.showToast('组队模式需要红队和蓝队至少各有 1 人', 'warn', 2.4)
-        if (smash.phase !== 'lobby') returnToSmashLobby(ctx)
-        return
+      if (
+        redCount <= 0 ||
+        blueCount <= 0 ||
+        redCount > MAX_ARENA_TEAM_MEMBERS ||
+        blueCount > MAX_ARENA_TEAM_MEMBERS
+      ) {
+        ensureValidTeamDistribution(smash.lobbyMembers, smash.matchType, false)
       }
     }
   }
@@ -1100,7 +1104,7 @@ function setupSmashMatch(ctx: WorldContext): void {
       const isLocal = pid === world.mp.localPid
       const r = isLocal ? undefined : findRemoteByPid(world, pid)
       const member = findSmashLobbyMember(smash, pid)
-      const rawHid = isLocal ? pHero : r?.heroId
+      const rawHid = isLocal ? pHero : (member?.heroId ?? r?.heroId)
       const hid: HeroId = isHeroId(rawHid) ? rawHid : 'tartaglia'
       const rawName = isLocal
         ? (findRosterMember(world.mp, pid)?.name ?? '')
@@ -1112,7 +1116,15 @@ function setupSmashMatch(ctx: WorldContext): void {
             ? `玩家·${getHeroProto(hid).name}`
             : `P${pid}`
       const team: SmashTeam =
-        smash.matchType === 'team' ? (member?.slot === 'blue' ? 'blue' : 'red') : 'ffa'
+        smash.matchType === 'team'
+          ? member?.slot === 'blue'
+            ? 'blue'
+            : member?.slot === 'red'
+              ? 'red'
+              : i % 2 === 0
+                ? 'red'
+                : 'blue'
+          : 'ffa'
       const teamIdx = team === 'red' ? redCountSoFar : team === 'blue' ? blueCountSoFar : i
       if (team === 'red') redCountSoFar += 1
       else if (team === 'blue') blueCountSoFar += 1
@@ -1206,7 +1218,7 @@ function startArenaMapRoll(ctx: WorldContext): void {
   smash.flowTimer = ARENA_MAP_ROLL_SEC
   if (isOnline) {
     syncSmashLobbyMembers(world)
-    reassignMembersForMatchType(smash.lobbyMembers, smash.matchType, true)
+    ensureValidTeamDistribution(smash.lobbyMembers, smash.matchType, false)
     broadcastSmashConfig(ctx)
     broadcastSmashFlow(ctx)
   }
@@ -1240,7 +1252,7 @@ function launchRolledArena(ctx: WorldContext): void {
   if (smash.onlineMode && isMultiplayerActive(world)) {
     const sharedInstId = allocInstanceId(world.mp)
     syncSmashLobbyMembers(world)
-    reassignMembersForMatchType(smash.lobbyMembers, smash.matchType, true)
+    ensureValidTeamDistribution(smash.lobbyMembers, smash.matchType, false)
     for (let i = 0; i < world.mp.remotes.length; i++) {
       const r = world.mp.remotes[i]
       if (findSmashLobbyMember(smash, r.pid) !== undefined || r.mapId === SMASH_PREP_MAP_ID) {
@@ -1535,6 +1547,18 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
     if (localM === undefined) return
     const nextSlot = action.type === 'join_red' ? 'red' : 'blue'
     if (localM.slot !== nextSlot) {
+      let otherCount = 0
+      for (let i = 0; i < smash.lobbyMembers.length; i++) {
+        const lm = smash.lobbyMembers[i]
+        if (lm.pid !== localM.pid && lm.slot === nextSlot) {
+          otherCount += 1
+        }
+      }
+      if (otherCount >= MAX_ARENA_TEAM_MEMBERS) {
+        world.playSfx('uiError')
+        world.showToast('该阵营已满（每组最多 2 人）', 'warn', 2.0)
+        return
+      }
       localM.slot = nextSlot
       localM.ready = false
       world.playSfx('uiClick')
@@ -4226,11 +4250,21 @@ export function handleIncomingSmashPacket(
     syncSmashLobbyMembers(world)
     let m = findSmashLobbyMember(smash, fromPid)
     if (m === undefined) {
+      let safeSlot = slot
+      if (smash.matchType === 'team') {
+        let sameCount = 0
+        for (let i = 0; i < smash.lobbyMembers.length; i++) {
+          if (smash.lobbyMembers[i].slot === safeSlot) sameCount += 1
+        }
+        if (sameCount >= MAX_ARENA_TEAM_MEMBERS) {
+          safeSlot = safeSlot === 'red' ? 'blue' : 'red'
+        }
+      }
       m = {
         pid: fromPid,
         name: getArenaPeerDisplayName(world, fromPid),
         heroId: hid,
-        slot,
+        slot: safeSlot,
         ready
       }
       smash.lobbyMembers.push(m)
@@ -4238,7 +4272,20 @@ export function handleIncomingSmashPacket(
     } else {
       m.heroId = hid
       if (smash.phase === 'lobby' || smash.phase === 'hero_pick') {
-        m.slot = slot
+        let canSwitchSlot = true
+        if (smash.matchType === 'team' && m.slot !== slot) {
+          let otherCount = 0
+          for (let i = 0; i < smash.lobbyMembers.length; i++) {
+            const lm = smash.lobbyMembers[i]
+            if (lm.pid !== fromPid && lm.slot === slot) otherCount += 1
+          }
+          if (otherCount >= MAX_ARENA_TEAM_MEMBERS) {
+            canSwitchSlot = false
+          }
+        }
+        if (canSwitchSlot) {
+          m.slot = slot
+        }
         m.ready = ready
       }
     }

@@ -57,12 +57,16 @@ export function countArenaLobbySlots(members: readonly ArenaLobbyMemberBase[]): 
   return { red, blue, ffa, spec, fighters, allReady }
 }
 
+export const MAX_ARENA_TEAM_MEMBERS = 2
+
 export function defaultArenaSlotForJoin(
   members: readonly ArenaLobbyMemberBase[],
   matchType: PvpMatchType
 ): PvpTeamSlot {
   if (matchType === 'ffa') return 'ffa'
   const counts = countArenaLobbySlots(members)
+  if (counts.red >= MAX_ARENA_TEAM_MEMBERS) return 'blue'
+  if (counts.blue >= MAX_ARENA_TEAM_MEMBERS) return 'red'
   return counts.red <= counts.blue ? 'red' : 'blue'
 }
 
@@ -75,6 +79,9 @@ export function getArenaLobbyStartBlockReason(
   if (matchType === 'team') {
     if (counts.red <= 0 || counts.blue <= 0) {
       return '组队模式需要红队和蓝队至少各有 1 人'
+    }
+    if (counts.red > MAX_ARENA_TEAM_MEMBERS || counts.blue > MAX_ARENA_TEAM_MEMBERS) {
+      return `红队和蓝队每组最多 ${MAX_ARENA_TEAM_MEMBERS} 人`
     }
   } else if (counts.ffa < 2) {
     return '混战模式需要至少 2 名参战玩家'
@@ -192,6 +199,26 @@ export function reassignMembersForMatchType(
     }
     if (resetReady) m.ready = false
   }
+}
+
+export function ensureValidTeamDistribution(
+  members: ArenaLobbyMemberBase[],
+  matchType: PvpMatchType,
+  resetReady = false
+): boolean {
+  if (matchType !== 'team') return false
+  const counts = countArenaLobbySlots(members)
+  if (
+    counts.fighters >= 2 &&
+    (counts.red <= 0 ||
+      counts.blue <= 0 ||
+      counts.red > MAX_ARENA_TEAM_MEMBERS ||
+      counts.blue > MAX_ARENA_TEAM_MEMBERS)
+  ) {
+    reassignMembersForMatchType(members, matchType, resetReady)
+    return true
+  }
+  return false
 }
 
 export function applyLocalLobbyHeroSwitch(

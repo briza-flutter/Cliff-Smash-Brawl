@@ -382,7 +382,7 @@ export function stepMultiplayer(ctx: WorldContext, dt: number, handlers?: MpPack
   stepExitVote(ctx, handlers, dt)
   stepPartyGather(ctx, handlers, dt)
 
-  if (mp.localPid <= 0 && world.worldTime - mp.lastRosterReqAt >= 2.5) {
+  if ((mp.localPid <= 0 || mp.roster.length <= 1) && world.worldTime - mp.lastRosterReqAt >= 3.0) {
     mp.lastRosterReqAt = world.worldTime
     emitMp(ctx, -1, 'roster', '')
   }
