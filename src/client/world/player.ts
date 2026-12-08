@@ -6,6 +6,7 @@ import {
   getHeroKit,
   getHeroProto,
   getMoveDef,
+  PLAYABLE_HERO_IDS,
   SP_CONFIG,
   STAMINA_CONFIG,
   type ActionInputKind,
@@ -33,7 +34,7 @@ import { setPvpReturnTarget } from './pvp'
 import { PVP_ARENA_MAP_ID } from './pvp_rules'
 import { isArenaBattleMapId, SMASH_ARENA_MAP_ID, SMASH_MATCH } from './smash/smash_rules'
 import { applyNoelleAllyGuard, trySmashAirRecoveryDodge } from './smash/smash_interactions'
-import { tryUseHeldSmashOrb } from './smash/smash_runtime'
+import { handleSmashPanelAction, tryUseHeldSmashOrb } from './smash/smash_runtime'
 import type { InputSnapshot, MapleWorld, PlayerState, WorldContext } from './types'
 import { addFloatingText, clamp, findLandingPlatform, getActiveInteractTarget } from './utils'
 import { getConfinedXRange } from './zones'
@@ -63,6 +64,36 @@ function tryInteract(ctx: WorldContext): void {
     return
   }
   const target = getActiveInteractTarget(world)
+  if (target !== undefined && target.kind === 'npc_hero') {
+    const heroButtons = []
+    let defaultIdx = 0
+    for (let i = 0; i < PLAYABLE_HERO_IDS.length; i++) {
+      const hid = PLAYABLE_HERO_IDS[i]
+      const hp = getHeroProto(hid)
+      const isCur = world.player.heroId === hid
+      if (isCur) defaultIdx = i
+      heroButtons.push({
+        label: isCur ? `✓ ${hp.name}` : hp.name,
+        tone: (isCur ? 'gold' : 'secondary') as 'gold' | 'secondary',
+        onConfirm: (): boolean => {
+          handleSmashPanelAction(ctx, { type: 'select_hero', heroId: hid })
+          return true
+        }
+      })
+    }
+    world.openDialog({
+      id: 'smash_prep_hero_switch',
+      title: '备战教官 · 切换出战角色',
+      message:
+        `当前出战：${getHeroProto(world.player.heroId).name}\n` +
+        '选择任意角色立即切换，并在备战大厅热身试招：',
+      tone: 'info',
+      closable: true,
+      defaultIdx,
+      buttons: heroButtons
+    })
+    return
+  }
   if (target !== undefined && target.kind === 'portal' && target.portal !== undefined) {
     const portal = target.portal
     if (portal.toMap === 'pvp_arena') {
@@ -129,10 +160,7 @@ function enterActionState(
   if (state !== 'a3' && state !== 'm3') {
     player.isAirSpike = false
   }
-  if (state === 'dodge') {
-    player.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
-    player.dodgeHeavySwing = false
-  } else if (def.category === 'attack') {
+  if (def.category === 'attack') {
     if ((player.dodgeHeavyTimer ?? 0) > 0) {
       player.dodgeHeavyTimer = 0
       player.dodgeHeavySwing = true

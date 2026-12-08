@@ -5,7 +5,7 @@
  */
 
 import { getChatDockRect, getSafeInsets, SAFE_AREA_CONFIG } from './config'
-import type { MapData, MapTheme, PlatformDef, PortalDef, Rgba } from './maps/types'
+import type { MapData, MapTheme, NpcDef, PlatformDef, PortalDef, Rgba } from './maps/types'
 import { collectSceneAnimAnchors, renderSceneAmbient, type AnimAnchor } from './scene_ambient'
 import { drawPropRects } from './scene_props/index'
 import {
@@ -311,6 +311,30 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
   pushRect(cursor, px - 24, gy - 99, 48, 7, locked ? cMid : C_PORTAL_GOLD)
   pushRect(cursor, px - 6, gy - 101, 12, 10, cRune)
   pushRect(cursor, px - 3, gy - 99, 5, 4, cCore)
+}
+
+function drawNpcRects(cursor: RectCursor, npc: NpcDef): void {
+  const cx = npc.x + npc.w * 0.5
+  const gy = npc.groundY
+  // 底座与金色微光圈
+  pushRect(cursor, cx - 26, gy - 6, 52, 6, [54, 66, 94, 240])
+  pushRect(cursor, cx - 22, gy - 8, 44, 3, [250, 204, 21, 180])
+  pushRect(cursor, cx - 18, gy - 76, 36, 70, [250, 204, 21, 24])
+  // 披风与下摆
+  pushRect(cursor, cx - 15, gy - 44, 30, 38, [30, 58, 138, 255])
+  pushRect(cursor, cx - 12, gy - 44, 24, 34, [59, 130, 246, 255])
+  pushRect(cursor, cx - 14, gy - 12, 28, 6, [250, 204, 21, 230])
+  // 胸甲与肩甲
+  pushRect(cursor, cx - 13, gy - 46, 26, 18, [226, 232, 240, 255])
+  pushRect(cursor, cx - 6, gy - 44, 12, 12, [250, 204, 21, 255])
+  pushRect(cursor, cx - 17, gy - 48, 8, 9, [250, 204, 21, 255])
+  pushRect(cursor, cx + 9, gy - 48, 8, 9, [250, 204, 21, 255])
+  // 头部与发冠
+  pushRect(cursor, cx - 9, gy - 66, 18, 18, [255, 224, 194, 255])
+  pushRect(cursor, cx - 11, gy - 71, 22, 8, [56, 189, 248, 255])
+  pushRect(cursor, cx - 6, gy - 74, 12, 5, [250, 204, 21, 255])
+  pushRect(cursor, cx - 5, gy - 58, 3, 4, [30, 41, 59, 255])
+  pushRect(cursor, cx + 2, gy - 58, 3, 4, [30, 41, 59, 255])
 }
 
 function drawPlatformDecor(
@@ -711,6 +735,9 @@ export function createSceneRenderer(): SceneRenderer {
       const pt = map.portals[i]
       const ptLocked = isPortalMaskBitSet(lockedPortalMask, i)
       drawPortalRects(worldFgCursor, pt, ptLocked)
+    }
+    for (let i = 0; i < map.npcs.length; i++) {
+      drawNpcRects(worldFgCursor, map.npcs[i])
     }
     if (map.victoryPortals !== undefined && map.victoryPortals.length > 0) {
       for (let i = 0; i < map.victoryPortals.length; i++) {

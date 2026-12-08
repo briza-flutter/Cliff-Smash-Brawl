@@ -1558,7 +1558,7 @@ export function createHudView(): HudView {
               detailTitle: '闪避重击 [强化]',
               detailMeta: `剩余窗口：${remStr}s · 拼刀压制 1.35×`,
               detailDesc:
-                '闪避后的下一次普攻附带重击判定：可破盾，且拼刀时强力压制对手（含普通重击）。'
+                '在闪避无敌期间躲过攻击后，下一次普攻附带重击判定：可破盾，且拼刀时强力压制对手（含普通重击）。'
             })
           }
           if (

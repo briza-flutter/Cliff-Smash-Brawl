@@ -38,7 +38,17 @@ export const MAP_SMASH_PREP: MapData = {
     // 中央高台
     { x: 680, y: 310, w: 240, h: 20, oneWay: true }
   ],
-  npcs: [],
+  npcs: [
+    {
+      id: 'npc_hero_switch',
+      name: '备战教官 · 切换角色',
+      x: 400,
+      groundY: 560,
+      w: 44,
+      h: 70,
+      action: 'open_hero_select'
+    }
+  ],
   spawns: [],
   portals: [
     {

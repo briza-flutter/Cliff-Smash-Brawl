@@ -45,7 +45,8 @@ import {
   KOTH_ARENA_MAP_ID
 } from './world/smash/smash_rules'
 import type { DebugHitboxRect, PlayerState } from './world/types'
-import { clamp, measureTextDisplayUnits, truncateDisplayName } from './world/utils'
+import { getWorldActionHint } from './ui/keybindings'
+import { clamp, findNearNpcAction, measureTextDisplayUnits, truncateDisplayName } from './world/utils'
 import { findZoneAtX } from './world/zones'
 
 const POOL = {
@@ -55,6 +56,7 @@ const POOL = {
   PLAYER_PARTS: 340,
   REMOTE_PLAYERS: 3,
   REMOTE_PLAYER_PARTS: 540,
+  NPCS: 4,
   WAVES: 6,
   DMG_TEXTS: 20,
   DEBUG_EDGES: 16
@@ -328,6 +330,7 @@ interface EntityRendererState {
   readonly playerRigPool: ShapeSpriteHandle[]
   readonly remoteRigPool: ShapeSpriteHandle[]
   readonly remoteNameCtrls: Array<ClientUITextBoxControl | undefined>
+  readonly npcNameCtrls: Array<ClientUITextBoxControl | undefined>
   readonly remoteHpBgPool: RectHandle[]
   readonly remoteHpFillPool: RectHandle[]
   readonly remoteStaminaBgPool: RectHandle[]
@@ -342,6 +345,7 @@ interface EntityRendererState {
   readonly slashFxCtrls: Array<ClientUITextBoxControl | undefined>
   readonly playerLabelCache: PlayerLabelCache
   readonly remoteLabelCaches: WorldBoxLabelCache[]
+  readonly npcLabelCaches: WorldBoxLabelCache[]
   readonly used: PoolUsage
 }
 
@@ -419,6 +423,7 @@ function createEntityRendererState(): EntityRendererState {
     playerRigPool: [],
     remoteRigPool: [],
     remoteNameCtrls: [],
+    npcNameCtrls: [],
     remoteHpBgPool: [],
     remoteHpFillPool: [],
     remoteStaminaBgPool: [],
@@ -440,6 +445,7 @@ function createEntityRendererState(): EntityRendererState {
       colorKey: ''
     },
     remoteLabelCaches: [],
+    npcLabelCaches: [],
     used: {
       playerRig: 0,
       remoteRig: 0,
@@ -570,6 +576,13 @@ function initEntityPools(
     bg: c.clear,
     fontSize: 12,
     fontColor: c.white
+  })
+  fillBoxPool(ui, worldLayer, boxPrefabId, s.npcNameCtrls, POOL.NPCS, 'NpcName', {
+    w: 220,
+    h: 28,
+    bg: c.clear,
+    fontSize: 13,
+    fontColor: c.gold
   })
   fillRotatedPool(ui, worldLayer, rectPrefabId, s.bossFxPool, POOL.BOSS_FX, 'BossFx')
   // 形状特效必须是图片控件才能切换形状；缺少图片模板时不创建（特效自动降级为不显示）
@@ -1496,6 +1509,38 @@ function renderDebugHitboxes(s: EntityRendererState, world: MapleWorld): void {
   )
 }
 
+function renderWorldNpcs(s: EntityRendererState, ui: UiKit, world: MapleWorld): void {
+  const c = ui.colors
+  const npcs = world.currentMap.npcs
+  const nearHeroNpc = findNearNpcAction(world, 'open_hero_select', CONFIG.PLAYER.NPC_RADIUS + 20)
+  const interactHint = nearHeroNpc !== undefined ? getWorldActionHint(world, 'interact') : ''
+  for (let i = 0; i < POOL.NPCS; i++) {
+    const ctrl = s.npcNameCtrls[i]
+    if (i < npcs.length) {
+      const npc = npcs[i]
+      const isNear = nearHeroNpc !== undefined && nearHeroNpc.id === npc.id
+      const labelText = isNear ? `★ [${interactHint}] 切换角色` : npc.name
+      const boxW = fitWorldLabelWidth(labelText, 13, 18, 120, 240)
+      const ncx = npc.x + npc.w * 0.5
+      syncWorldBoxLabel(
+        ctrl,
+        s.npcLabelCaches,
+        i,
+        true,
+        ncx - boxW * 0.5,
+        npc.groundY - npc.h - 32,
+        boxW,
+        28,
+        labelText,
+        isNear ? 'gold' : 'cyan',
+        isNear ? c.gold : c.cyan
+      )
+    } else {
+      syncWorldBoxLabel(ctrl, s.npcLabelCaches, i, false, 0, 0, 0, 0, '', 'clear', c.white)
+    }
+  }
+}
+
 export function createEntityRenderer(): EntityRenderer {
   const s = createEntityRendererState()
 
@@ -1510,6 +1555,7 @@ export function createEntityRenderer(): EntityRenderer {
     },
 
     render(ui: UiKit, world: MapleWorld, blinkVisible: boolean): void {
+      renderWorldNpcs(s, ui, world)
       renderLocalPlayer(s, ui, world, blinkVisible)
       renderRemotePlayers(s, ui, world)
       renderSmashAndHeroFx(s, ui, world)

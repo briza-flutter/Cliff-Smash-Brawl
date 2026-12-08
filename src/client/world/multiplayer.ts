@@ -120,6 +120,15 @@ function handleMpItem(
     return
   }
 
+  if (kind.slice(0, 3) === 'sm_') {
+    handlers.onSmashPacket?.(fromPid, kind, data)
+    return
+  }
+  if (kind.slice(0, 3) === 'pv_') {
+    handlers.onPvpPacket?.(fromPid, kind, data)
+    return
+  }
+
   if (remote !== undefined) {
     handleMpProjectileItem(ctx, fromPid, remote, kind, data)
   }
@@ -156,6 +165,10 @@ function handleBundle(ctx: WorldContext, handlers: MpPacketHandlers, data: strin
           kind === 'sm_ko' ||
           kind === 'sm_cfg' ||
           kind === 'sm_flow' ||
+          kind === 'sm_prep' ||
+          kind === 'sm_go' ||
+          kind === 'sm_ret_prep' ||
+          kind === 'sm_req' ||
           kind === 'sm_slot' ||
           kind === 'sm_st' ||
           kind === 'sm_ret' ||
@@ -181,6 +194,10 @@ function handleBundle(ctx: WorldContext, handlers: MpPacketHandlers, data: strin
         kind === 'sm_ko' ||
         kind === 'sm_cfg' ||
         kind === 'sm_flow' ||
+        kind === 'sm_prep' ||
+        kind === 'sm_go' ||
+        kind === 'sm_ret_prep' ||
+        kind === 'sm_req' ||
         kind === 'sm_slot' ||
         kind === 'sm_st' ||
         kind === 'sm_ret' ||

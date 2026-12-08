@@ -52,6 +52,7 @@ import {
   toNum
 } from '../mp_core'
 import { startPartyGather } from '../mp_party'
+import { allocInstanceId } from '../multiplayer'
 import {
   applyRemoteOptimisticPvpHit,
   applyRemotePvpHitImpulse,
@@ -92,6 +93,7 @@ import {
   hitKothPillarIfOverlap,
   isHeavyBreakerMove,
   resolveSmashElementalReaction,
+  tryGrantDodgeHeavyOnInvulnHit,
   tryJustDodgeOnHit
 } from './smash_interactions'
 import {
@@ -361,6 +363,16 @@ export function getEffectiveSmashControllerPid(world: MapleWorld): number {
       const r = remotes[i]
       if (r.pid === inv && isSameInstancePeer(world, r)) {
         return inv
+      }
+    }
+  }
+  if (world.currentMap.id === SMASH_PREP_MAP_ID && world.mp.hostPid > 0) {
+    if (world.mp.hostPid === world.mp.localPid) return world.mp.hostPid
+    const remotes = world.mp.remotes
+    for (let i = 0; i < remotes.length; i++) {
+      const r = remotes[i]
+      if (r.pid === world.mp.hostPid && (r.mapId === '' || r.mapId === SMASH_PREP_MAP_ID)) {
+        return world.mp.hostPid
       }
     }
   }
@@ -987,6 +999,15 @@ function setupSmashMatch(ctx: WorldContext): void {
 
   const isOnline = smash.onlineMode && isMultiplayerActive(world)
   const onlineHumanPids = isOnline ? getSmashHumanPids(world) : []
+  if (isOnline && onlineHumanPids.length < 2 && smash.lobbyMembers.length >= 2) {
+    for (let i = 0; i < smash.lobbyMembers.length; i++) {
+      const pid = smash.lobbyMembers[i].pid
+      if (pid > 0 && onlineHumanPids.indexOf(pid) < 0) {
+        onlineHumanPids.push(pid)
+      }
+    }
+    onlineHumanPids.sort((a, b) => a - b)
+  }
   if (isOnline && onlineHumanPids.length < 2) {
     world.playSfx('uiError')
     world.showToast('联机模式至少需要 2 名真人入场，可等待队友或走单人入口与 AI 练手', 'warn', 2.6)
@@ -1217,7 +1238,19 @@ function launchRolledArena(ctx: WorldContext): void {
   const sy = targetMap === KOTH_ARENA_MAP_ID ? KOTH_MATCH.SPAWN_Y : SMASH_MAIN_ISLAND.Y
   smash.prepSparring = true
   if (smash.onlineMode && isMultiplayerActive(world)) {
-    mpSendPvpPacket(ctx, 0, 'sm_go', `${world.mp.instanceId},${targetMap}`, true)
+    const sharedInstId = allocInstanceId(world.mp)
+    syncSmashLobbyMembers(world)
+    reassignMembersForMatchType(smash.lobbyMembers, smash.matchType, true)
+    for (let i = 0; i < world.mp.remotes.length; i++) {
+      const r = world.mp.remotes[i]
+      if (findSmashLobbyMember(smash, r.pid) !== undefined || r.mapId === SMASH_PREP_MAP_ID) {
+        r.mapId = targetMap
+        r.instanceId = sharedInstId
+      }
+    }
+    mpSendPvpPacket(ctx, 0, 'sm_go', `${sharedInstId},${targetMap}`, true)
+    ctx.requestMapLoad?.(targetMap, sx, sy, sharedInstId)
+    return
   }
   ctx.requestMapLoad?.(targetMap, sx, sy)
 }
@@ -1389,7 +1422,14 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
   const isOnline = smash.onlineMode && isMultiplayerActive(world)
 
   if (action.type === 'select_hero') {
-    if (smash.phase !== 'lobby' && smash.phase !== 'hero_pick' && !smash.prepSparring) return
+    if (
+      smash.phase !== 'lobby' &&
+      smash.phase !== 'hero_pick' &&
+      !smash.prepSparring &&
+      world.currentMap.id !== SMASH_PREP_MAP_ID
+    ) {
+      return
+    }
     const busy =
       smash.phase !== 'hero_pick' &&
       world.player.actionState !== 'idle' &&
@@ -1438,7 +1478,14 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
   }
 
   if (action.type === 'switch_hero') {
-    if (smash.phase !== 'lobby' && smash.phase !== 'hero_pick' && !smash.prepSparring) return
+    if (
+      smash.phase !== 'lobby' &&
+      smash.phase !== 'hero_pick' &&
+      !smash.prepSparring &&
+      world.currentMap.id !== SMASH_PREP_MAP_ID
+    ) {
+      return
+    }
     const busy =
       smash.phase !== 'hero_pick' &&
       world.player.actionState !== 'idle' &&
@@ -1762,6 +1809,7 @@ function resolveIncomingHitOnActor(
     return { hitResult: 0, delta: 0, blocked: false, guardBreak: false }
   }
   if (defActor.invulnTimer > 0) {
+    tryGrantDodgeHeavyOnInvulnHit(world, defActor)
     return { hitResult: 0, delta: 0, blocked: false, guardBreak: false }
   }
 
@@ -3671,7 +3719,13 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
       syncSmashPrepFighters(ctx)
       smash.totalSlots = clamp(smash.lobbyMembers.length, 2, 4) as 2 | 3 | 4
       sendLocalSmashSlot(ctx)
-      world.showToast('检测到其他玩家加入！进入 30 秒备战倒计时！', 'info', 3.0)
+      if (isSmashController(world)) {
+        broadcastSmashConfig(ctx)
+        mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, true)
+      } else {
+        mpSendPvpPacket(ctx, getEffectiveSmashControllerPid(world), 'sm_req', '1', true)
+      }
+      world.showToast('检测到其他玩家加入！进入 15 秒备战倒计时！', 'info', 3.0)
     }
 
     if (smash.phase === 'map_roll') {
@@ -4110,6 +4164,18 @@ export function handleIncomingSmashPacket(
       const parts = splitParts(data, ',')
       const instId = Math.round(toNum(parts[0], world.mp.instanceId))
       const targetMap = isArenaBattleMapId(parts[1]) ? parts[1] : SMASH_ARENA_MAP_ID
+      const resolvedInstId = instId > 0 ? instId : world.mp.instanceId
+      for (let i = 0; i < world.mp.remotes.length; i++) {
+        const r = world.mp.remotes[i]
+        if (
+          r.pid === fromPid ||
+          findSmashLobbyMember(smash, r.pid) !== undefined ||
+          r.mapId === SMASH_PREP_MAP_ID
+        ) {
+          r.mapId = targetMap
+          r.instanceId = resolvedInstId
+        }
+      }
       smash.onlineMode = true
       smash.prepSparring = true
       smash.selectedMapId = targetMap
@@ -4130,6 +4196,19 @@ export function handleIncomingSmashPacket(
 
   if (kind === 'sm_req') {
     if (!isSmashController(world)) return
+    if (world.currentMap.id === SMASH_PREP_MAP_ID) {
+      if (smash.phase === 'map_roll' || smash.phase === 'hero_pick') {
+        broadcastSmashFlow(ctx)
+      } else if (smash.prepSparring) {
+        syncSmashLobbyMembers(world)
+        broadcastSmashConfig(ctx)
+        mpSendPvpPacket(ctx, fromPid, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, true)
+      } else {
+        syncSmashLobbyMembers(world)
+        broadcastSmashConfig(ctx)
+      }
+      return
+    }
     if (smash.phase === 'lobby') {
       syncSmashLobbyMembers(world)
       broadcastSmashConfig(ctx)

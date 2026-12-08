@@ -217,10 +217,7 @@ function enterSmashAiActionState(
   if (state !== 'a3' && state !== 'm3') {
     actor.isAirSpike = false
   }
-  if (state === 'dodge') {
-    actor.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
-    actor.dodgeHeavySwing = false
-  } else if (def.category === 'attack') {
+  if (def.category === 'attack') {
     if ((actor.dodgeHeavyTimer ?? 0) > 0) {
       actor.dodgeHeavyTimer = 0
       actor.dodgeHeavySwing = true

@@ -195,7 +195,7 @@ export interface PlayerState {
   isAirSpike?: boolean
   /** 当前受击硬直是否为真正的强控眩晕（破盾/击溃/长枪），区分于普通受击硬直 */
   hardStun?: boolean
-  /** 闪避后"下一次攻击为重击"Buff 剩余时间（秒） */
+  /** 闪避无敌期间躲过攻击后，"下一次攻击为重击"Buff 剩余时间（秒） */
   dodgeHeavyTimer?: number
   /** 当前攻击是否由闪避重击 Buff 强化（拼刀优先压制 + 破盾） */
   dodgeHeavySwing?: boolean

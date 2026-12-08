@@ -11,14 +11,17 @@
 import type { ClientUIBaseControl, CursorEventType } from 'genshin-ts/runtime/lua'
 
 import { getHeroProto, PLAYABLE_HERO_IDS } from '../characters/index'
+import { MAPS } from '../maps'
 import type { Rgba } from '../maps/types'
 import { getPvpMatchTypeLabel } from '../world/pvp_rules'
 import { KOTH_MATCH, KOTH_RULE_SECTIONS, KOTH_ZONES } from '../world/smash/koth_rules'
 import {
+  ARENA_MAP_ROLL_SEC,
   formatSmashStocks,
   getSmashKnockTier,
   isArenaBattleMapId,
   KOTH_ARENA_MAP_ID,
+  SMASH_ARENA_MAP_ID,
   SMASH_PREP_MAP_ID,
   SMASH_RULE_SECTIONS
 } from '../world/smash/smash_rules'
@@ -108,6 +111,8 @@ const MODAL_CW = MODAL_W - 48
 
 const MAX_FIGHTERS = 4
 const MAX_RULE_SECTIONS = 4
+const MAX_THUMB_PLATS = 10
+const ROLL_SETTLE_SEC = 2.4
 
 const KNOCK_COLOR_SAFE: Rgba = [244, 248, 255, 255]
 const KNOCK_COLOR_WARN: Rgba = [250, 204, 21, 255]
@@ -155,6 +160,22 @@ interface MatchEndRowHandle {
   readonly tag: PxTag
   readonly statText: PxText
   visible: boolean
+}
+
+interface MapRollCardHandle {
+  readonly mapId: string
+  readonly modeLabel: string
+  readonly descText: string
+  readonly border: PxRect
+  readonly bg: PxRect
+  readonly vpFrame: PxRect
+  readonly skyBands: PxRect[]
+  readonly modeCues: PxRect[]
+  readonly plats: PxRect[]
+  readonly title: PxText
+  readonly modeTag: PxTag
+  readonly desc: PxText
+  readonly stateTag: PxTag
 }
 
 export function createSmashView(): SmashView {
@@ -215,6 +236,13 @@ export function createSmashView(): SmashView {
     lobbyRows: ArenaLobbyRowHandle[]
     lobbyVisible: boolean
     ruleSections: RuleSectionHandle[]
+    rollGroup?: PxGroup
+    rollStatusBg?: PxRect
+    rollStatusText?: PxText
+    rollCards: MapRollCardHandle[]
+    rollVisible: boolean
+    lastRollIdx: number
+    lastRollSettled: boolean
     endRows: MatchEndRowHandle[]
     btns: SmashBtnSlot[]
     visible: boolean
@@ -226,6 +254,10 @@ export function createSmashView(): SmashView {
     lobbyRows: [],
     lobbyVisible: false,
     ruleSections: [],
+    rollCards: [],
+    rollVisible: false,
+    lastRollIdx: -1,
+    lastRollSettled: false,
     endRows: [],
     btns: [],
     visible: false,
@@ -398,6 +430,66 @@ export function createSmashView(): SmashView {
         body.setActive(false)
         modalUi.ruleSections.push({ box, title, body, visible: false })
       }
+
+      const rG = pk.group(mP, 'PxSmashRollGroup')
+      const rP = rG.ctrl ?? mP
+      modalUi.rollGroup = rG
+      modalUi.rollStatusBg = pk.rect(rP, 'PxSmashRollStatusBg')
+      modalUi.rollStatusText = pk.text(rP, 'PxSmashRollStatusTxt', PX_FONT.CAPTION, 'center', 'middle')
+      const rollCardDefs: ReadonlyArray<{
+        readonly mapId: string
+        readonly modeLabel: string
+        readonly descText: string
+      }> = [
+        {
+          mapId: SMASH_ARENA_MAP_ID,
+          modeLabel: '2v2 悬崖推崖',
+          descText: '主浮岛 + 左右战略副岛与弹簧垫，将对手击出四向深渊边界 KO（3 命决胜）。'
+        },
+        {
+          mapId: KOTH_ARENA_MAP_ID,
+          modeLabel: '2v2 矿脉抢点',
+          descText: 'A/B/C 三座高低矿台每 30s 轮换，抢占高台阵地与共振晶柱率先达到 100 分获胜。'
+        }
+      ]
+      for (let i = 0; i < rollCardDefs.length; i++) {
+        const def = rollCardDefs[i]
+        const border = pk.rect(rP, `PxSmashRollBorder${i}`)
+        const bg = pk.rect(rP, `PxSmashRollBg${i}`)
+        const vpFrame = pk.rect(rP, `PxSmashRollVpFrame${i}`)
+        const skyBands: PxRect[] = []
+        for (let sb = 0; sb < 3; sb++) {
+          skyBands.push(pk.rect(rP, `PxSmashRollSky${i}_${sb}`))
+        }
+        const modeCues: PxRect[] = []
+        for (let mc = 0; mc < 3; mc++) {
+          modeCues.push(pk.rect(rP, `PxSmashRollCue${i}_${mc}`))
+        }
+        const plats: PxRect[] = []
+        for (let pl = 0; pl < MAX_THUMB_PLATS; pl++) {
+          plats.push(pk.rect(rP, `PxSmashRollPlat${i}_${pl}`))
+        }
+        const title = pk.text(rP, `PxSmashRollTitle${i}`, PX_FONT.HEAD, 'left', 'middle')
+        const modeTag = pk.tag(rP, `PxSmashRollTag${i}`)
+        const desc = pk.text(rP, `PxSmashRollDesc${i}`, PX_FONT.BADGE, 'left', 'top')
+        const stateTag = pk.tag(rP, `PxSmashRollState${i}`)
+        modalUi.rollCards.push({
+          mapId: def.mapId,
+          modeLabel: def.modeLabel,
+          descText: def.descText,
+          border,
+          bg,
+          vpFrame,
+          skyBands,
+          modeCues,
+          plats,
+          title,
+          modeTag,
+          desc,
+          stateTag
+        })
+      }
+      rG.setActive(false)
 
       for (let i = 0; i < MAX_FIGHTERS; i++) {
         const card = pk.rowCard(mP, `PxSmashEndRow${i}`)
@@ -841,7 +933,11 @@ export function createSmashView(): SmashView {
       if (showModal !== modalUi.visible) {
         modalUi.visible = showModal
         modalUi.group?.setActive(showModal)
-        if (!showModal) modalUi.lastSig = ''
+        if (!showModal) {
+          modalUi.lastSig = ''
+          modalUi.lastRollIdx = -1
+          modalUi.lastRollSettled = false
+        }
       }
       if (!showModal) return
 
@@ -851,6 +947,32 @@ export function createSmashView(): SmashView {
       const activeTab = smash.rulesOpen ? 'rules' : smash.lobbyTab
       const flowSec = isMapRoll || isHeroPick ? Math.max(0, Math.ceil(smash.flowTimer)) : 0
       const isKothSelected = smash.arenaMode === 'koth'
+      let rollHighlightIdx = isKothSelected ? 1 : 0
+      let rollSettled = true
+      if (isMapRoll) {
+        const elapsed = Math.max(0, ARENA_MAP_ROLL_SEC - smash.flowTimer)
+        const targetIdx = isKothSelected ? 1 : 0
+        rollSettled = elapsed >= ROLL_SETTLE_SEC
+        if (!rollSettled) {
+          const prog = elapsed / ROLL_SETTLE_SEC
+          const totalFlips = targetIdx === 0 ? 12 : 13
+          const step = Math.floor(totalFlips * (1 - (1 - prog) * (1 - prog)))
+          rollHighlightIdx = step % 2
+        } else {
+          rollHighlightIdx = targetIdx
+        }
+        if (!rollSettled && modalUi.lastRollIdx !== -1 && modalUi.lastRollIdx !== rollHighlightIdx) {
+          world.playSfx('uiClick')
+        }
+        if (!modalUi.lastRollSettled && rollSettled) {
+          world.playSfx('stageClear')
+        }
+        modalUi.lastRollIdx = rollHighlightIdx
+        modalUi.lastRollSettled = rollSettled
+      } else {
+        modalUi.lastRollIdx = -1
+        modalUi.lastRollSettled = false
+      }
       let lobbySig = ''
       for (let i = 0; i < smash.lobbyMembers.length; i++) {
         const m = smash.lobbyMembers[i]
@@ -860,7 +982,8 @@ export function createSmashView(): SmashView {
         `${t.id}|${smash.phase}|${smash.arenaMode}|${smash.selectedMapId}|${smash.rulesOpen ? 1 : 0}|` +
         `${activeTab}|${smash.onlineMode ? 1 : 0}|${smash.matchType}|${smash.winnerTeam}|${world.player.heroId}|` +
         `${canControl ? 1 : 0}|${humanCount}|${smash.totalSlots}|${smash.aiCount}|${smash.maxStocks}|` +
-        `${smash.difficulty}|${smash.winnerSlot}|${smash.fighters.length}|${controllerName}|${flowSec}|${lobbySig}`
+        `${smash.difficulty}|${smash.winnerSlot}|${smash.fighters.length}|${controllerName}|${flowSec}|` +
+        `${isMapRoll ? rollHighlightIdx : -1}|${isMapRoll && rollSettled ? 1 : 0}|${lobbySig}`
       if (mSig === modalUi.lastSig) return
       modalUi.lastSig = mSig
 
@@ -884,10 +1007,12 @@ export function createSmashView(): SmashView {
           MODAL_W,
           MODAL_H,
           t,
-          `★ 随机选图结果：${rolledName}`,
-          isKothSelected
-            ? `模式：矿脉抢点 2v2 · ${flowSec}s 后进入选角...`
-            : `模式：悬崖击飞 2v2 红蓝对抗 · ${flowSec}s 后进入选角...`,
+          rollSettled ? `★ 随机选图结果：${rolledName}` : '★ 随机抽图中...',
+          rollSettled
+            ? isKothSelected
+              ? `模式：矿脉抢点 2v2 · ${flowSec}s 后进入选角...`
+              : `模式：悬崖击飞 2v2 红蓝对抗 · ${flowSec}s 后进入选角...`
+            : '正在从竞技地图池中滚动抽取本局战场...',
           undefined
         )
       } else if (isHeroPick) {
@@ -975,8 +1100,117 @@ export function createSmashView(): SmashView {
       const showConfig = !isMatchEnd && !isMapRoll && !isHeroPick && activeTab === 'config'
       const showOnlineLobby = showConfig && smash.onlineMode
       const showSoloConfig = showConfig && !smash.onlineMode
-      const showRules = !isMatchEnd && !isHeroPick && (activeTab === 'rules' || isMapRoll)
+      const showRules = !isMatchEnd && !isHeroPick && !isMapRoll && activeTab === 'rules'
       const showRosterList = showOnlineLobby || isHeroPick
+
+      if (isMapRoll !== modalUi.rollVisible) {
+        modalUi.rollVisible = isMapRoll
+        modalUi.rollGroup?.setActive(isMapRoll)
+      }
+      if (isMapRoll) {
+        const rolledName = isKothSelected ? '晶簇矿坑·三台争夺' : '裂空浮岛·乱斗擂台'
+        modalUi.rollStatusBg?.set(MODAL_CX, MODAL_Y + 82, MODAL_CW, 32, t.footer)
+        if (modalUi.rollStatusText) {
+          modalUi.rollStatusText.setRect(MODAL_CX, MODAL_Y + 82, MODAL_CW, 32)
+          modalUi.rollStatusText.setText(
+            rollSettled ? `★ 已锁定本局地图：${rolledName}` : '▼ 正在随机滚动抽图...'
+          )
+          modalUi.rollStatusText.setColor(rollSettled ? KNOCK_COLOR_WARN : CYAN_SOFT)
+          modalUi.rollStatusText.setOutline(ol)
+        }
+        for (let i = 0; i < modalUi.rollCards.length; i++) {
+          const rc = modalUi.rollCards[i]
+          const mData = MAPS[rc.mapId]
+          const isActive = rollHighlightIdx === i
+          const isLocked = rollSettled && isActive
+          const cx = MODAL_CX + i * 420
+          const cy = MODAL_Y + 124
+          const borderCol: Rgba = isActive ? KNOCK_COLOR_WARN : t.outline
+          const bgCol: Rgba = isLocked
+            ? [42, 38, 22, 245]
+            : isActive
+              ? [32, 46, 72, 242]
+              : t.headerShade
+          rc.border.set(cx, cy, 392, 322, borderCol)
+          rc.bg.set(cx + 4, cy + 4, 384, 314, bgCol)
+          const vx = cx + 14
+          const vy = cy + 14
+          const vw = 364
+          const vh = 166
+          rc.vpFrame.set(vx - 2, vy - 2, vw + 4, vh + 4, isActive ? KNOCK_COLOR_WARN : t.outline)
+          if (mData !== undefined) {
+            const mt = mData.theme
+            rc.skyBands[0].set(vx, vy, vw, 56, mt.sky[0])
+            rc.skyBands[1].set(vx, vy + 56, vw, 55, mt.sky[2])
+            rc.skyBands[2].set(vx, vy + 111, vw, 55, mt.sky[5])
+            const mw = Math.max(1, mData.width)
+            const mh = Math.max(1, mData.height)
+            if (rc.mapId === SMASH_ARENA_MAP_ID) {
+              const cueCol: Rgba = [248, 82, 82, 95]
+              rc.modeCues[0].set(vx, vy, 12, vh, cueCol)
+              rc.modeCues[1].set(vx + vw - 12, vy, 12, vh, cueCol)
+              rc.modeCues[2].set(vx, vy + vh - 10, vw, 10, cueCol)
+            } else {
+              for (let mc = 0; mc < 3; mc++) {
+                const kz = KOTH_ZONES[mc]
+                const zx = vx + Math.round((kz.x / mw) * vw)
+                const zy = vy + Math.round((kz.y / mh) * vh)
+                const zw = Math.max(12, Math.round((kz.w / mw) * vw))
+                const zh = Math.max(10, Math.round((kz.h / mh) * vh))
+                rc.modeCues[mc].set(zx, zy, zw, zh, [250, 204, 21, 95])
+              }
+            }
+            for (let pl = 0; pl < MAX_THUMB_PLATS; pl++) {
+              const platCtrl = rc.plats[pl]
+              if (pl < mData.platforms.length) {
+                const plat = mData.platforms[pl]
+                const px = vx + Math.round((plat.x / mw) * vw)
+                const py = vy + Math.round((plat.y / mh) * vh)
+                const pw = Math.max(8, Math.round((plat.w / mw) * vw))
+                const maxH = Math.max(4, vy + vh - py)
+                const ph = plat.oneWay
+                  ? Math.min(5, maxH)
+                  : Math.min(maxH, Math.max(8, Math.round((plat.h / mh) * vh)))
+                platCtrl.setActive(true)
+                platCtrl.set(px, py, pw, ph, plat.oneWay ? mt.platTop : mt.groundTop)
+              } else {
+                platCtrl.setActive(false)
+              }
+            }
+          }
+          const ty = cy + 190
+          rc.title.setRect(cx + 14, ty, 240, 28)
+          rc.title.setText(mData !== undefined ? mData.name : rc.mapId)
+          rc.title.setColor(isActive ? KNOCK_COLOR_WARN : t.title)
+          rc.title.setOutline(ol)
+          rc.modeTag.set(
+            cx + 262,
+            ty + 2,
+            116,
+            24,
+            rc.modeLabel,
+            rc.mapId === KOTH_ARENA_MAP_ID ? TEAM_BLUE_FILL : TEAM_RED_FILL,
+            PX_WHITE,
+            t.outline,
+            PX_FONT.BADGE
+          )
+          rc.desc.setRect(cx + 14, ty + 36, 364, 52)
+          rc.desc.setText(rc.descText)
+          rc.desc.setColor(t.text)
+          rc.desc.setOutline(ol)
+          rc.stateTag.set(
+            cx + 14,
+            cy + 284,
+            364,
+            26,
+            isLocked ? '★ 本局锁定战场' : isActive ? '▲ 指针选中' : '· 候选战场',
+            isLocked ? STATUS_COLOR.warn : isActive ? STATUS_COLOR.info : t.footer,
+            PX_WHITE,
+            t.outline,
+            PX_FONT.BADGE
+          )
+        }
+      }
 
       if (showRosterList !== modalUi.lobbyVisible) {
         modalUi.lobbyVisible = showRosterList

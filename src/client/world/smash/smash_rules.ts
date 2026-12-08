@@ -10,7 +10,7 @@ export const SMASH_PREP_MAP_ID = 'smash_prep'
 export const SMASH_ARENA_MAP_ID = 'smash_arena'
 export const KOTH_ARENA_MAP_ID = 'koth_arena'
 export const SMASH_PREP_COUNTDOWN_SEC = 15
-export const ARENA_MAP_ROLL_SEC = 2.6
+export const ARENA_MAP_ROLL_SEC = 3.6
 export const ARENA_HERO_PICK_SEC = 15.0
 
 export function isArenaBattleMapId(mapId: string): boolean {

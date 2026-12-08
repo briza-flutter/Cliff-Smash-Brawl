@@ -20,6 +20,7 @@ import {
   evaluateSmashComboProtection,
   isHeavyBreakerMove,
   resolveSmashElementalReaction,
+  tryGrantDodgeHeavyOnInvulnHit,
   tryJustDodgeOnHit
 } from './smash_interactions'
 import { SMASH_MATCH } from './smash_rules'
@@ -83,6 +84,7 @@ export function resolveKothHitOnActor(
     return { hitResult: 0, dmg: 0, killed: false }
   }
   if (defActor.invulnTimer > 0) {
+    tryGrantDodgeHeavyOnInvulnHit(world, defActor)
     return { hitResult: 0, dmg: 0, killed: false }
   }
 

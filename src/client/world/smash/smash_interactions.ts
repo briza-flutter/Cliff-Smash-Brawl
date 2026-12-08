@@ -349,6 +349,7 @@ export function tryJustDodgeOnHit(
   ) {
     defender.justDodgeTriggered = true
     defender.justDodgeCounterTimer = SMASH_MATCH.JUST_DODGE_COUNTER_SEC
+    defActor.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
     defActor.stamina = Math.min(
       defActor.maxStamina,
       defActor.stamina + SMASH_MATCH.JUST_DODGE_STAMINA_REFUND
@@ -372,6 +373,18 @@ export function tryJustDodgeOnHit(
     return true
   }
   return false
+}
+
+/** 在闪避无敌帧内成功躲过攻击时，激活「闪避重击」强化窗口 */
+export function tryGrantDodgeHeavyOnInvulnHit(world: MapleWorld, defActor: PlayerState): void {
+  if (defActor.actionState !== 'dodge' || defActor.invulnTimer <= 0) return
+  const hadBuff = (defActor.dodgeHeavyTimer ?? 0) > 0
+  defActor.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
+  if (!hadBuff) {
+    const cx = defActor.x + defActor.w * 0.5
+    addFloatingText(world, cx, defActor.y - 32, '✦ 闪避重击!', 'sp')
+    world.playSfx('dodgeDash')
+  }
 }
 
 export function hitKothPillarIfOverlap(

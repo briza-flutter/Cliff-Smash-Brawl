@@ -235,7 +235,7 @@ export function allocInstanceId(mp: MultiplayerState): number {
 /** 判定远端队友是否与本地玩家处于同一地图、同一副本实例 */
 export function isSameInstancePeer(world: MapleWorld, r: RemotePlayerState): boolean {
   if (r.mapId === '' || r.mapId !== world.currentMap.id) return false
-  if (world.currentMap.isSafeZone) return true
+  if (world.currentMap.isSafeZone || world.currentMap.id === 'smash_prep') return true
   if (r.instanceId !== world.mp.instanceId) return false
   return true
 }
