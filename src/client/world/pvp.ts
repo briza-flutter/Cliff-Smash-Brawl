@@ -563,6 +563,7 @@ export function pvpOnMapLoaded(ctx: WorldContext): void {
   if (world.currentMap.id === PVP_ARENA_MAP_ID) {
     pvpClock = 0
     world.pvp.phase = 'training'
+    world.pvp.ai.playerKoTimer = 0
     recalcPlayerStats(world.player, false, world)
     world.player.hp = world.player.maxHp
     world.player.sp = 60
@@ -575,6 +576,7 @@ export function pvpOnMapLoaded(ctx: WorldContext): void {
     world.pvp.phase = 'none'
     world.pvp.dummy.uid = 0
     world.pvp.ai.active = false
+    world.pvp.ai.playerKoTimer = 0
     if (world.smash.phase === 'none' && !world.smash.prepSparring) {
       world.smash.fighters = []
       world.smash.orbs = []

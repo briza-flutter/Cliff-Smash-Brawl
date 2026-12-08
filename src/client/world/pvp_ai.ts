@@ -5,7 +5,7 @@
  * 极限闪避、脱离闪避与 5 击连击保护，确保红门训练体验与正式占点完全一致。
  */
 
-import { getHeroProto, isHeroId, STAMINA_CONFIG, type HeroId } from '../characters/index'
+import { getHeroKit, getHeroProto, getMoveDef, isHeroId, STAMINA_CONFIG, type HeroId } from '../characters/index'
 import { CONFIG } from '../config'
 import {
   getFighterHurtDrag,
@@ -30,7 +30,15 @@ import type { SmashFighterState } from './smash/smash_types'
 import type { MapleWorld, PlayerState, PvpAiHooks, WorldContext } from './types'
 import { addFloatingText, clamp, findLandingPlatform } from './utils'
 
-function resetTrainingFighterCombatState(f: SmashFighterState, actor: PlayerState): void {
+const PVP_DUEL_KO_DELAY_SEC = 1.6
+
+function resetTrainingFighterCombatState(
+  f: SmashFighterState,
+  actor: PlayerState,
+  resetResources = true
+): void {
+  f.alive = true
+  f.respawnInvulnTimer = 0
   f.lastAttackerSlot = -1
   f.lastHitTime = -100
   f.outOfCombatHealAccum = 0
@@ -63,6 +71,10 @@ function resetTrainingFighterCombatState(f: SmashFighterState, actor: PlayerStat
   actor.vy = 0
   actor.knockbackTimer = 0
   actor.hurtBlinkTimer = 0
+  actor.guardBlockCd = 0
+  actor.guardHitTimer = 0
+  actor.attackCd = 0
+  actor.suppressCdTimer = 0
   actor.actionState = 'idle'
   actor.actionTime = 0
   actor.riptideTimer = 0
@@ -75,6 +87,119 @@ function resetTrainingFighterCombatState(f: SmashFighterState, actor: PlayerStat
   actor.stamina = actor.maxStamina
   actor.staminaRegenDelay = 0
   actor.dodgeCd = 0
+  if (resetResources) {
+    actor.sp = 60
+    actor.heroRuntime = getHeroKit(actor.heroId).hooks.createRuntimeState()
+  }
+}
+
+function stepKoActorPhysics(world: MapleWorld, actor: PlayerState, isDead: boolean, dt: number): void {
+  actor.vx = 0
+  actor.invulnTimer = 0
+  actor.hurtBlinkTimer = 0
+  actor.knockbackTimer = 0
+  actor.trailSamples.length = 0
+  if (isDead) {
+    const defeatDur = getMoveDef('defeat', actor.heroId).duration
+    if (actor.actionState !== 'defeat') {
+      actor.actionState = 'defeat'
+      actor.actionTime = 0
+    } else {
+      actor.actionTime = Math.min(defeatDur, actor.actionTime + dt)
+    }
+  } else if (actor.actionState !== 'idle') {
+    actor.actionState = 'idle'
+    actor.actionTime = 0
+  }
+
+  if (!actor.grounded) {
+    const prevBottom = actor.y + actor.h
+    actor.vy = Math.min(CONFIG.PLAYER.MAX_FALL_SPEED, actor.vy + CONFIG.PLAYER.GRAVITY * dt)
+    actor.y += actor.vy * dt
+    const plat = findLandingPlatform(
+      world.currentMap.platforms,
+      actor.x,
+      actor.w,
+      actor.vy,
+      prevBottom,
+      actor.y + actor.h,
+      true
+    )
+    if (plat !== undefined) {
+      actor.y = plat.y - actor.h
+      actor.vy = 0
+      actor.grounded = true
+      actor.standingOneWay = plat.oneWay
+      actor.jumpsLeft = 2
+    }
+  }
+}
+
+function restartPvpDuelRound(ctx: WorldContext): void {
+  const { world } = ctx
+  const pFighter = world.smash.fighters[0]
+  const aiFighter = world.smash.fighters[1]
+
+  const spawn = world.currentMap.defaultSpawn
+  world.player.x = spawn.x - world.player.w * 0.5
+  world.player.y = spawn.groundY - world.player.h
+  world.player.facing = 1
+  world.player.grounded = true
+  world.player.standingOneWay = false
+  world.player.jumpsLeft = 2
+  world.player.dropThroughTimer = 0
+  if (pFighter !== undefined) {
+    resetTrainingFighterCombatState(pFighter, world.player, true)
+    world.player.invulnTimer = 0.5
+  }
+
+  const m = findDummyEntity(world)
+  if (aiFighter !== undefined && aiFighter.actor !== undefined) {
+    const aiActor = aiFighter.actor
+    const floorY = world.currentMap.platforms[0]?.y ?? 600
+    const homeX = clamp(world.pvp.dummy.homeX, 80, world.currentMap.width - 80)
+    aiActor.x = homeX - aiActor.w * 0.5
+    aiActor.y = floorY - aiActor.h
+    aiActor.facing = -1
+    aiActor.grounded = true
+    aiActor.standingOneWay = false
+    aiActor.jumpsLeft = 2
+    aiActor.dropThroughTimer = 0
+    resetTrainingFighterCombatState(aiFighter, aiActor, true)
+    aiActor.invulnTimer = 0.5
+    if (m !== undefined) {
+      m.x = aiActor.x
+      m.y = aiActor.y
+      m.hp = aiActor.hp
+      m.maxHp = aiActor.maxHp
+      m.hurtFlashTimer = 0
+      m.hitstunTimer = 0
+    }
+  }
+
+  world.pvp.ai.playerKoTimer = 0
+  world.pvp.ai.thinkTimer = 0.35
+  world.pvp.ai.atkCdTimer = 0.6
+  world.pvp.ai.guardHoldTimer = 0
+  world.pvp.ai.chantHoldTimer = 0
+  world.pvp.ai.chantTargetStage = 0
+  world.pvp.ai.pendingCombo = []
+  world.pvp.ai.dodgeChainCount = 0
+  world.pvp.ai.dodgeChainResetTimer = 0
+  world.pvp.ai.evadeCdTimer = 0
+
+  world.waves = []
+  world.heroProjectiles = []
+  world.heroFields = []
+  world.smash.orbs = []
+  world.smash.springs = []
+
+  resetDummyComboState(world)
+  world.pvp.dummy.lifeStartAt = -1
+  world.pvp.dummy.guardStamina = aiFighter?.guardStamina ?? PVP_GLOBAL.GUARD.MAX_STAMINA
+  world.pvp.dummy.guardBrokenTimer = 0
+  syncSmashProxies(ctx)
+  world.showToast('★ 新一局开始!', 'info', 1.5)
 }
 
 function pinTrainingDummyInPlace(world: MapleWorld, actor: PlayerState): void {
@@ -208,6 +333,7 @@ function syncDummyTrainingState(ctx: WorldContext): void {
     behavior === 'stand' || behavior === 'guard' || behavior === 'react' ? behavior : 'react'
   ai.thinkTimer = 0.2
   ai.atkCdTimer = 0.45
+  ai.playerKoTimer = 0
 
   const pName = world.player.heroName !== '' ? world.player.heroName : getHeroProto(pHero).name
   const oppLabel = isAi
@@ -293,6 +419,7 @@ export function createPvpAiHooks(): PvpAiHooks {
 
     onAfterTrainingHit(ctx, defender, defActor, moveKey, dmg, isCrit, killed) {
       const { world } = ctx
+      const isAiDuel = isPvpAiBehavior(world.pvp.dummy.behavior)
       if (!defender.isPlayer) {
         if (world.pvp.dummy.behavior === 'stand' && !killed) {
           pinTrainingDummyInPlace(world, defActor)
@@ -300,27 +427,71 @@ export function createPvpAiHooks(): PvpAiHooks {
         recordPvpTrainingHit(world, moveKey, dmg, isCrit, killed)
         if (killed) {
           resetDummyComboState(world)
-          resetTrainingFighterCombatState(defender, defActor)
-          defActor.invulnTimer = 0.55
+          if (isAiDuel) {
+            defender.alive = false
+            defActor.hp = 0
+            defActor.vx = 0
+            defActor.actionState = 'defeat'
+            defActor.actionTime = 0
+            defActor.hurtBlinkTimer = 0
+            defActor.knockbackTimer = 0
+            defActor.trailSamples.length = 0
+            const pFighter = world.smash.fighters[0]
+            if (pFighter !== undefined) pFighter.respawnInvulnTimer = PVP_DUEL_KO_DELAY_SEC + 0.5
+            world.pvp.ai.playerKoTimer = PVP_DUEL_KO_DELAY_SEC
+            addFloatingText(
+              world,
+              defActor.x + defActor.w * 0.5,
+              defActor.y - 26,
+              '★ 击杀获胜!',
+              'sp'
+            )
+            world.showToast('★ 本局获胜！即将重新开始...', 'info', PVP_DUEL_KO_DELAY_SEC)
+          } else {
+            resetTrainingFighterCombatState(defender, defActor, false)
+            defActor.invulnTimer = 0.55
+            addFloatingText(
+              world,
+              defActor.x + defActor.w * 0.5,
+              defActor.y - 26,
+              '★ 击杀重置!',
+              'sp'
+            )
+          }
+        }
+      } else if (killed) {
+        world.pvp.ai.aiWins += 1
+        if (isAiDuel) {
+          defender.alive = false
+          defActor.hp = 0
+          defActor.vx = 0
+          defActor.actionState = 'defeat'
+          defActor.actionTime = 0
+          defActor.hurtBlinkTimer = 0
+          defActor.knockbackTimer = 0
+          defActor.trailSamples.length = 0
+          const aiFighter = world.smash.fighters[1]
+          if (aiFighter !== undefined) aiFighter.respawnInvulnTimer = PVP_DUEL_KO_DELAY_SEC + 0.5
+          world.pvp.ai.playerKoTimer = PVP_DUEL_KO_DELAY_SEC
           addFloatingText(
             world,
             defActor.x + defActor.w * 0.5,
             defActor.y - 26,
-            '★ 击杀重置!',
+            '✕ 败北!',
+            'crit'
+          )
+          world.showToast('✕ 本局败北！即将重新开始...', 'warn', PVP_DUEL_KO_DELAY_SEC)
+        } else {
+          resetTrainingFighterCombatState(defender, defActor, false)
+          defActor.invulnTimer = 1.0
+          addFloatingText(
+            world,
+            defActor.x + defActor.w * 0.5,
+            defActor.y - 26,
+            '★ 败北重置!',
             'sp'
           )
         }
-      } else if (killed) {
-        resetTrainingFighterCombatState(defender, defActor)
-        defActor.invulnTimer = 1.0
-        world.pvp.ai.aiWins += 1
-        addFloatingText(
-          world,
-          defActor.x + defActor.w * 0.5,
-          defActor.y - 26,
-          '★ 败北重置!',
-          'sp'
-        )
       }
     },
 
@@ -346,6 +517,23 @@ export function createPvpAiHooks(): PvpAiHooks {
 
       if (isHeroId(world.player.heroId)) {
         pFighter.heroId = world.player.heroId
+      }
+
+      if (world.pvp.ai.playerKoTimer > 0) {
+        world.pvp.ai.playerKoTimer = Math.max(0, world.pvp.ai.playerKoTimer - dt)
+        if (world.pvp.ai.playerKoTimer <= 0) {
+          restartPvpDuelRound(ctx)
+          return
+        }
+        stepKoActorPhysics(world, aiActor, !aiFighter.alive, dt)
+        syncSmashProxies(ctx)
+        m.x = aiActor.x
+        m.y = aiActor.y
+        m.hurtFlashTimer = 0
+        m.hitstunTimer = 0
+        m.hp = aiActor.hp
+        m.maxHp = aiActor.maxHp
+        return
       }
 
       for (let oi = smash.orbs.length - 1; oi >= 0; oi--) {

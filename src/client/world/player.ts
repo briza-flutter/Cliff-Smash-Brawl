@@ -422,8 +422,11 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
   if (input.left) moveDir -= 1
   if (input.right) moveDir += 1
 
+  const pvpKoFreeze = world.pvp.phase === 'training' && world.pvp.ai.playerKoTimer > 0
+  const pvpKoDefeat = pvpKoFreeze && world.smash.fighters[0]?.alive === false
   const uiBlocking =
     world.playerDead ||
+    pvpKoFreeze ||
     world.dialog.open ||
     world.settingsPanelOpen ||
     world.mobileLayoutEditOpen ||
@@ -435,7 +438,7 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
     world.smash.phase === 'countdown' ||
     world.smash.phase === 'match_end'
 
-  if (!world.playerDead && !world.dialog.open && input.interactPressed) {
+  if (!world.playerDead && !pvpKoFreeze && !world.dialog.open && input.interactPressed) {
     tryInteract(ctx)
   }
   if (player.suppressCdTimer > 0) {
@@ -460,7 +463,7 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
   }
   const lockActionTime = kit.hooks.shouldLockActionTime?.(player) === true
 
-  if (world.playerDead) {
+  if (world.playerDead || pvpKoDefeat) {
     const defeatDur = getMoveDef('defeat', player.heroId).duration
     if (player.actionState !== 'defeat') {
       player.actionState = 'defeat'
