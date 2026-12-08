@@ -1546,6 +1546,60 @@ export function createHudView(): HudView {
               detailDesc: '圣泉甘露领域赐予的守护效果，期间受到的全部伤害降低 25%。'
             })
           }
+          if (world.player.actionState === 'hurt' && world.player.knockbackTimer > 0) {
+            const remStr = world.player.knockbackTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_SHIELD_BREAK_ID,
+              fallback: '晕',
+              label: `晕${remStr}s`,
+              theme: 'red',
+              iconTint: 'red',
+              textTint: 'red',
+              detailTitle: '受击眩晕 [硬直]',
+              detailMeta: `剩余硬直：${remStr}s`,
+              detailDesc: '受击硬直中，落地且计时归零前无法移动或出招（连受 5 击触发受身脱离）。'
+            })
+          }
+          if (arenaStatusFighter.guardBrokenTimer > 0) {
+            const remStr = arenaStatusFighter.guardBrokenTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_SHIELD_BREAK_ID,
+              fallback: '破',
+              label: `破${remStr}s`,
+              theme: 'red',
+              iconTint: 'red',
+              textTint: 'red',
+              detailTitle: '破防眩晕 [护盾击溃]',
+              detailMeta: `剩余硬直：${remStr}s`,
+              detailDesc: '护盾耐力耗尽被击破，恢复前无法继续格挡且易被重创。'
+            })
+          }
+          if (arenaStatusFighter.comboProtectTimer > 0) {
+            const remStr = arenaStatusFighter.comboProtectTimer.toFixed(1)
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_INVULN_SHIELD_ID,
+              fallback: '护',
+              label: `护${remStr}s`,
+              theme: 'emerald',
+              iconTint: 'emerald',
+              textTint: 'emerald',
+              detailTitle: '连击保护 [受身无敌]',
+              detailMeta: `剩余无敌：${remStr}s`,
+              detailDesc: '连续受击 5 次触发强制受身脱战，短时间内免疫伤害与眩晕。'
+            })
+          } else if (arenaStatusFighter.comboHitsTaken > 0) {
+            statusSpecs.push({
+              iconId: UI_REF_CONSTANTS.ICON_INVULN_SHIELD_ID,
+              fallback: '连',
+              label: `连${arenaStatusFighter.comboHitsTaken}/5`,
+              theme: 'gold',
+              iconTint: 'gold',
+              textTint: 'gold',
+              detailTitle: '受击连段计数',
+              detailMeta: `当前连段：${arenaStatusFighter.comboHitsTaken} / 5 击`,
+              detailDesc: '连续受击达到 5 击时将自动触发强制受身并脱离眩晕。'
+            })
+          }
         }
 
         const pvpActive = false

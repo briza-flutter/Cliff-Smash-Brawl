@@ -170,8 +170,8 @@ const NOELLE_SKILLS: readonly HeroSkillCatalogEntry[] = [
     HERO_HUD_ICON_IDS.SHIELD,
     '盾',
     [250, 204, 21, 255],
-    '周身震退 + 6s黄金岩盾',
-    '召唤6s黄金岩盾（CD 4.5s），期间霸体且抗击退45%。',
+    '震退眩晕 + 4.5s霸体岩盾',
+    '震退周围敌人并造成受击眩晕（PVP约0.6s），展开4.5s黄金岩盾（期间霸体免晕、击飞降至68%；被重击破盾会反被眩晕1.0s）。',
     'skill'
   ),
   mkEntry(

@@ -678,7 +678,8 @@ function renderLocalPlayer(
     let smashPlayer: (typeof world.smash.fighters)[number] | undefined
     const inArenaBattle = isArenaBattleMapId(world.currentMap.id)
     const inKothMap = world.currentMap.id === KOTH_ARENA_MAP_ID
-    if (inArenaBattle) {
+    const inPvpTraining = world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'training'
+    if (inArenaBattle || inPvpTraining) {
       for (let fi = 0; fi < world.smash.fighters.length; fi++) {
         if (world.smash.fighters[fi].isPlayer) {
           smashPlayer = world.smash.fighters[fi]
@@ -687,20 +688,35 @@ function renderLocalPlayer(
       }
     }
     const smashPlayerTeamTag =
-      smashPlayer !== undefined && (world.smash.matchType === 'team' || inKothMap)
+      smashPlayer !== undefined && !inPvpTraining && (world.smash.matchType === 'team' || inKothMap)
         ? smashPlayer.team === 'red'
           ? '[红] '
           : '[蓝] '
         : ''
+    const playerSuperArmor = getHeroKit(p.heroId).hooks.isHurtSuperArmor?.(p) === true
+    const playerStunTag =
+      smashPlayer === undefined
+        ? ''
+        : smashPlayer.comboProtectTimer > 0
+          ? ' [受身无敌]'
+          : smashPlayer.guardBrokenTimer > 0
+            ? ` [破盾眩晕 ${smashPlayer.guardBrokenTimer.toFixed(1)}s]`
+            : p.actionState === 'hurt' && p.knockbackTimer > 0
+              ? ` [眩晕 ${p.knockbackTimer.toFixed(1)}s]`
+              : playerSuperArmor
+                ? ' [霸体·免晕]'
+                : smashPlayer.comboHitsTaken > 0
+                  ? ` [连击${smashPlayer.comboHitsTaken}/5]`
+                  : ''
     const playerText =
       smashPlayer !== undefined
-        ? inKothMap
-          ? `${smashPlayerTeamTag}${heroProto.name}`
-          : `${smashPlayerTeamTag}${heroProto.name} ${Math.round(smashPlayer.knockPct)}%`
+        ? inKothMap || inPvpTraining
+          ? `${smashPlayerTeamTag}${heroProto.name}${playerStunTag}`
+          : `${smashPlayerTeamTag}${heroProto.name} ${Math.round(smashPlayer.knockPct)}%${playerStunTag}`
         : heroProto.name
     const playerLabelW =
       smashPlayer !== undefined
-        ? fitWorldLabelWidth(playerText, 13, 16, 72, 160)
+        ? fitWorldLabelWidth(playerText, 13, 16, 72, 240)
         : fitWorldLabelWidth(playerText, 13, 20, 72, 260)
     const boxW = smashPlayer !== undefined ? playerLabelW : Math.max(160, playerLabelW)
     const boxX = p.x + p.w * 0.5 - boxW * 0.5
@@ -724,17 +740,30 @@ function renderLocalPlayer(
           ? 'red'
           : 'cyan'
         : undefined
+    const isPlayerStunned =
+      smashPlayer !== undefined &&
+      (smashPlayer.guardBrokenTimer > 0 || (p.actionState === 'hurt' && p.knockbackTimer > 0))
     const colorKey = isDebugInvuln
       ? 'debug'
-      : kothColorKey !== undefined
-        ? kothColorKey
-        : smashTier !== undefined
-          ? `smash:${smashTier}`
-          : 'cyan'
+      : isPlayerStunned
+        ? 'red'
+        : smashPlayer !== undefined && smashPlayer.comboProtectTimer > 0
+          ? 'emerald'
+          : playerSuperArmor && smashPlayer !== undefined
+            ? 'gold'
+            : kothColorKey !== undefined
+              ? kothColorKey
+              : smashTier !== undefined
+                ? `smash:${smashTier}`
+                : 'cyan'
     if (colorKey !== cache.colorKey) {
       cache.colorKey = colorKey
-      if (isDebugInvuln) {
+      if (isDebugInvuln || (playerSuperArmor && smashPlayer !== undefined)) {
         playerCtrl.fontColor = c.gold
+      } else if (isPlayerStunned) {
+        playerCtrl.fontColor = c.red
+      } else if (smashPlayer !== undefined && smashPlayer.comboProtectTimer > 0) {
+        playerCtrl.fontColor = c.emerald
       } else if (kothColorKey !== undefined) {
         playerCtrl.fontColor = kothColorKey === 'red' ? c.red : c.cyan
       } else if (smashTier !== undefined) {
@@ -1081,19 +1110,25 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
           const behLabel = getPvpDummyBehaviorLabel(world.pvp.dummy.behavior)
           const aiSuperArmor =
             getHeroKit(aiActor.heroId).hooks.isHurtSuperArmor?.(aiActor) === true
+          const aiHurtStun = aiActor.actionState === 'hurt' && aiActor.knockbackTimer > 0
+          const comboTag = f.comboHitsTaken > 0 ? `·连${f.comboHitsTaken}/5` : ''
           const stTag =
             f.comboProtectTimer > 0
-              ? ' [连击保护]'
+              ? ' [受身无敌]'
               : f.guardBrokenTimer > 0
-                ? ' [破盾]'
-                : aiSuperArmor
-                  ? ' [霸体]'
-                  : ''
+                ? ` [破盾眩晕 ${f.guardBrokenTimer.toFixed(1)}s]`
+                : aiHurtStun
+                  ? ` [眩晕 ${aiActor.knockbackTimer.toFixed(1)}s${comboTag}]`
+                  : aiSuperArmor
+                    ? ' [霸体·免晕]'
+                    : f.comboHitsTaken > 0
+                      ? ` [连击${f.comboHitsTaken}/5]`
+                      : ''
           labelText = `[${behLabel}] ${heroProto.name}${stTag}`
           cKey =
             f.comboProtectTimer > 0
               ? 'cyan'
-              : f.guardBrokenTimer > 0
+              : f.guardBrokenTimer > 0 || aiHurtStun
                 ? 'red'
                 : aiSuperArmor || world.pvp.dummy.behavior === 'ai_master'
                   ? 'gold'
@@ -1105,14 +1140,27 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
                 ? '[红] '
                 : '[蓝] '
               : ''
-          labelText = inKothArena ? `${aiTeamTag}${aiTag}` : `${aiTeamTag}${aiTag} ${pctVal}%`
+          const aiHurtStun = aiActor.actionState === 'hurt' && aiActor.knockbackTimer > 0
+          const aiStunTag =
+            f.comboProtectTimer > 0
+              ? ' [受身无敌]'
+              : f.guardBrokenTimer > 0
+                ? ` [破盾眩晕 ${f.guardBrokenTimer.toFixed(1)}s]`
+                : aiHurtStun
+                  ? ` [眩晕 ${aiActor.knockbackTimer.toFixed(1)}s]`
+                  : ''
+          labelText = inKothArena
+            ? `${aiTeamTag}${aiTag}${aiStunTag}`
+            : `${aiTeamTag}${aiTag} ${pctVal}%${aiStunTag}`
           cKey =
-            f.respawnInvulnTimer > 0
+            f.respawnInvulnTimer > 0 || f.comboProtectTimer > 0
               ? 'cyan'
-              : inKothArena
-                ? f.team === 'red'
-                  ? 'red'
-                  : 'cyan'
+              : f.guardBrokenTimer > 0 || aiHurtStun
+                ? 'red'
+                : inKothArena
+                  ? f.team === 'red'
+                    ? 'red'
+                    : 'cyan'
                 : tier === 'lethal'
                   ? 'red'
                   : tier === 'danger'

@@ -229,7 +229,7 @@ export function applyHeavyShieldBreakIfNoelle(
     if ((nrt.shieldHp ?? 0) <= 0) {
       nrt.shieldTimer = 0
       nrt.shieldHp = 0
-      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '✕ 重击破盾!', 'crit')
+      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '✕ 重击破盾·眩晕!', 'crit')
       return true
     }
     return false
