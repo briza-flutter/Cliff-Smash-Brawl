@@ -213,8 +213,22 @@ function enterSmashAiActionState(
   actor.firedHitMask = {}
   actor.bufferedInput = ''
   actor.bufferTimer = 0
+  actor.hardStun = false
   if (state !== 'a3' && state !== 'm3') {
     actor.isAirSpike = false
+  }
+  if (state === 'dodge') {
+    actor.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
+    actor.dodgeHeavySwing = false
+  } else if (def.category === 'attack') {
+    if ((actor.dodgeHeavyTimer ?? 0) > 0) {
+      actor.dodgeHeavyTimer = 0
+      actor.dodgeHeavySwing = true
+    } else {
+      actor.dodgeHeavySwing = false
+    }
+  } else {
+    actor.dodgeHeavySwing = false
   }
 
   if (def.lockFacingOnEnter !== true) {
@@ -1493,6 +1507,9 @@ export function stepSmashAiFighter(
   actor.guardHitTimer = Math.max(0, actor.guardHitTimer - dt)
   actor.dropThroughTimer = Math.max(0, actor.dropThroughTimer - dt)
   actor.suppressCdTimer = Math.max(0, actor.suppressCdTimer - dt)
+  if ((actor.dodgeHeavyTimer ?? 0) > 0) {
+    actor.dodgeHeavyTimer = Math.max(0, (actor.dodgeHeavyTimer ?? 0) - dt)
+  }
 
   if (actor.bufferTimer > 0) {
     actor.bufferTimer = Math.max(0, actor.bufferTimer - dt)
@@ -1624,6 +1641,8 @@ export function stepSmashAiFighter(
         actor.actionState = 'idle'
         actor.actionTime = 0
         actor.isAirSpike = false
+        actor.hardStun = false
+        actor.dodgeHeavySwing = false
         if (actor.guardHitTimer <= 0) actor.trailSamples.length = 0
       }
     }

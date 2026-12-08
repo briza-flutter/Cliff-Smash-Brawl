@@ -88,7 +88,12 @@ export function resolveKothHitOnActor(
 
   const comboRes = evaluateSmashComboProtection(world, defender, defActor)
   const isAirSpike = _atkActorForSp?.isAirSpike === true
-  const isHeavy = isHeavyBreakerMove(moveKey, sourceKind, isAirSpike)
+  const isHeavy = isHeavyBreakerMove(
+    moveKey,
+    sourceKind,
+    isAirSpike,
+    _atkActorForSp?.dodgeHeavySwing === true
+  )
   const elemMult = resolveSmashElementalReaction(
     world,
     attackerSlot,
@@ -238,7 +243,7 @@ export function resolveKothHitOnActor(
       }
     }
     if (!hasSuperArmor) {
-      enterFighterHurtState(defActor, hitstun)
+      enterFighterHurtState(defActor, hitstun, heavyBrokeShield)
       defActor.trailSamples.length = 0
       defHooks.onHurtInterrupt?.(
         {
@@ -316,6 +321,9 @@ export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, team
   actor.grounded = true
   actor.jumpsLeft = 2
   actor.knockbackTimer = 0
+  actor.hardStun = false
+  actor.dodgeHeavyTimer = 0
+  actor.dodgeHeavySwing = false
   actor.invulnTimer = KOTH_MATCH.RESPAWN_INVULN_SEC
   actor.hp = actor.maxHp
   actor.stamina = STAMINA_CONFIG.MAX_STAMINA

@@ -96,9 +96,9 @@ export const PVP_TEMPLATE = {
 
 export const PVP_GLOBAL = {
   /** 招式表硬直 → 玩家地面真实受击硬直的换算倍率 */
-  HITSTUN_MULT: 1.75,
-  HITSTUN_MIN_SEC: 0.16,
-  HITSTUN_MAX_SEC: 0.62,
+  HITSTUN_MULT: 1.35,
+  HITSTUN_MIN_SEC: 0.14,
+  HITSTUN_MAX_SEC: 0.48,
   /** 击退速度换算上限 */
   KNOCK_SPEED_PER_UNIT: 1.5,
   KNOCK_SPEED_MAX: 310,

@@ -1767,7 +1767,12 @@ function resolveIncomingHitOnActor(
 
   const comboRes = evaluateSmashComboProtection(world, defender, defActor)
   const isAirSpike = _atkActorForSp?.isAirSpike === true
-  const isHeavy = isHeavyBreakerMove(moveKey, sourceKind, isAirSpike)
+  const isHeavy = isHeavyBreakerMove(
+    moveKey,
+    sourceKind,
+    isAirSpike,
+    _atkActorForSp?.dodgeHeavySwing === true
+  )
   const elemMult = resolveSmashElementalReaction(
     world,
     attackerSlot,
@@ -1959,7 +1964,8 @@ function resolveIncomingHitOnActor(
             ? Math.max(launch.hitstun, 1.0)
             : launch.hitstun
       const scaledStun = Math.max(0.12, baseStun * comboRes.stunMult)
-      enterFighterHurtState(defActor, hpBreak ? SMASH_MATCH.HP_BREAK_STUN_SEC : scaledStun)
+      const isHardStun = hpBreak || heavyBrokeShield || moveKey === 'item_lance'
+      enterFighterHurtState(defActor, hpBreak ? SMASH_MATCH.HP_BREAK_STUN_SEC : scaledStun, isHardStun)
       defActor.trailSamples.length = 0
       defHooks.onHurtInterrupt?.(
         {
@@ -2097,12 +2103,26 @@ function applySmashHit(
         const pushDir: 1 | -1 = atkCx <= defCx ? -1 : 1
         const midX = (atkCx + defCx) * 0.5
         const midY = (atkActor.y + defActorLocal.y + atkActor.h) * 0.5
-        const atkHeavy = isHeavyBreakerMove(moveKey, sourceKind, atkActor.isAirSpike === true)
+        const atkDodgeHeavy = atkActor.dodgeHeavySwing === true
+        const defDodgeHeavy = defActorLocal.dodgeHeavySwing === true
+        const atkHeavy = isHeavyBreakerMove(
+          moveKey,
+          sourceKind,
+          atkActor.isAirSpike === true,
+          atkDodgeHeavy
+        )
         const defSourceKind = defMove.category === 'skill' ? 'skill' : 'attack'
-        const defHeavy = isHeavyBreakerMove(dSt, defSourceKind, defActorLocal.isAirSpike === true)
+        const defHeavy = isHeavyBreakerMove(
+          dSt,
+          defSourceKind,
+          defActorLocal.isAirSpike === true,
+          defDodgeHeavy
+        )
 
-        if (atkHeavy && !defHeavy) {
-          mult *= SMASH_MATCH.CLASH_HEAVY_WIN_MULT
+        if ((atkHeavy && !defHeavy) || (atkDodgeHeavy && !defDodgeHeavy)) {
+          mult *= atkDodgeHeavy
+            ? SMASH_MATCH.DODGE_HEAVY_CLASH_MULT
+            : SMASH_MATCH.CLASH_HEAVY_WIN_MULT
           world.heroFields.push({
             kind: 'clash_spark',
             x: midX,
@@ -2116,9 +2136,15 @@ function applySmashHit(
           world.hitstopTimer = Math.max(world.hitstopTimer, 0.075)
           world.shakeAmp = Math.max(world.shakeAmp, 4.8)
           world.shakeTimer = Math.max(world.shakeTimer, 0.13)
-          addFloatingText(world, midX, midY - 38, '★ 重击压刀!', 'crit')
+          addFloatingText(
+            world,
+            midX,
+            midY - 38,
+            atkDodgeHeavy ? '★ 闪避重击压刀!' : '★ 重击压刀!',
+            'crit'
+          )
           world.playSfx('hitCrit')
-        } else if (!atkHeavy && defHeavy) {
+        } else if ((!atkHeavy && defHeavy) || (!atkDodgeHeavy && defDodgeHeavy)) {
           const recoilDur = SMASH_MATCH.CLASH_RECOIL_SEC + 0.06
           atkActor.vx = pushDir * (SMASH_MATCH.CLASH_PUSH_VX + 40)
           atkActor.vy = SMASH_MATCH.CLASH_PUSH_VY - 15
@@ -2130,6 +2156,7 @@ function applySmashHit(
           atkActor.actionState = 'idle'
           atkActor.actionTime = 0
           atkActor.isAirSpike = false
+          atkActor.dodgeHeavySwing = false
           atkActor.bufferedInput = ''
           atkActor.bufferTimer = 0
           defActorLocal.sp = Math.min(
@@ -2173,11 +2200,13 @@ function applySmashHit(
           atkActor.actionState = 'idle'
           atkActor.actionTime = 0
           atkActor.isAirSpike = false
+          atkActor.dodgeHeavySwing = false
           atkActor.bufferedInput = ''
           atkActor.bufferTimer = 0
           defActorLocal.actionState = 'idle'
           defActorLocal.actionTime = 0
           defActorLocal.isAirSpike = false
+          defActorLocal.dodgeHeavySwing = false
           defActorLocal.bufferedInput = ''
           defActorLocal.bufferTimer = 0
           atkActor.sp = Math.min(atkActor.maxSp, atkActor.sp + SMASH_MATCH.CLASH_SP_REWARD)
@@ -2837,6 +2866,9 @@ function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
   actor.grounded = false
   actor.jumpsLeft = 2
   actor.knockbackTimer = 0
+  actor.hardStun = false
+  actor.dodgeHeavyTimer = 0
+  actor.dodgeHeavySwing = false
   actor.invulnTimer = SMASH_MATCH.RESPAWN_INVULN_SEC
   actor.hp = actor.maxHp
   actor.stamina = STAMINA_CONFIG.MAX_STAMINA

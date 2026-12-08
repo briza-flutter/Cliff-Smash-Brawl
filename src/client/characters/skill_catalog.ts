@@ -9,7 +9,7 @@ import type { HeroId } from './types'
 export type HeroSkillCategory = 'all' | 'combo' | 'special' | 'passive'
 
 export type SkillKeyPatternId =
-  'a1' | 'a2' | 'a3' | 'skill' | 'skill_hold' | 'ult' | 'dodge' | 'passive'
+  'a1' | 'a2' | 'a3' | 'air_spike' | 'skill' | 'skill_hold' | 'ult' | 'dodge' | 'passive'
 
 export interface SkillKeyHints {
   readonly attack: string
@@ -141,9 +141,22 @@ const TARTAGLIA_SKILLS: readonly HeroSkillCatalogEntry[] = [
     HERO_HUD_ICON_IDS.DASH,
     '闪',
     [148, 163, 184, 255],
-    '耗体35 · 无敌帧',
-    '化作纯水残影疾步前冲，自带无敌帧并可空中返场。',
+    '耗体35 · 闪避重击',
+    '化作纯水残影疾步前冲，自带无敌帧并可消耗体力空中脱离；闪避后2.2s内下次普攻变为重击（可破盾且拼刀强力压制）。',
     'dodge'
+  ),
+  mkEntry(
+    'tartaglia_air_spike',
+    '下落攻击 · 陨击下砸',
+    'special',
+    'air_spike',
+    '空中 ↓+普攻',
+    HERO_HUD_ICON_IDS.SWORD,
+    '砸',
+    [56, 189, 248, 255],
+    '重击破盾 · 空中下砸',
+    '空中按住下方向接普攻俯冲下砸（附带重击破盾与拼刀压制）；命中空中敌人强制下砸，命中地面敌人弹起挑飞。',
+    'm3'
   )
 ]
 
@@ -170,8 +183,8 @@ const NOELLE_SKILLS: readonly HeroSkillCatalogEntry[] = [
     HERO_HUD_ICON_IDS.SHIELD,
     '盾',
     [250, 204, 21, 255],
-    '震退眩晕 + 4.5s霸体岩盾',
-    '震退周围敌人并造成受击眩晕（PVP约0.6s），展开4.5s黄金岩盾（期间霸体免晕、击飞降至68%；被重击破盾会反被眩晕1.0s）。',
+    '震退硬直 + 4.5s霸体岩盾',
+    '震退周围敌人并造成受击硬直（重击破盾类技能可反制），展开4.5s黄金岩盾（期间霸体免晕、击飞降至68%；被E/Q/下落/闪避重击破盾会反被眩晕1.0s）。',
     'skill'
   ),
   mkEntry(
@@ -196,9 +209,22 @@ const NOELLE_SKILLS: readonly HeroSkillCatalogEntry[] = [
     HERO_HUD_ICON_IDS.DASH,
     '闪',
     [148, 163, 184, 255],
-    '耗体35 · 无敌帧',
-    '低姿垫步前冲，自带无敌帧并可取消重剑后摇。',
+    '耗体35 · 闪避重击',
+    '低姿垫步前冲，自带无敌帧并可消耗体力脱离受击；闪避后2.2s内下次普攻变为重击（可破盾且拼刀强力压制）。',
     'dodge'
+  ),
+  mkEntry(
+    'noelle_air_spike',
+    '下落攻击 · 陨击下砸',
+    'special',
+    'air_spike',
+    '空中 ↓+普攻',
+    HERO_HUD_ICON_IDS.HEAVY_BLADE,
+    '砸',
+    [250, 204, 21, 255],
+    '重击破盾 · 空中下砸',
+    '空中按住下方向接普攻重剑俯冲下砸（附带重击破盾与拼刀压制）；命中空中敌人强制下砸，命中地面敌人弹起挑飞。',
+    'a3'
   )
 ]
 
@@ -251,9 +277,22 @@ const DILUC_SKILLS: readonly HeroSkillCatalogEntry[] = [
     HERO_HUD_ICON_IDS.DASH,
     '闪',
     [148, 163, 184, 255],
-    '耗体35 · 无敌帧',
-    '烈焰残影突步，自带无敌帧并可取消重剑后摇。',
+    '耗体35 · 闪避重击',
+    '烈焰残影突步，自带无敌帧并可消耗体力脱离受击；闪避后2.2s内下次普攻变为重击（可破盾且拼刀强力压制）。',
     'dodge'
+  ),
+  mkEntry(
+    'diluc_air_spike',
+    '下落攻击 · 陨击下砸',
+    'special',
+    'air_spike',
+    '空中 ↓+普攻',
+    HERO_HUD_ICON_IDS.HEAVY_BLADE,
+    '砸',
+    [249, 115, 22, 255],
+    '重击破盾 · 空中下砸',
+    '空中按住下方向接普攻大剑俯冲下砸（附带重击破盾与拼刀压制）；命中空中敌人强制下砸，命中地面敌人弹起挑飞。',
+    'a3'
   )
 ]
 
@@ -306,9 +345,22 @@ const JEAN_SKILLS: readonly HeroSkillCatalogEntry[] = [
     HERO_HUD_ICON_IDS.DASH,
     '闪',
     [148, 163, 184, 255],
-    '耗体35 · 无敌帧',
-    '化作青色风影高速前冲，自带无敌帧并可空中返场。',
+    '耗体35 · 闪避重击',
+    '化作青色风影高速前冲，自带无敌帧并可消耗体力脱离受击；闪避后2.2s内下次普攻变为重击（可破盾且拼刀强力压制）。',
     'dodge'
+  ),
+  mkEntry(
+    'jean_air_spike',
+    '下落攻击 · 陨击下砸',
+    'special',
+    'air_spike',
+    '空中 ↓+普攻',
+    HERO_HUD_ICON_IDS.SWORD,
+    '砸',
+    [52, 211, 153, 255],
+    '重击破盾 · 空中下砸',
+    '空中按住下方向接普攻单手剑俯冲下砸（附带重击破盾与拼刀压制）；命中空中敌人强制下砸，命中地面敌人弹起挑飞。',
+    'a3'
   )
 ]
 
@@ -329,6 +381,7 @@ export function formatSkillKeyCombo(entry: HeroSkillCatalogEntry, hints?: SkillK
   if (p === 'a1') return hints.attack
   if (p === 'a2') return `${hints.attack}×2`
   if (p === 'a3') return `${hints.attack}×3`
+  if (p === 'air_spike') return `空中 ↓+${hints.attack}`
   if (p === 'skill') return hints.skill
   if (p === 'skill_hold') return `按住${hints.skill}`
   if (p === 'ult') return hints.ult

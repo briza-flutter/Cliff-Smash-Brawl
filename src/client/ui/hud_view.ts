@@ -1546,7 +1546,26 @@ export function createHudView(): HudView {
               detailDesc: '圣泉甘露领域赐予的守护效果，期间受到的全部伤害降低 25%。'
             })
           }
-          if (world.player.actionState === 'hurt' && world.player.knockbackTimer > 0) {
+          if ((world.player.dodgeHeavyTimer ?? 0) > 0) {
+            const remStr = (world.player.dodgeHeavyTimer ?? 0).toFixed(1)
+            statusSpecs.push({
+              iconId: HERO_HUD_ICON_IDS.HEAVY_BLADE,
+              fallback: '重',
+              label: `重${remStr}s`,
+              theme: 'gold',
+              iconTint: 'gold',
+              textTint: 'gold',
+              detailTitle: '闪避重击 [强化]',
+              detailMeta: `剩余窗口：${remStr}s · 拼刀压制 1.35×`,
+              detailDesc:
+                '闪避后的下一次普攻附带重击判定：可破盾，且拼刀时强力压制对手（含普通重击）。'
+            })
+          }
+          if (
+            world.player.actionState === 'hurt' &&
+            world.player.knockbackTimer > 0 &&
+            world.player.hardStun === true
+          ) {
             const remStr = world.player.knockbackTimer.toFixed(1)
             statusSpecs.push({
               iconId: UI_REF_CONSTANTS.ICON_SHIELD_BREAK_ID,
@@ -1555,9 +1574,9 @@ export function createHudView(): HudView {
               theme: 'red',
               iconTint: 'red',
               textTint: 'red',
-              detailTitle: '受击眩晕 [硬直]',
-              detailMeta: `剩余硬直：${remStr}s`,
-              detailDesc: '受击硬直中，落地且计时归零前无法移动或出招（连受 5 击触发受身脱离）。'
+              detailTitle: '强控眩晕 [不可脱离]',
+              detailMeta: `剩余眩晕：${remStr}s`,
+              detailDesc: '处于破盾或击溃强控眩晕中，期间无法移动、出招或使用脱离闪避。'
             })
           }
           if (arenaStatusFighter.guardBrokenTimer > 0) {

@@ -201,15 +201,23 @@ export function resolveSmashElementalReaction(
 export function isHeavyBreakerMove(
   moveKey: string,
   sourceKind: string,
-  isAirSpike: boolean
+  isAirSpike: boolean,
+  isDodgeHeavy = false
 ): boolean {
   return (
     isAirSpike ||
+    isDodgeHeavy ||
+    sourceKind === 'skill' ||
     sourceKind === 'ult' ||
-    moveKey === 'e3' ||
+    moveKey === 'skill' ||
+    moveKey === 'skill_hold' ||
     moveKey === 'skill_blast' ||
-    moveKey === 'a3' ||
-    moveKey === 'm3' ||
+    moveKey === 'e1' ||
+    moveKey === 'e2' ||
+    moveKey === 'e3' ||
+    moveKey === 'ult' ||
+    moveKey === 'burst_bow' ||
+    moveKey === 'burst_melee' ||
     moveKey === 'item_bomb'
   )
 }
@@ -436,6 +444,8 @@ export function applySmashComboProtectEscape(
   const cx = defActor.x + defActor.w * 0.5
   const cy = defActor.y + defActor.h * 0.5
   defActor.knockbackTimer = 0
+  defActor.hardStun = false
+  defActor.dodgeHeavySwing = false
   defActor.actionState = 'idle'
   defActor.actionTime = 0
   defActor.isAirSpike = false
@@ -470,6 +480,7 @@ export function trySmashAirRecoveryDodge(
   enterDodge: () => void
 ): boolean {
   if (actor.actionState !== 'hurt') return false
+  if (actor.hardStun === true) return false
   if (actor.grounded && fighter.comboHitsTaken < 2) return false
   if (actor.actionTime < SMASH_MATCH.AIR_RECOVER_MIN_HURT_SEC && fighter.comboHitsTaken < 2) {
     return false
@@ -507,6 +518,7 @@ export function trySmashAirRecoveryDodge(
 
   actor.facing = recoverDir
   actor.knockbackTimer = 0
+  actor.hardStun = false
   actor.isAirSpike = false
   fighter.comboHitsTaken = 0
   fighter.comboResetTimer = 0

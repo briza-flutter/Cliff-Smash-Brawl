@@ -70,6 +70,7 @@ function resetTrainingFighterCombatState(
   actor.vx = 0
   actor.vy = 0
   actor.knockbackTimer = 0
+  actor.hardStun = false
   actor.hurtBlinkTimer = 0
   actor.guardBlockCd = 0
   actor.guardHitTimer = 0
@@ -87,6 +88,8 @@ function resetTrainingFighterCombatState(
   actor.stamina = actor.maxStamina
   actor.staminaRegenDelay = 0
   actor.dodgeCd = 0
+  actor.dodgeHeavyTimer = 0
+  actor.dodgeHeavySwing = false
   if (resetResources) {
     actor.sp = 60
     actor.heroRuntime = getHeroKit(actor.heroId).hooks.createRuntimeState()
@@ -292,6 +295,7 @@ function stepPassiveDummyPhysics(world: MapleWorld, aiActor: PlayerState, dt: nu
   ) {
     aiActor.actionState = 'idle'
     aiActor.actionTime = 0
+    aiActor.hardStun = false
   }
 }
 

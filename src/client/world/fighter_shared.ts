@@ -112,8 +112,10 @@ export function isFighterGroundHurtDone(
 }
 
 /** 统一进入受击硬直状态并清理派生输入缓冲与连段上下文 */
-export function enterFighterHurtState(actor: PlayerState, stunSec: number): void {
+export function enterFighterHurtState(actor: PlayerState, stunSec: number, hardStun = false): void {
   actor.knockbackTimer = stunSec
+  actor.hardStun = hardStun
+  actor.dodgeHeavySwing = false
   actor.actionState = 'hurt'
   actor.actionTime = 0
   actor.comboChainContext = 0

@@ -125,8 +125,22 @@ function enterActionState(
   player.firedHitMask = {}
   player.bufferedInput = ''
   player.bufferTimer = 0
+  player.hardStun = false
   if (state !== 'a3' && state !== 'm3') {
     player.isAirSpike = false
+  }
+  if (state === 'dodge') {
+    player.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
+    player.dodgeHeavySwing = false
+  } else if (def.category === 'attack') {
+    if ((player.dodgeHeavyTimer ?? 0) > 0) {
+      player.dodgeHeavyTimer = 0
+      player.dodgeHeavySwing = true
+    } else {
+      player.dodgeHeavySwing = false
+    }
+  } else {
+    player.dodgeHeavySwing = false
   }
 
   if (def.lockFacingOnEnter !== true) {
@@ -396,6 +410,9 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
   player.dropThroughTimer = Math.max(0, player.dropThroughTimer - dt)
   player.dodgeCd = Math.max(0, player.dodgeCd - dt)
   player.riptideTimer = Math.max(0, player.riptideTimer - dt)
+  if ((player.dodgeHeavyTimer ?? 0) > 0) {
+    player.dodgeHeavyTimer = Math.max(0, (player.dodgeHeavyTimer ?? 0) - dt)
+  }
 
   if (player.staminaRegenDelay > 0) {
     player.staminaRegenDelay = Math.max(0, player.staminaRegenDelay - dt)
@@ -542,6 +559,8 @@ export function updatePlayer(ctx: WorldContext, dt: number, input: InputSnapshot
         player.actionState = 'idle'
         player.actionTime = 0
         player.isAirSpike = false
+        player.hardStun = false
+        player.dodgeHeavySwing = false
         if (player.guardHitTimer <= 0) {
           player.trailSamples.length = 0
         }

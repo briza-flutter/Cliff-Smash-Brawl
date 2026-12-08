@@ -701,7 +701,7 @@ function renderLocalPlayer(
           ? ' [受身无敌]'
           : smashPlayer.guardBrokenTimer > 0
             ? ` [破盾眩晕 ${smashPlayer.guardBrokenTimer.toFixed(1)}s]`
-            : p.actionState === 'hurt' && p.knockbackTimer > 0
+            : p.actionState === 'hurt' && p.knockbackTimer > 0 && p.hardStun === true
               ? ` [眩晕 ${p.knockbackTimer.toFixed(1)}s]`
               : playerSuperArmor
                 ? ' [霸体·免晕]'
@@ -742,7 +742,8 @@ function renderLocalPlayer(
         : undefined
     const isPlayerStunned =
       smashPlayer !== undefined &&
-      (smashPlayer.guardBrokenTimer > 0 || (p.actionState === 'hurt' && p.knockbackTimer > 0))
+      (smashPlayer.guardBrokenTimer > 0 ||
+        (p.actionState === 'hurt' && p.knockbackTimer > 0 && p.hardStun === true))
     const colorKey = isDebugInvuln
       ? 'debug'
       : isPlayerStunned
@@ -1110,7 +1111,8 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
           const behLabel = getPvpDummyBehaviorLabel(world.pvp.dummy.behavior)
           const aiSuperArmor =
             getHeroKit(aiActor.heroId).hooks.isHurtSuperArmor?.(aiActor) === true
-          const aiHurtStun = aiActor.actionState === 'hurt' && aiActor.knockbackTimer > 0
+          const aiHurtStun =
+            aiActor.actionState === 'hurt' && aiActor.knockbackTimer > 0 && aiActor.hardStun === true
           const comboTag = f.comboHitsTaken > 0 ? `·连${f.comboHitsTaken}/5` : ''
           const stTag =
             f.comboProtectTimer > 0
@@ -1140,7 +1142,8 @@ function renderRemotePlayers(s: EntityRendererState, ui: UiKit, world: MapleWorl
                 ? '[红] '
                 : '[蓝] '
               : ''
-          const aiHurtStun = aiActor.actionState === 'hurt' && aiActor.knockbackTimer > 0
+          const aiHurtStun =
+            aiActor.actionState === 'hurt' && aiActor.knockbackTimer > 0 && aiActor.hardStun === true
           const aiStunTag =
             f.comboProtectTimer > 0
               ? ' [受身无敌]'
