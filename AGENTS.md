@@ -75,3 +75,14 @@ Every engine call from `src/client/**` render code (`SetActive`, `SetAnchoredPos
 - **Closed Panels Do No Work**: A panel or modal view's `render` must apply its hidden state once on the closing frame and then return early on every later closed frame (`closedApplied` / `lastOpen` pattern, see `char_panel_view.ts`, `expedition_view.ts`). No per-frame `SetActive(open)` sweep over the panel's controls. Code placed after such an early return must not be needed while the panel is closed.
 - **Do Not Grow Control Count Casually**: All pools are created up front, which already costs about two seconds on the first two frames. Before raising a `POOL` / `POOL_SIZE` constant or adding a large pool, check the real peak usage, and prefer lazy creation for anything rarely shown.
 - **Verify Render Changes**: A render-layer change must keep the drawn output identical. Compare before and after on the same inputs (panel open/close/reopen, map switch, a normal fight, a Boss fight, mobile and PC canvases), and confirm an idle frame issues no engine calls for controls whose state did not change.
+
+## Multiplayer Sync & Prediction Rules
+Keep local authoritative combat, 0ms optimistic prediction, and remote interpolation aligned from shared rules and metadata:
+- **Single Source of Truth for Knockback & Clash**: Authoritative resolution (`resolveIncomingHitOnActor` / `resolveKothHitOnActor`) and 0ms optimistic prediction (`applySmashHit`) MUST share the same pure physics/formula helpers (`fighter_shared.ts`, `pvp_rules.ts`, `smash_rules.ts`).
+- **Metadata Over Hardcoded Name Lists**: Classify invulnerable/ult/melee-clash states from `MoveDef` metadata (`isFighterEscapeOrSuperState`, `isMeleeClashMove`), and classify PvP/arena maps via semantic predicates (`isArenaBattleMapId`, `isArenaHurtRuleMap`, `isPvpOrSmashFighting`) instead of single map IDs or hardcoded state strings.
+- **4-Point Sync Checklist on Gameplay Additions**:
+  1. New hero projectile or field -> spawn via `spawnHeroProjectile` / `spawnHeroField` and register its `kind` in `src/client/world/mp_projectiles.ts`.
+  2. New invuln / super-armor / guard-break status -> encode into `pvpFlag` in `encodeLocalPlayerPacket` (`src/client/world/mp_core.ts`).
+  3. New attack modifier flag (e.g. `isAirSpike`, `dodgeHeavySwing`) -> forward in `sm_hit` and pass into `resolveIncomingHitOnActor` / `resolveKothHitOnActor`.
+  4. New hero, map, or move state -> register in `HERO_WIRE_TABLE` / `MAP_WIRE_TABLE` / `ACTION_WIRE_TABLE` in `src/client/world/mp_core.ts`.
+- **Automated Verification**: Run `npm run check:sync` (also wired into `npm run typecheck`) to verify wire tables, hero move coverage, and projectile/field sync registrations.

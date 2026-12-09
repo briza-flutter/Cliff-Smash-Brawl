@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/client/tsconfig.json --noEmit && gsts lua check",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/client/tsconfig.json --noEmit && gsts lua check && npm run check:sync",
+    "check:sync": "node scripts/check-sync-consistency.mjs",
     "lua:check": "gsts lua check",
     "lint": "eslint .",
     "build": "gsts",

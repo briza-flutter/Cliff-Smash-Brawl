@@ -411,7 +411,7 @@ export function applyRemotePvpHitImpulse(
     return
   }
 
-  const leadSec = hadPred ? predElapsed : 0.04
+  const leadSec = hadPred ? clamp(predElapsed * 0.5, 0.02, 0.14) : 0.04
   r.pvpComboLeadSec = leadSec
   r.pvpAckAt = world.worldTime
   const isHurtAct = rawAct === 'hurt' || rawAct === ''

@@ -39,7 +39,8 @@ import {
   createFighterProxyMonster,
   enterFighterHurtState,
   isFighterCounterHitWindow,
-  isFighterEscapeOrSuperState
+  isFighterEscapeOrSuperState,
+  isMeleeClashMove
 } from '../fighter_shared'
 import {
   findRosterMember,
@@ -61,7 +62,14 @@ import {
   rollbackRemoteOptimisticPvpHit
 } from '../mp_remotes'
 import { computeHeroStats, recalcPlayerStats } from '../progression'
-import { computePvpDamage, PVP_ARENA_MAP_ID, PVP_TEMPLATE } from '../pvp_rules'
+import {
+  computePvpDamage,
+  computePvpHitstun,
+  computePvpKnockSpeed,
+  computePvpLaunchVy,
+  PVP_ARENA_MAP_ID,
+  PVP_TEMPLATE
+} from '../pvp_rules'
 import type {
   DebugHitboxRect,
   HeroProjectileEntity,
@@ -1765,23 +1773,6 @@ function isSmashProjectileMove(moveKey: string): boolean {
   )
 }
 
-function isMeleeClashActionState(st: string): boolean {
-  return (
-    st === 'a1' ||
-    st === 'a2' ||
-    st === 'a3' ||
-    st === 'm1' ||
-    st === 'm2' ||
-    st === 'm3' ||
-    st === 'e1' ||
-    st === 'e2' ||
-    st === 'e3' ||
-    st === 'skill' ||
-    st === 'skill_blast' ||
-    st === 'stance_switch'
-  )
-}
-
 function applyClashRecoilState(
   actor: PlayerState,
   vx: number,
@@ -2225,7 +2216,7 @@ function applySmashHit(
     defActorLocal !== undefined
   ) {
     const dSt = defActorLocal.actionState
-    if (isMeleeClashActionState(dSt)) {
+    if (isMeleeClashMove(dSt, defActorLocal.heroId)) {
       const defMove = getMoveDef(dSt, defActorLocal.heroId)
       const defU = defMove.duration > 0 ? defActorLocal.actionTime / defMove.duration : 1
       const atkCx = atkActor.x + atkActor.w * 0.5
@@ -2425,26 +2416,57 @@ function applySmashHit(
           sourceKind !== 'ult' &&
           attacker.clashCdTimer <= 0 &&
           defender.clashCdTimer <= 0 &&
-          isMeleeClashActionState(remote.actionState)
+          isMeleeClashMove(remote.actionState, remote.heroId)
         if (
           remote !== undefined &&
           !remote.dead &&
           defender.respawnInvulnTimer <= 0 &&
           !likelyMeleeClash &&
-          !isFighterEscapeOrSuperState(remote.actionState, remote.pvpStatusTag)
+          !isFighterEscapeOrSuperState(remote.actionState, remote.pvpStatusTag, remote.heroId)
         ) {
+          const isAirSpike = atkActor?.isAirSpike === true
+          const crystalKnockMult =
+            defender.crystalShield > 0 && defender.crystalShieldTimer > 0
+              ? SMASH_MATCH.CRYSTAL_KNOCK_REDUCE
+              : 1
+          const allyGuardKnockMult =
+            defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_KNOCK_REDUCE : 1
+          const predKnockMult = crystalKnockMult * allyGuardKnockMult
           if (smash.arenaMode === 'koth') {
-            const kothVx = knockDir * Math.min(knockX * 0.45, 220)
-            const kothVy = launchY < 0 ? Math.max(launchY * 0.4, -180) : 0
+            const atkHeroId: HeroId =
+              atkActor !== undefined && isHeroId(atkActor.heroId)
+                ? atkActor.heroId
+                : attacker.heroId
+            const kSpeed = computePvpKnockSpeed(
+              atkHeroId,
+              moveKey,
+              knockX,
+              sourceKind,
+              launchY,
+              !remote.grounded
+            )
+            const kothVy = computePvpLaunchVy(atkHeroId, moveKey, launchY)
+            const kothStun = computePvpHitstun(atkHeroId, moveKey, 0.24)
+            let predVx = knockDir * kSpeed * predKnockMult
+            let predVy = kothVy < 0 ? kothVy * predKnockMult : 0
+            let applyVy = predVy < 0
+            if (isAirSpike && !remote.grounded) {
+              predVx = knockDir * Math.min(kSpeed * predKnockMult, 220)
+              predVy = SMASH_MATCH.AIR_SPIKE_VY
+              applyVy = true
+            } else if (isAirSpike && remote.grounded) {
+              predVy = -240
+              applyVy = true
+            }
             applyRemoteOptimisticPvpHit(
               world,
               remote,
-              kothVx,
-              kothVy,
-              kothVy < 0,
+              predVx,
+              predVy,
+              applyVy,
               false,
               0,
-              0.24,
+              kothStun,
               hitSeq
             )
           } else {
@@ -2472,12 +2494,23 @@ function applySmashHit(
               predPct,
               attacker.galeBuffTimer > 0
             )
+            let predVx = knockDir * launch.vx * predKnockMult
+            let predVy = launch.vy * predKnockMult
+            let applyVy = predVy < 0
+            if (isAirSpike && !remote.grounded) {
+              predVx = knockDir * Math.min(launch.vx * predKnockMult, 240)
+              predVy = SMASH_MATCH.AIR_SPIKE_VY
+              applyVy = true
+            } else if (isAirSpike && remote.grounded) {
+              predVy = Math.min(predVy, -320)
+              applyVy = true
+            }
             applyRemoteOptimisticPvpHit(
               world,
               remote,
-              knockDir * launch.vx,
-              launch.vy,
-              launch.vy < 0,
+              predVx,
+              predVy,
+              applyVy,
               false,
               0,
               launch.hitstun,
@@ -4741,7 +4774,7 @@ export function handleIncomingSmashPacket(
       sourceKind !== 'ult' &&
       local.clashCdTimer <= 0 &&
       (attacker === undefined || attacker.clashCdTimer <= 0) &&
-      isMeleeClashActionState(world.player.actionState)
+      isMeleeClashMove(world.player.actionState, world.player.heroId)
     ) {
       const defMove = getMoveDef(world.player.actionState, world.player.heroId)
       const defU = defMove.duration > 0 ? world.player.actionTime / defMove.duration : 1
@@ -4935,7 +4968,7 @@ export function handleIncomingSmashPacket(
           false,
           remoteDef.hp,
           local !== undefined && local.slot === attackerSlot,
-          true,
+          false,
           SMASH_MATCH.CLASH_RECOIL_SEC,
           defAckPSeq,
           clashHitSeq

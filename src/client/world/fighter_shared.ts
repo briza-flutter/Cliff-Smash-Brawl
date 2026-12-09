@@ -18,7 +18,7 @@ import {
 import { CONFIG } from '../config'
 import type { PlatformDef } from '../maps'
 import { PVP_ARENA_MAP_ID, PVP_GLOBAL } from './pvp_rules'
-import { SMASH_ARENA_MAP_ID } from './smash/smash_rules'
+import { KOTH_ARENA_MAP_ID, SMASH_ARENA_MAP_ID, SMASH_PREP_MAP_ID } from './smash/smash_rules'
 import type {
   ArcaneOrbEntity,
   DebugHitboxRect,
@@ -80,6 +80,15 @@ export function getFighterHurtGravityScale(
     : 1
 }
 
+function isArenaHurtRuleMap(mapId: string): boolean {
+  return (
+    mapId === SMASH_ARENA_MAP_ID ||
+    mapId === KOTH_ARENA_MAP_ID ||
+    mapId === SMASH_PREP_MAP_ID ||
+    mapId === PVP_ARENA_MAP_ID
+  )
+}
+
 /** 统一判定角色是否应锁定在受击动作中段（禁止提前切回 idle 抢按闪避/跳跃） */
 export function shouldHoldFighterHurtPose(
   mapId: string,
@@ -90,7 +99,7 @@ export function shouldHoldFighterHurtPose(
   juggleActive: boolean
 ): boolean {
   if (actionState !== 'hurt') return false
-  if (mapId === SMASH_ARENA_MAP_ID && knockbackTimer > 0) return true
+  if (isArenaHurtRuleMap(mapId) && knockbackTimer > 0) return true
   if (pvpRulesActive && !grounded && juggleActive) return true
   return false
 }
@@ -104,7 +113,7 @@ export function isFighterGroundHurtDone(
   knockbackTimer: number
 ): boolean {
   return (
-    (pvpRulesActive || mapId === SMASH_ARENA_MAP_ID) &&
+    (pvpRulesActive || isArenaHurtRuleMap(mapId)) &&
     actionState === 'hurt' &&
     grounded &&
     knockbackTimer <= 0
@@ -256,19 +265,37 @@ export function isFighterCounterHitWindow(
   return def.duration > 0 && actionTime / def.duration < FIGHTER_COUNTER_HIT_MAX_U
 }
 
-/** 统一判定动作/标签是否处于闪避、招架、大招、压制或受身无敌/霸体脱困态 */
-export function isFighterEscapeOrSuperState(actionState: ActionStateId, pvpStatusTag = 0): boolean {
+/** 统一判定动作/标签是否处于闪避、招架、大招、压制或受身无敌/霸体脱困态（优先读取招式表元数据） */
+export function isFighterEscapeOrSuperState(
+  actionState: ActionStateId,
+  pvpStatusTag = 0,
+  heroId?: string
+): boolean {
+  if (pvpStatusTag === 1 || pvpStatusTag === 4 || actionState === 'defeat') {
+    return true
+  }
+  if (heroId !== undefined) {
+    const def = getMoveDef(actionState, heroId)
+    if (def.category === 'dodge' || def.category === 'ult' || def.invulnEndU !== undefined) {
+      return true
+    }
+  }
   return (
-    pvpStatusTag === 1 ||
-    pvpStatusTag === 4 ||
     actionState === 'dodge' ||
     actionState === 'roll' ||
     actionState === 'backstep' ||
     actionState === 'deflect' ||
     actionState === 'ult' ||
-    actionState === 'suppress' ||
-    actionState === 'defeat'
+    actionState === 'burst_bow' ||
+    actionState === 'burst_melee' ||
+    actionState === 'suppress'
   )
+}
+
+/** 基于招式表元数据判定是否为可触发近战拼刀的出招（普攻/战技且具备近战命中窗，排除弓箭/持续吸附等） */
+export function isMeleeClashMove(actionState: ActionStateId, heroId: string): boolean {
+  const def = getMoveDef(actionState, heroId)
+  return (def.category === 'attack' || def.category === 'skill') && def.hits.length > 0
 }
 
 export interface FionaShieldGuardOptions {

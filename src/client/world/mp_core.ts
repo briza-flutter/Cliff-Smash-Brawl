@@ -266,7 +266,11 @@ const ACTION_WIRE_TABLE: readonly string[] = [
   'burst_melee',
   'dodge',
   'hurt',
-  'dead'
+  'defeat',
+  'dead',
+  'b1',
+  'b2',
+  'b3'
 ]
 
 export function encodeHeroWire(id: string): string {
@@ -319,10 +323,25 @@ export function encodeLocalPlayerPacket(world: MapleWorld): string {
   const titleCode = getHeroProfile(world, p.heroId).equippedTitleCode
   const pv = world.pvp.victim
   const localSuperArmor = getHeroKit(p.heroId).hooks.isHurtSuperArmor?.(p) === true
-  const pvpFlag =
-    world.pvp.phase !== 'fighting' && world.pvp.phase !== 'training'
-      ? 0
-      : pv.protectTimer > 0
+  let pvpFlag = 0
+  if (world.smash.phase === 'fighting' || world.smash.prepSparring) {
+    let lf: (typeof world.smash.fighters)[number] | undefined
+    for (let i = 0; i < world.smash.fighters.length; i++) {
+      if (world.smash.fighters[i].isPlayer) {
+        lf = world.smash.fighters[i]
+        break
+      }
+    }
+    if ((lf !== undefined && lf.comboProtectTimer > 0) || p.invulnTimer > 0.25) {
+      pvpFlag = 1
+    } else if (lf !== undefined && lf.guardBrokenTimer > 0) {
+      pvpFlag = 2
+    } else if (localSuperArmor) {
+      pvpFlag = 4
+    }
+  } else if (world.pvp.phase === 'fighting' || world.pvp.phase === 'training') {
+    pvpFlag =
+      pv.protectTimer > 0
         ? 1
         : pv.guardBrokenTimer > 0
           ? 2
@@ -331,6 +350,7 @@ export function encodeLocalPlayerPacket(world: MapleWorld): string {
             : pv.dodgeChainCount >= 2 && pv.dodgeChainResetTimer > 0
               ? 3
               : 0
+  }
   const juggleFlag =
     (world.pvp.phase === 'fighting' || world.pvp.phase === 'training') && pv.juggleActive ? 1 : 0
   return (
