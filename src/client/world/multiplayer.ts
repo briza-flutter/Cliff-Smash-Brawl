@@ -36,7 +36,7 @@ import { handleMpPartyItem, stepExitVote, stepPartyGather } from './mp_party'
 import { handleMpProjectileItem } from './mp_projectiles'
 import { handleRemotePlayerPacket } from './mp_remotes'
 import { PVP_ARENA_MAP_ID } from './pvp_rules'
-import { isArenaBattleMapId } from './smash/smash_rules'
+import { isArenaBattleMapId, SMASH_PREP_MAP_ID } from './smash/smash_rules'
 import type { MpRosterMember, RemotePlayerState, WorldContext } from './types'
 import { addFloatingText, sanitizeDisplayName } from './utils'
 
@@ -445,7 +445,8 @@ export function stepMultiplayer(ctx: WorldContext, dt: number, handlers?: MpPack
 
   const inPvpFighting =
     (world.currentMap.id === PVP_ARENA_MAP_ID && world.pvp.phase === 'fighting') ||
-    (isArenaBattleMapId(world.currentMap.id) && world.smash.phase === 'fighting')
+    (isArenaBattleMapId(world.currentMap.id) && world.smash.phase === 'fighting') ||
+    (world.currentMap.id === SMASH_PREP_MAP_ID && world.smash.prepSparring)
   const activePeriod = inPvpFighting
     ? mp.roster.length <= 2
       ? MP_PVP_DUEL_PERIOD_SEC
@@ -464,10 +465,11 @@ export function stepMultiplayer(ctx: WorldContext, dt: number, handlers?: MpPack
       vxSign !== lastEdgeVxSign ||
       lp.facing !== lastEdgeFacing ||
       airJumpTriggered
+    const combatEdge = lp.actionState !== lastEdgeAction || airJumpTriggered
     const minEdgeGap = inPvpFighting ? MP_URGENT_FLUSH_MIN_SEC : 0.024
     if ((edgeChanged && mp.sendAccum >= minEdgeGap) || mp.sendAccum >= activePeriod) {
       mpSendTick(ctx, edgeChanged)
-      if (edgeChanged) {
+      if (combatEdge) {
         mp.urgentFlush = true
       }
       lastEdgeAction = lp.actionState

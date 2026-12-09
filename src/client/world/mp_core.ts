@@ -23,12 +23,12 @@ export const MP_CHUNK_MAX_MONSTERS = 16
 export const MP_HEARTBEAT_SEC = 1.0
 /** 同地图玩家状态采样周期（约 15Hz，配合起停/转向/跳跃/出招边沿即时触发） */
 export const MP_SAME_MAP_PERIOD_SEC = 0.066
-/** PVP 决斗（<=2 人）高频采样与冲刷周期（约 30Hz，仅占千星服务端预算 ~25%） */
-export const MP_PVP_DUEL_PERIOD_SEC = 0.033
-/** PVP 混战/组队（3~4 人）采样与冲刷周期（20Hz，兼顾千星服务端节点预算） */
-export const MP_PVP_GROUP_PERIOD_SEC = 0.05
-/** 关键战斗事件触发紧急冲刷时的最小间隔防抖（秒，确保同帧多目标仍合并为单包） */
-export const MP_URGENT_FLUSH_MIN_SEC = 0.012
+/** PVP 决斗（<=2 人）高频采样与冲刷周期（20Hz，兼顾低延迟与千星服务端预算） */
+export const MP_PVP_DUEL_PERIOD_SEC = 0.05
+/** PVP 混战/组队（3~4 人）采样与冲刷周期（15Hz，与 2d_rpg 同频不排队） */
+export const MP_PVP_GROUP_PERIOD_SEC = 0.066
+/** 关键战斗事件触发紧急冲刷时的最小间隔防抖（秒，封顶 30Hz 防服务端信号排队） */
+export const MP_URGENT_FLUSH_MIN_SEC = 0.033
 /** 本地玩家状态无变化时的最长静默时间（秒），期间不重复发送 */
 export const MP_IDLE_RESEND_SEC = 0.5
 /** 同地图怪物快照广播周期（10Hz，搭便车并入合包，非主机两帧之间按速度与 60fps 阻尼收敛） */
@@ -46,10 +46,10 @@ export const MP_ITEM_SEP = '~'
 export const MP_HEAD_SEP = '^'
 /** 常规地图远端玩家发送方时钟插值回放延迟（秒，约 1.24 倍采样周期，彻底消除缓冲欠载卡顿） */
 export const MP_INTERP_DELAY_SEC = 0.082
-/** PVP/大乱斗 1v1 决斗插值回放延迟（秒，匹配 30Hz 采样周期，兼顾 42ms 超低延迟与零抖动走位） */
-export const MP_PVP_INTERP_DELAY_SEC = 0.042
-/** PVP/大乱斗 3~4 人混战插值回放延迟（秒，匹配 20Hz 采样周期） */
-export const MP_PVP_GROUP_INTERP_DELAY_SEC = 0.062
+/** PVP/大乱斗 1v1 决斗插值回放延迟（秒，匹配 20Hz 采样周期，消除缓冲欠载卡顿） */
+export const MP_PVP_INTERP_DELAY_SEC = 0.058
+/** PVP/大乱斗 3~4 人混战插值回放延迟（秒，匹配 15Hz 采样周期） */
+export const MP_PVP_GROUP_INTERP_DELAY_SEC = 0.078
 /** 网络瞬时抖动超出插值缓冲时的最大速度外推时长（秒） */
 export const MP_EXTRAP_MAX_SEC = 0.075
 /** 联机结算退出投票持续时长（秒） */
@@ -361,8 +361,14 @@ export function enqueueOut(
   kind: string,
   data: string
 ): void {
-  // 玩家状态包与单包怪物快照只保留最新一条，避免中继积压造成回放跳帧
-  if (kind === 'p') {
+  // 玩家状态、战局快照与单包怪物快照只保留最新一条，避免中继积压或拆分额外信号包
+  if (
+    kind === 'p' ||
+    kind === 'sm_st' ||
+    kind === 'sm_prep' ||
+    kind === 'sm_cfg' ||
+    kind === 'sm_flow'
+  ) {
     for (let i = 0; i < mp.outbox.length; i++) {
       const it = mp.outbox[i]
       if (it.kind === kind && it.origin === origin && it.target === target) {

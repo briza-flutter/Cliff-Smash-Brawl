@@ -132,7 +132,7 @@ const DUMMY_PROXY_PARTS: readonly SpritePart[] = [
   { dx: 0, dy: 0, w: 44, h: 68, color: [120, 200, 255, 160], role: 'body' }
 ]
 
-const SMASH_STATE_SYNC_PERIOD_SEC = 0.2
+const SMASH_STATE_SYNC_PERIOD_SEC = 0.33
 const SMASH_CFG_SYNC_PERIOD_SEC = 0.8
 
 const SMASH_SPAWN_POSITIONS: readonly {

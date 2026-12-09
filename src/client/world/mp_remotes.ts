@@ -48,7 +48,7 @@ import {
   toNum
 } from './mp_core'
 import { PVP_ARENA_MAP_ID } from './pvp_rules'
-import { SMASH_ARENA_MAP_ID } from './smash/smash_rules'
+import { isArenaBattleMapId, SMASH_PREP_MAP_ID } from './smash/smash_rules'
 import type { MapleWorld, RemotePlayerState, WorldContext } from './types'
 import { clamp, findLandingPlatform } from './utils'
 import { getConfinedXRange } from './zones'
@@ -58,7 +58,8 @@ const interpGoalScratch = { x: 0, y: 0 }
 function isPvpOrSmashFighting(world: MapleWorld, mapId: string): boolean {
   return (
     (mapId === PVP_ARENA_MAP_ID && world.pvp.phase === 'fighting') ||
-    (mapId === SMASH_ARENA_MAP_ID && world.smash.phase === 'fighting')
+    (isArenaBattleMapId(mapId) && world.smash.phase === 'fighting') ||
+    (mapId === SMASH_PREP_MAP_ID && world.smash.prepSparring)
   )
 }
 
