@@ -34,6 +34,9 @@ import {
   stepFighterKnockbackArc
 } from './fighter_shared'
 import {
+  decodeActionWire,
+  decodeHeroWire,
+  decodeMapWire,
   isMapHost,
   isSameInstancePeer,
   MP_EXTRAP_MAX_SEC,
@@ -521,11 +524,11 @@ export function handleRemotePlayerPacket(
     remote.lastPSeq = pSeq
   }
 
-  const rawHero = p[0]
+  const rawHero = decodeHeroWire(p[0])
   const heroId = isHeroId(rawHero) ? rawHero : DEFAULT_HERO_ID
   const proto = getHeroProto(heroId)
   const lv = Math.max(1, Math.round(toNum(p[1], 1)))
-  const nextMapId = p[2] ?? ''
+  const nextMapId = decodeMapWire(p[2])
   const nextHp = Math.max(0, Math.round(toNum(p[3], proto.baseHp)))
   const nextMaxHp = Math.max(1, Math.round(toNum(p[4], proto.baseHp)))
   const nextDead = toNum(p[5], 0) > 0
@@ -535,7 +538,7 @@ export function handleRemotePlayerPacket(
   const nvy = toNum(p[9], 0)
   const nfacing: 1 | -1 = toNum(p[10], 1) >= 0 ? 1 : -1
   const ngrounded = toNum(p[11], 1) > 0
-  const rawAct = p[12]
+  const rawAct = decodeActionWire(p[12])
   const nact: ActionStateId =
     rawAct !== undefined && isActionStateId(rawAct, heroId) ? rawAct : 'idle'
   const nactTime = toNum(p[13], 0) / 100

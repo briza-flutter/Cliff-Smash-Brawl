@@ -13,6 +13,7 @@ import {
   type SpawnHeroProjectileSpec
 } from '../characters/index'
 import { hasSameMapPeers } from './multiplayer'
+import { mpSendHeroField, mpSendHeroProjectile } from './mp_projectiles'
 import { recalcPlayerStats } from './progression'
 import { PVP_ARENA_MAP_ID } from './pvp_rules'
 import { applySmashGaleSuction } from './smash/smash_interactions'
@@ -34,9 +35,17 @@ const defaultPlaybackScale = (_state: ActionStateId): number => 1
 export function createHeroHookContext(
   world: MapleWorld,
   overrides?: HeroHookContextOverrides,
-  _worldCtx?: WorldContext
+  worldCtx?: WorldContext
 ): HeroHookContext {
   const player = world.player
+  const resolveLocalOwnerSlot = (): number => {
+    for (let i = 0; i < world.smash.fighters.length; i++) {
+      if (world.smash.fighters[i].isPlayer) {
+        return world.smash.fighters[i].slot
+      }
+    }
+    return 0
+  }
   return {
     world,
     player,
@@ -64,20 +73,30 @@ export function createHeroHookContext(
       return hasSameMapPeers(world)
     },
     spawnHeroProjectile(spec: SpawnHeroProjectileSpec): void {
+      const ownerSlot = resolveLocalOwnerSlot()
       world.heroProjectiles.push({
         ...spec,
         age: 0,
         hitTick: 0,
-        hitUids: {}
+        hitUids: {},
+        ownerPid: world.mp.localPid,
+        smashOwnerSlot: ownerSlot
       })
+      if (worldCtx !== undefined) {
+        mpSendHeroProjectile(worldCtx, spec)
+      }
     },
     spawnHeroField(spec: SpawnHeroFieldSpec): void {
+      const ownerSlot = resolveLocalOwnerSlot()
       world.heroFields.push({
         ...spec,
         age: 0,
-        ownerSlot: 0,
+        ownerSlot,
         healAccum: 0
       })
+      if (worldCtx !== undefined) {
+        mpSendHeroField(worldCtx, spec, ownerSlot)
+      }
     },
     applyGaleSuction(dt: number): void {
       if (overrides?.applyGaleSuction !== undefined) {

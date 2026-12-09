@@ -29,6 +29,8 @@ export const MP_PVP_DUEL_PERIOD_SEC = 0.05
 export const MP_PVP_GROUP_PERIOD_SEC = 0.066
 /** 关键战斗事件触发紧急冲刷时的最小间隔防抖（秒，封顶 30Hz 防服务端信号排队） */
 export const MP_URGENT_FLUSH_MIN_SEC = 0.033
+/** 3~4 人局紧急冲刷防抖（秒，约 22Hz 上限） */
+export const MP_PVP_GROUP_URGENT_FLUSH_MIN_SEC = 0.045
 /** 本地玩家状态无变化时的最长静默时间（秒），期间不重复发送 */
 export const MP_IDLE_RESEND_SEC = 0.5
 /** 同地图怪物快照广播周期（10Hz，搭便车并入合包，非主机两帧之间按速度与 60fps 阻尼收敛） */
@@ -240,6 +242,75 @@ export function isSameInstancePeer(world: MapleWorld, r: RemotePlayerState): boo
   return true
 }
 
+const HERO_WIRE_TABLE: readonly string[] = ['tartaglia', 'noelle', 'diluc', 'jean']
+const MAP_WIRE_TABLE: readonly string[] = ['smash_prep', 'smash_arena', 'koth_arena', 'pvp_arena']
+const ACTION_WIRE_TABLE: readonly string[] = [
+  'idle',
+  'run',
+  'jump',
+  'a1',
+  'a2',
+  'a3',
+  'm1',
+  'm2',
+  'm3',
+  'e1',
+  'e2',
+  'e3',
+  'skill',
+  'skill_hold',
+  'skill_blast',
+  'stance_switch',
+  'ult',
+  'burst_bow',
+  'burst_melee',
+  'dodge',
+  'hurt',
+  'dead'
+]
+
+export function encodeHeroWire(id: string): string {
+  const idx = HERO_WIRE_TABLE.indexOf(id)
+  return idx >= 0 ? `${idx}` : id
+}
+
+export function decodeHeroWire(raw: string | undefined): string {
+  if (raw === undefined || raw === '') return ''
+  const idx = Number(raw)
+  if (idx === idx && idx >= 0 && idx < HERO_WIRE_TABLE.length && `${Math.round(idx)}` === raw) {
+    return HERO_WIRE_TABLE[Math.round(idx)]
+  }
+  return raw
+}
+
+export function encodeMapWire(id: string): string {
+  const idx = MAP_WIRE_TABLE.indexOf(id)
+  return idx >= 0 ? `${idx}` : id
+}
+
+export function decodeMapWire(raw: string | undefined): string {
+  if (raw === undefined || raw === '') return ''
+  const idx = Number(raw)
+  if (idx === idx && idx >= 0 && idx < MAP_WIRE_TABLE.length && `${Math.round(idx)}` === raw) {
+    return MAP_WIRE_TABLE[Math.round(idx)]
+  }
+  return raw
+}
+
+export function encodeActionWire(st: string): string {
+  const idx = ACTION_WIRE_TABLE.indexOf(st)
+  return idx >= 0 ? `${idx}` : st
+}
+
+export function decodeActionWire(raw: string | undefined): string {
+  if (raw === undefined || raw === '') return 'idle'
+  const idx = Number(raw)
+  if (idx === idx && idx >= 0 && idx < ACTION_WIRE_TABLE.length && `${Math.round(idx)}` === raw) {
+    return ACTION_WIRE_TABLE[Math.round(idx)]
+  }
+  return raw
+}
+
 export function encodeLocalPlayerPacket(world: MapleWorld): string {
   const p = world.player
   const deadFlag = world.playerDead ? 1 : 0
@@ -263,10 +334,10 @@ export function encodeLocalPlayerPacket(world: MapleWorld): string {
   const juggleFlag =
     (world.pvp.phase === 'fighting' || world.pvp.phase === 'training') && pv.juggleActive ? 1 : 0
   return (
-    `${p.heroId},${p.combatLevel},${world.currentMap.id},${Math.round(p.hp)},${Math.round(p.maxHp)},` +
+    `${encodeHeroWire(p.heroId)},${p.combatLevel},${encodeMapWire(world.currentMap.id)},${Math.round(p.hp)},${Math.round(p.maxHp)},` +
     `${deadFlag},${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.vx)},${Math.round(p.vy)},` +
-    `${p.facing},${groundFlag},${p.actionState},${Math.round(p.actionTime * 100)},` +
-    `${Math.round(p.weaponLv)},${p.equippedWeaponId},${world.mp.instanceId},1,${busyFlag},${titleCode},${pvpFlag},${juggleFlag}`
+    `${p.facing},${groundFlag},${encodeActionWire(p.actionState)},${Math.round(p.actionTime * 100)},` +
+    `${Math.round(p.weaponLv)},,${world.mp.instanceId},1,${busyFlag},${titleCode},${pvpFlag},${juggleFlag}`
   )
 }
 
@@ -429,7 +500,7 @@ export function flushOutbox(ctx: WorldContext): void {
 
   const relay = getRelayPid(mp)
   const isRelay = relay === mp.localPid
-  const useDirectMesh = isRelay || mp.roster.length <= 3
+  const useDirectMesh = isRelay || mp.roster.length <= 2
   const dests: number[] = []
   if (useDirectMesh) {
     for (let i = 0; i < mp.roster.length; i++) {

@@ -23,6 +23,7 @@ import {
   MP_ITEM_SEP,
   MP_PVP_DUEL_PERIOD_SEC,
   MP_PVP_GROUP_PERIOD_SEC,
+  MP_PVP_GROUP_URGENT_FLUSH_MIN_SEC,
   MP_SAME_MAP_PERIOD_SEC,
   MP_URGENT_FLUSH_MIN_SEC,
   mpBroadcastPlayerState,
@@ -65,7 +66,12 @@ export {
   type MpPacketHandlers,
   type TargetPlayerAnchor
 } from './mp_core'
-export { mpOnLocalMapChange, mpSendWave } from './mp_projectiles'
+export {
+  mpOnLocalMapChange,
+  mpSendHeroField,
+  mpSendHeroProjectile,
+  mpSendWave
+} from './mp_projectiles'
 export {
   castExitVote,
   getExitVoteRequiredYes,
@@ -175,6 +181,9 @@ function handleBundle(ctx: WorldContext, handlers: MpPacketHandlers, data: strin
           kind === 'sm_orb' ||
           kind === 'sm_use' ||
           kind === 'wv' ||
+          kind === 'hp' ||
+          kind === 'hf' ||
+          kind === 'sm_clash' ||
           kind === 'ao' ||
           kind === 'es'
         ) {
@@ -183,7 +192,7 @@ function handleBundle(ctx: WorldContext, handlers: MpPacketHandlers, data: strin
       }
       continue
     }
-    if (target === 0 && isRelay && mp.roster.length > 3) {
+    if (target === 0 && isRelay && mp.roster.length > 2) {
       enqueueOut(mp, origin, 0, kind, body)
       if (
         kind === 'dm' ||
@@ -204,6 +213,9 @@ function handleBundle(ctx: WorldContext, handlers: MpPacketHandlers, data: strin
         kind === 'sm_orb' ||
         kind === 'sm_use' ||
         kind === 'wv' ||
+        kind === 'hp' ||
+        kind === 'hf' ||
+        kind === 'sm_clash' ||
         kind === 'ao' ||
         kind === 'es' ||
         (kind === 'p' &&
@@ -466,7 +478,9 @@ export function stepMultiplayer(ctx: WorldContext, dt: number, handlers?: MpPack
       lp.facing !== lastEdgeFacing ||
       airJumpTriggered
     const combatEdge = lp.actionState !== lastEdgeAction || airJumpTriggered
-    const minEdgeGap = inPvpFighting ? MP_URGENT_FLUSH_MIN_SEC : 0.024
+    const urgentMinGap =
+      mp.roster.length <= 2 ? MP_URGENT_FLUSH_MIN_SEC : MP_PVP_GROUP_URGENT_FLUSH_MIN_SEC
+    const minEdgeGap = inPvpFighting ? urgentMinGap : 0.024
     if ((edgeChanged && mp.sendAccum >= minEdgeGap) || mp.sendAccum >= activePeriod) {
       mpSendTick(ctx, edgeChanged)
       if (combatEdge) {
@@ -488,10 +502,12 @@ export function stepMultiplayer(ctx: WorldContext, dt: number, handlers?: MpPack
   // 纯 PVP 模式无需同步 RPG 怪物快照
 
   const flushPeriod = inPvpFighting ? activePeriod : MP_FLUSH_PERIOD_SEC
+  const urgentMinGap =
+    mp.roster.length <= 2 ? MP_URGENT_FLUSH_MIN_SEC : MP_PVP_GROUP_URGENT_FLUSH_MIN_SEC
   mp.flushAccum += dt
   if (
     mp.flushAccum >= flushPeriod ||
-    (mp.urgentFlush && mp.flushAccum >= MP_URGENT_FLUSH_MIN_SEC)
+    (mp.urgentFlush && mp.flushAccum >= urgentMinGap)
   ) {
     flushOutbox(ctx)
   }

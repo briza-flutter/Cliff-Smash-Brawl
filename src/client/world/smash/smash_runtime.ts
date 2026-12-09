@@ -1752,6 +1752,87 @@ function emitLocalSmashDmgAck(
   mpSendSmashDmgPacket(ctx, attackerPid, payload)
 }
 
+function isSmashProjectileMove(moveKey: string): boolean {
+  return (
+    moveKey === 'item_bomb' ||
+    moveKey === 'item_lance' ||
+    moveKey === 'item_gale' ||
+    moveKey === 'hydro_arrow' ||
+    moveKey === 'riptide_arrow' ||
+    moveKey === 'burst_arrow' ||
+    moveKey === 'dawn_phoenix' ||
+    moveKey === 'wave'
+  )
+}
+
+function isMeleeClashActionState(st: string): boolean {
+  return (
+    st === 'a1' ||
+    st === 'a2' ||
+    st === 'a3' ||
+    st === 'm1' ||
+    st === 'm2' ||
+    st === 'm3' ||
+    st === 'e1' ||
+    st === 'e2' ||
+    st === 'e3' ||
+    st === 'skill' ||
+    st === 'skill_blast' ||
+    st === 'stance_switch'
+  )
+}
+
+function applyClashRecoilState(
+  actor: PlayerState,
+  vx: number,
+  vy: number,
+  recoilSec: number,
+  invulnSec: number
+): void {
+  actor.vx = vx
+  actor.vy = vy
+  actor.grounded = false
+  actor.knockbackTimer = recoilSec
+  actor.guardHitTimer = recoilSec
+  actor.invulnTimer = Math.max(actor.invulnTimer, invulnSec)
+  actor.hurtBlinkTimer = 0.1
+  actor.actionState = 'idle'
+  actor.actionTime = 0
+  actor.isAirSpike = false
+  actor.dodgeHeavySwing = false
+  actor.bufferedInput = ''
+  actor.bufferTimer = 0
+}
+
+function emitClashSparkFx(
+  world: MapleWorld,
+  x: number,
+  y: number,
+  radius: number,
+  maxAge: number,
+  hitstop: number,
+  shakeAmp: number,
+  shakeTimer: number,
+  label: string,
+  tone: 'crit' | 'playerHit' | 'sp'
+): void {
+  world.heroFields.push({
+    kind: 'clash_spark',
+    x,
+    y,
+    radius,
+    age: 0,
+    maxAge,
+    ownerSlot: -1,
+    healAccum: 0
+  })
+  world.hitstopTimer = Math.max(world.hitstopTimer, hitstop)
+  world.shakeAmp = Math.max(world.shakeAmp, shakeAmp)
+  world.shakeTimer = Math.max(world.shakeTimer, shakeTimer)
+  addFloatingText(world, x, y - 38, label, tone)
+  world.playSfx('hitCrit')
+}
+
 function resolveIncomingHitOnActor(
   ctx: WorldContext,
   attackerSlot: number,
@@ -1774,7 +1855,9 @@ function resolveIncomingHitOnActor(
   launchY: number,
   sourceKind: string,
   forceCrit = false,
-  isMultiHit = false
+  isMultiHit = false,
+  overrideIsAirSpike = false,
+  overrideDodgeHeavy = false
 ): {
   readonly hitResult: 0 | 1 | 2
   readonly delta: number
@@ -1812,7 +1895,9 @@ function resolveIncomingHitOnActor(
       launchY,
       sourceKind,
       forceCrit,
-      hasGale
+      hasGale,
+      overrideIsAirSpike,
+      overrideDodgeHeavy
     )
     if (isPvpTraining && kr.hitResult > 0) {
       ctx.pvpAiHooks?.onAfterTrainingHit?.(
@@ -1838,12 +1923,12 @@ function resolveIncomingHitOnActor(
   }
 
   const comboRes = evaluateSmashComboProtection(world, defender, defActor)
-  const isAirSpike = _atkActorForSp?.isAirSpike === true
+  const isAirSpike = overrideIsAirSpike || _atkActorForSp?.isAirSpike === true
   const isHeavy = isHeavyBreakerMove(
     moveKey,
     sourceKind,
     isAirSpike,
-    _atkActorForSp?.dodgeHeavySwing === true
+    overrideDodgeHeavy || _atkActorForSp?.dodgeHeavySwing === true
   )
   const elemMult = resolveSmashElementalReaction(
     world,
@@ -2129,13 +2214,7 @@ function applySmashHit(
   }
 
   // 2. 近战拼刀交互（仅非投射物、非大招、非道具近战）：重招压穿轻招，同级双向大幅震退并回能回体
-  const isProjMove =
-    isItemAttack ||
-    moveKey === 'hydro_arrow' ||
-    moveKey === 'riptide_arrow' ||
-    moveKey === 'burst_arrow' ||
-    moveKey === 'dawn_phoenix' ||
-    moveKey === 'wave'
+  const isProjMove = isSmashProjectileMove(moveKey)
   if (
     !isMultiHit &&
     !isProjMove &&
@@ -2146,20 +2225,7 @@ function applySmashHit(
     defActorLocal !== undefined
   ) {
     const dSt = defActorLocal.actionState
-    const isDefMelee =
-      dSt === 'a1' ||
-      dSt === 'a2' ||
-      dSt === 'a3' ||
-      dSt === 'm1' ||
-      dSt === 'm2' ||
-      dSt === 'm3' ||
-      dSt === 'e1' ||
-      dSt === 'e2' ||
-      dSt === 'e3' ||
-      dSt === 'skill' ||
-      dSt === 'skill_blast' ||
-      dSt === 'stance_switch'
-    if (isDefMelee) {
+    if (isMeleeClashActionState(dSt)) {
       const defMove = getMoveDef(dSt, defActorLocal.heroId)
       const defU = defMove.duration > 0 ? defActorLocal.actionTime / defMove.duration : 1
       const atkCx = atkActor.x + atkActor.w * 0.5
@@ -2346,15 +2412,25 @@ function applySmashHit(
         `${attackerSlot},${moveKey},${Math.round(mult * 100)},${Math.round(knockX)},${knockDir},` +
         `${Math.round(launchY)},${sourceKind},${forceCrit ? 1 : 0},${isMultiHit ? 1 : 0},` +
         `${Math.round(atkStats.atk)},${Math.round(atkStats.crit * 1000)},` +
-        `${Math.round(atkStats.critMult * 100)},${Math.round(atkStats.atkCapBonus)},${attacker.heroId},${hitSeq}`
+        `${Math.round(atkStats.critMult * 100)},${Math.round(atkStats.atkCapBonus)},${attacker.heroId},${hitSeq},` +
+        `${atkActor?.isAirSpike === true ? 1 : 0},${atkActor?.dodgeHeavySwing === true ? 1 : 0}`
       mpSendPvpPacket(ctx, defender.pid, 'sm_hit', payload, true)
 
       if (attacker.isPlayer) {
         const remote = findRemoteByPid(world, defender.pid)
+        const likelyMeleeClash =
+          remote !== undefined &&
+          !isMultiHit &&
+          !isProjMove &&
+          sourceKind !== 'ult' &&
+          attacker.clashCdTimer <= 0 &&
+          defender.clashCdTimer <= 0 &&
+          isMeleeClashActionState(remote.actionState)
         if (
           remote !== undefined &&
           !remote.dead &&
           defender.respawnInvulnTimer <= 0 &&
+          !likelyMeleeClash &&
           !isFighterEscapeOrSuperState(remote.actionState, remote.pvpStatusTag)
         ) {
           if (smash.arenaMode === 'koth') {
@@ -4636,7 +4712,7 @@ export function handleIncomingSmashPacket(
     if (f.length < 14) return
     const attackerSlot = Math.round(toNum(f[0], -1))
     const moveKey = f[1] ?? 'a1'
-    const mult = toNum(f[2], 100) / 100
+    let effectiveMult = toNum(f[2], 100) / 100
     const knockX = toNum(f[3], 20)
     const knockDir: 1 | -1 = toNum(f[4], 1) >= 0 ? 1 : -1
     const launchY = toNum(f[5], 0)
@@ -4649,12 +4725,126 @@ export function handleIncomingSmashPacket(
     const atkCapBonus = toNum(f[12], 0)
     const atkHeroId: HeroId = isHeroId(f[13]) ? f[13] : 'tartaglia'
     const hitSeq = Math.round(toNum(f[14], 0))
+    const atkIsAirSpike = toNum(f[15], 0) > 0
+    const atkDodgeHeavy = toNum(f[16], 0) > 0
 
     const attacker = getFighterBySlot(smash, attackerSlot)
     const atkBox = attacker !== undefined ? getFighterHitBox(world, attacker) : undefined
     const atkCx =
       atkBox !== undefined ? atkBox.x + atkBox.w * 0.5 : world.player.x + world.player.w * 0.5
     const hasGale = attacker?.galeBuffTimer !== undefined && attacker.galeBuffTimer > 0
+
+    // 联机近战拼刀裁决（以受击方本地出招阶段为准，并放宽网络往返延迟窗口）
+    if (
+      !isMultiHit &&
+      !isSmashProjectileMove(moveKey) &&
+      sourceKind !== 'ult' &&
+      local.clashCdTimer <= 0 &&
+      (attacker === undefined || attacker.clashCdTimer <= 0) &&
+      isMeleeClashActionState(world.player.actionState)
+    ) {
+      const defMove = getMoveDef(world.player.actionState, world.player.heroId)
+      const defU = defMove.duration > 0 ? world.player.actionTime / defMove.duration : 1
+      const defCx = world.player.x + world.player.w * 0.5
+      const atkFootY = atkBox !== undefined ? atkBox.y + atkBox.h : world.player.y + world.player.h
+      const defFootY = world.player.y + world.player.h
+      if (
+        defU >= 0.05 &&
+        defU <= 0.72 &&
+        Math.abs(atkCx - defCx) <= 185 &&
+        Math.abs(atkFootY - defFootY) <= 105
+      ) {
+        local.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
+        if (attacker !== undefined) attacker.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
+        const pushDir: 1 | -1 = atkCx <= defCx ? -1 : 1
+        const midX = (atkCx + defCx) * 0.5
+        const midY = (atkFootY + defFootY) * 0.5 - world.player.h * 0.5
+        const atkHeavy = isHeavyBreakerMove(moveKey, sourceKind, atkIsAirSpike, atkDodgeHeavy)
+        const defSourceKind = defMove.category === 'skill' ? 'skill' : 'attack'
+        const defDodgeHeavy = world.player.dodgeHeavySwing === true
+        const defHeavy = isHeavyBreakerMove(
+          world.player.actionState,
+          defSourceKind,
+          world.player.isAirSpike === true,
+          defDodgeHeavy
+        )
+
+        if ((atkHeavy && !defHeavy) || (atkDodgeHeavy && !defDodgeHeavy)) {
+          effectiveMult *= atkDodgeHeavy
+            ? SMASH_MATCH.DODGE_HEAVY_CLASH_MULT
+            : SMASH_MATCH.CLASH_HEAVY_WIN_MULT
+          emitClashSparkFx(
+            world,
+            midX,
+            midY,
+            82,
+            0.36,
+            0.075,
+            4.8,
+            0.13,
+            atkDodgeHeavy ? '★ 闪避重击压刀!' : '★ 重击压刀!',
+            'crit'
+          )
+          mpSendPvpPacket(
+            ctx,
+            0,
+            'sm_clash',
+            `atk_win,${attackerSlot},${local.slot},${Math.round(midX)},${Math.round(midY)},${pushDir},${atkDodgeHeavy ? 1 : 0}`,
+            true
+          )
+        } else if ((!atkHeavy && defHeavy) || (!atkDodgeHeavy && defDodgeHeavy)) {
+          world.player.sp = Math.min(
+            world.player.maxSp,
+            world.player.sp + SMASH_MATCH.CLASH_SP_REWARD
+          )
+          emitClashSparkFx(world, midX, midY, 86, 0.38, 0.08, 4.8, 0.14, '★ 重击弹刀!', 'crit')
+          mpSendPvpPacket(
+            ctx,
+            0,
+            'sm_clash',
+            `def_win,${attackerSlot},${local.slot},${Math.round(midX)},${Math.round(midY)},${pushDir},0`,
+            true
+          )
+          emitLocalSmashDmgAck(
+            ctx,
+            attacker?.pid ?? fromPid,
+            local.slot,
+            attackerSlot,
+            local,
+            { hitResult: 0, delta: 0, blocked: false, guardBreak: false },
+            world.player,
+            hitSeq
+          )
+          return
+        } else {
+          applyClashRecoilState(
+            world.player,
+            -pushDir * SMASH_MATCH.CLASH_PUSH_VX,
+            SMASH_MATCH.CLASH_PUSH_VY,
+            SMASH_MATCH.CLASH_RECOIL_SEC,
+            SMASH_MATCH.CLASH_INVULN_SEC
+          )
+          world.player.sp = Math.min(
+            world.player.maxSp,
+            world.player.sp + SMASH_MATCH.CLASH_SP_REWARD
+          )
+          world.player.stamina = Math.min(
+            world.player.maxStamina,
+            world.player.stamina + SMASH_MATCH.CLASH_STAMINA_REWARD
+          )
+          emitClashSparkFx(world, midX, midY, 96, 0.42, 0.1, 5.5, 0.16, '★ 拼刀震开!', 'sp')
+          mpBroadcastPlayerState(ctx, 'p', true)
+          mpSendPvpPacket(
+            ctx,
+            0,
+            'sm_clash',
+            `even,${attackerSlot},${local.slot},${Math.round(midX)},${Math.round(midY)},${pushDir},0,${Math.round(world.player.x)},${Math.round(world.player.y)},${world.mp.localPSeq},${hitSeq}`,
+            true
+          )
+          return
+        }
+      }
+    }
 
     const res = resolveIncomingHitOnActor(
       ctx,
@@ -4667,13 +4857,15 @@ export function handleIncomingSmashPacket(
       local,
       world.player,
       moveKey,
-      mult,
+      effectiveMult,
       knockX,
       knockDir,
       launchY,
       sourceKind,
       forceCrit,
-      isMultiHit
+      isMultiHit,
+      atkIsAirSpike,
+      atkDodgeHeavy
     )
     if (res.hitResult > 0) {
       emitLocalSmashDmgAck(
@@ -4697,6 +4889,120 @@ export function handleIncomingSmashPacket(
         world.player,
         hitSeq
       )
+    }
+    return
+  }
+
+  if (kind === 'sm_clash') {
+    if (smash.phase !== 'fighting' && !smash.prepSparring) return
+    const f = splitParts(data, ',')
+    if (f.length < 6) return
+    const outcome = f[0] ?? 'even'
+    const attackerSlot = Math.round(toNum(f[1], -1))
+    const defenderSlot = Math.round(toNum(f[2], -1))
+    const midX = toNum(f[3], world.player.x + world.player.w * 0.5)
+    const midY = toNum(f[4], world.player.y + world.player.h * 0.5)
+    const pushDir: 1 | -1 = toNum(f[5], 1) >= 0 ? 1 : -1
+    const isDodgeHeavy = toNum(f[6], 0) > 0
+    const defX = f.length >= 9 ? toNum(f[7], Number.NaN) : Number.NaN
+    const defY = f.length >= 9 ? toNum(f[8], Number.NaN) : Number.NaN
+    const defAckPSeq = f.length >= 10 ? Math.round(toNum(f[9], 0)) : 0
+    const clashHitSeq = f.length >= 11 ? Math.round(toNum(f[10], 0)) : 0
+
+    const local = getLocalSmashFighter(smash)
+    const atkFighter = getFighterBySlot(smash, attackerSlot)
+    const defFighter = getFighterBySlot(smash, defenderSlot)
+
+    if (
+      outcome === 'even' &&
+      defFighter !== undefined &&
+      defFighter.isRemote &&
+      defFighter.pid !== undefined &&
+      defX === defX &&
+      defY === defY
+    ) {
+      const remoteDef = findRemoteByPid(world, defFighter.pid)
+      if (remoteDef !== undefined) {
+        applyRemotePvpHitImpulse(
+          world,
+          remoteDef,
+          defX,
+          defY,
+          -pushDir * SMASH_MATCH.CLASH_PUSH_VX,
+          SMASH_MATCH.CLASH_PUSH_VY,
+          false,
+          'idle',
+          false,
+          remoteDef.hp,
+          local !== undefined && local.slot === attackerSlot,
+          true,
+          SMASH_MATCH.CLASH_RECOIL_SEC,
+          defAckPSeq,
+          clashHitSeq
+        )
+      }
+    }
+
+    if (local !== undefined && local.slot === attackerSlot) {
+      if (local.clashCdTimer > 0) return
+      local.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
+      if (defFighter !== undefined) defFighter.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
+      if (outcome === 'atk_win') {
+        emitClashSparkFx(
+          world,
+          midX,
+          midY,
+          82,
+          0.36,
+          0.075,
+          4.8,
+          0.13,
+          isDodgeHeavy ? '★ 闪避重击压刀!' : '★ 重击压刀!',
+          'crit'
+        )
+      } else if (outcome === 'def_win') {
+        const recoilDur = SMASH_MATCH.CLASH_RECOIL_SEC + 0.06
+        applyClashRecoilState(
+          world.player,
+          pushDir * (SMASH_MATCH.CLASH_PUSH_VX + 40),
+          SMASH_MATCH.CLASH_PUSH_VY - 15,
+          recoilDur,
+          0.12
+        )
+        emitClashSparkFx(world, midX, midY, 86, 0.38, 0.08, 4.8, 0.14, '✕ 弹刀震退!', 'playerHit')
+        mpBroadcastPlayerState(ctx, 'p', true)
+      } else {
+        applyClashRecoilState(
+          world.player,
+          pushDir * SMASH_MATCH.CLASH_PUSH_VX,
+          SMASH_MATCH.CLASH_PUSH_VY,
+          SMASH_MATCH.CLASH_RECOIL_SEC,
+          SMASH_MATCH.CLASH_INVULN_SEC
+        )
+        world.player.sp = Math.min(
+          world.player.maxSp,
+          world.player.sp + SMASH_MATCH.CLASH_SP_REWARD
+        )
+        world.player.stamina = Math.min(
+          world.player.maxStamina,
+          world.player.stamina + SMASH_MATCH.CLASH_STAMINA_REWARD
+        )
+        emitClashSparkFx(world, midX, midY, 96, 0.42, 0.1, 5.5, 0.16, '★ 拼刀震开!', 'sp')
+        mpBroadcastPlayerState(ctx, 'p', true)
+      }
+    } else if (local === undefined || local.slot !== defenderSlot) {
+      if (atkFighter !== undefined) atkFighter.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
+      if (defFighter !== undefined) defFighter.clashCdTimer = SMASH_MATCH.CLASH_CD_SEC
+      const label =
+        outcome === 'atk_win'
+          ? isDodgeHeavy
+            ? '★ 闪避重击压刀!'
+            : '★ 重击压刀!'
+          : outcome === 'def_win'
+            ? '✕ 弹刀震退!'
+            : '★ 拼刀震开!'
+      const tone = outcome === 'atk_win' ? 'crit' : outcome === 'def_win' ? 'playerHit' : 'sp'
+      emitClashSparkFx(world, midX, midY, 90, 0.38, 0, 3.2, 0.1, label, tone)
     }
     return
   }

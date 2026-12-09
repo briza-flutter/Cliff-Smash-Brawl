@@ -345,8 +345,18 @@ export function updateHeroProjectiles(ctx: WorldContext, dt: number): void {
         }
       }
     }
-    if (!removeAfterHit && pr.remoteVisualOnly !== true) {
-      if (isUnifiedSmashCombat(world)) {
+    if (!removeAfterHit) {
+      if (pr.remoteVisualOnly === true) {
+        if (
+          pr.kind !== 'dawn_phoenix' &&
+          pr.kind !== 'item_bomb' &&
+          isUnifiedSmashCombat(world) &&
+          pr.ownerPid !== world.mp.localPid &&
+          aabbOverlap(pr.x, pr.y, pr.w, pr.h, world.player.x, world.player.y, world.player.w, world.player.h)
+        ) {
+          removeAfterHit = true
+        }
+      } else if (isUnifiedSmashCombat(world)) {
         removeAfterHit = smashCheckHeroProjectileHit(ctx, pr)
       } else {
         for (let mi = world.monsters.length - 1; mi >= 0; mi--) {

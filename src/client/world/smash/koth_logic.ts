@@ -74,7 +74,9 @@ export function resolveKothHitOnActor(
   launchY: number,
   sourceKind: string,
   forceCrit = false,
-  hasGale = false
+  hasGale = false,
+  overrideIsAirSpike = false,
+  overrideDodgeHeavy = false
 ): { readonly hitResult: 0 | 1 | 2; readonly dmg: number; readonly killed: boolean } {
   const { world } = ctx
   if (!defender.alive || defender.respawnInvulnTimer > 0) {
@@ -89,12 +91,12 @@ export function resolveKothHitOnActor(
   }
 
   const comboRes = evaluateSmashComboProtection(world, defender, defActor)
-  const isAirSpike = _atkActorForSp?.isAirSpike === true
+  const isAirSpike = overrideIsAirSpike || _atkActorForSp?.isAirSpike === true
   const isHeavy = isHeavyBreakerMove(
     moveKey,
     sourceKind,
     isAirSpike,
-    _atkActorForSp?.dodgeHeavySwing === true
+    overrideDodgeHeavy || _atkActorForSp?.dodgeHeavySwing === true
   )
   const elemMult = resolveSmashElementalReaction(
     world,

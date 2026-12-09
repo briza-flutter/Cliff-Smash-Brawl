@@ -1,9 +1,8 @@
-import { EntityType, SettlementStatus } from 'genshin-ts/definitions/enum'
+import { SettlementStatus } from 'genshin-ts/definitions/enum'
 import { g } from 'genshin-ts/runtime/core'
 
 import { Signal } from '../resources/signals'
 
-type GraphEntity = Parameters<typeof gsts.f.getCustomVariable>[0]
 type PlayerTarget = Parameters<typeof sendLua>[0]
 
 function gstsServerTryAutoMarkSafeExit(alreadyMarked: bigint, rosterChanged: boolean): bigint {
@@ -18,25 +17,6 @@ function gstsServerTryAutoMarkSafeExit(alreadyMarked: bigint, rosterChanged: boo
     nextMarked = 1n
   }
   return nextMarked
-}
-
-function gstsServerMpResolveSenderPid(
-  explicitPid: bigint,
-  sigSource: GraphEntity,
-  evtSource: GraphEntity
-): bigint {
-  let pid = explicitPid
-  if (pid <= 0n) {
-    let candidate = sigSource
-    if (gsts.f.getEntityType(candidate) !== EntityType.Player) {
-      candidate = evtSource
-    }
-    if (gsts.f.getEntityType(candidate) === EntityType.Player) {
-      const guid = gsts.f.queryGuidByEntity(candidate)
-      pid = gsts.f.getPlayerIdByPlayerGuid(guid)
-    }
-  }
-  return pid
 }
 
 function gstsServerMpSyncRoster(forceAll: boolean, prevDigest: bigint): bigint {
@@ -100,26 +80,18 @@ g.server({
     }
   })
   .onSignal(Signal.MapleMpUp, (evt, f) => {
-    const targetPid = evt.params.target_pid
-    if (targetPid > 0n) {
-      const senderPid = gstsServerMpResolveSenderPid(
-        evt.params.from_pid,
-        evt.signalSourceEntity,
-        evt.eventSourceEntity
-      )
-      if (targetPid !== senderPid) {
-        const targetEntity = player(targetPid)
-        if (f.queryIfEntityIsOnTheField(targetEntity)) {
-          sendLua(
-            targetEntity as unknown as PlayerTarget,
-            Signal.MapleMpDown,
-            senderPid,
-            evt.params.kind,
-            evt.params.data
-          )
-        }
+    if (evt.params.target_pid > 0n) {
+      const targetEntity = player(evt.params.target_pid)
+      if (f.queryIfEntityIsOnTheField(targetEntity)) {
+        sendLua(
+          targetEntity as unknown as PlayerTarget,
+          Signal.MapleMpDown,
+          evt.params.from_pid,
+          evt.params.kind,
+          evt.params.data
+        )
       }
-    } else if (targetPid < 0n) {
+    } else if (evt.params.target_pid < 0n) {
       const prevDigest = f.get('mpRosterDigest')
       const nextDigest = gstsServerMpSyncRoster(true, prevDigest)
       const rosterChanged = nextDigest !== prevDigest
