@@ -2301,7 +2301,7 @@ function applySmashHit(
   const atkActor = getFighterActor(world, attacker)
   const defActorLocal = defender.isRemote ? undefined : getFighterActor(world, defender)
 
-  // 1. 极限闪避反击增益（除道具外）
+  // 1. 完美闪避反击增益（除道具外：必暴击×1.35 + 强击飞 + 拼刀视作重招）
   const isItemAttack =
     moveKey === 'item_bomb' || moveKey === 'item_lance' || moveKey === 'item_gale'
   if (!isItemAttack && attacker.justDodgeCounterTimer > 0) {
@@ -2310,7 +2310,7 @@ function applySmashHit(
     knockX *= 1.25
     forceCrit = true
     if (atkActor !== undefined) {
-      addFloatingText(world, atkActor.x + atkActor.w * 0.5, atkActor.y - 38, '★ 闪避反击!', 'sp')
+      addFloatingText(world, atkActor.x + atkActor.w * 0.5, atkActor.y - 38, '★ 完美闪避反击!', 'sp')
     }
   }
 
@@ -2358,10 +2358,8 @@ function applySmashHit(
           defDodgeHeavy
         )
 
-        if ((atkHeavy && !defHeavy) || (atkDodgeHeavy && !defDodgeHeavy)) {
-          mult *= atkDodgeHeavy
-            ? SMASH_MATCH.DODGE_HEAVY_CLASH_MULT
-            : SMASH_MATCH.CLASH_HEAVY_WIN_MULT
+        if (atkHeavy && !defHeavy) {
+          mult *= SMASH_MATCH.CLASH_HEAVY_WIN_MULT
           world.heroFields.push({
             kind: 'clash_spark',
             x: midX,
@@ -2375,15 +2373,9 @@ function applySmashHit(
           world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
           world.shakeAmp = Math.max(world.shakeAmp, 6.0)
           world.shakeTimer = Math.max(world.shakeTimer, 0.16)
-          addFloatingText(
-            world,
-            midX,
-            midY - 38,
-            atkDodgeHeavy ? '★ 闪避重击压刀!' : '★ 重击压刀!',
-            'crit'
-          )
+          addFloatingText(world, midX, midY - 38, '★ 重击压刀!', 'crit')
           world.playSfx('hitCrit')
-        } else if ((!atkHeavy && defHeavy) || (!atkDodgeHeavy && defDodgeHeavy)) {
+        } else if (!atkHeavy && defHeavy) {
           const recoilDur = SMASH_MATCH.CLASH_RECOIL_SEC + 0.06
           atkActor.vx = pushDir * (SMASH_MATCH.CLASH_PUSH_VX + 40)
           atkActor.vy = SMASH_MATCH.CLASH_PUSH_VY - 15

@@ -1540,15 +1540,16 @@ export function createHudView(): HudView {
           if (arenaStatusFighter.justDodgeCounterTimer > 0) {
             const remStr = arenaStatusFighter.justDodgeCounterTimer.toFixed(1)
             statusSpecs.push({
-              iconId: HERO_HUD_ICON_IDS.SWORD,
+              iconId: HERO_HUD_ICON_IDS.HEAVY_BLADE,
               fallback: '反',
               label: `反${remStr}s`,
               theme: 'gold',
               iconTint: 'gold',
               textTint: 'gold',
-              detailTitle: '极限闪避反击',
-              detailMeta: `剩余窗口：${remStr}s · 下次攻击 ${SMASH_MATCH.JUST_DODGE_COUNTER_MULT.toFixed(1)}×`,
-              detailDesc: '受击前极限闪避成功激活的反击强化，下一次命中伤害与击飞力提升至 1.3 倍。'
+              detailTitle: '完美闪避反击 [强化]',
+              detailMeta: `剩余窗口：${remStr}s · 下击必暴击 ${SMASH_MATCH.JUST_DODGE_COUNTER_MULT.toFixed(2)}× / 重招判定`,
+              detailDesc:
+                '闪避躲掉攻击后激活：下一击必定暴击且伤害击飞提升，拼刀时视作重招（与 E 技能平级，直接压穿普通普攻）。'
             })
           }
           if (arenaStatusFighter.crystalShield > 0 && arenaStatusFighter.crystalShieldTimer > 0) {
@@ -1619,21 +1620,6 @@ export function createHudView(): HudView {
               detailTitle: '圣泉庇护',
               detailMeta: `剩余庇护：${remStr}s · 减伤 25%`,
               detailDesc: '圣泉甘露领域赐予的守护效果，期间受到的全部伤害降低 25%。'
-            })
-          }
-          if ((world.player.dodgeHeavyTimer ?? 0) > 0) {
-            const remStr = (world.player.dodgeHeavyTimer ?? 0).toFixed(1)
-            statusSpecs.push({
-              iconId: HERO_HUD_ICON_IDS.HEAVY_BLADE,
-              fallback: '重',
-              label: `重${remStr}s`,
-              theme: 'gold',
-              iconTint: 'gold',
-              textTint: 'gold',
-              detailTitle: '闪避重击 [强化]',
-              detailMeta: `剩余窗口：${remStr}s · 拼刀压制 1.35×`,
-              detailDesc:
-                '在闪避无敌期间躲过攻击后，下一次普攻附带重击判定：可破盾，且拼刀时强力压制对手（含普通重击）。'
             })
           }
           if (

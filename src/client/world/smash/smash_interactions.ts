@@ -351,12 +351,12 @@ export function tryJustDodgeOnHit(
 ): boolean {
   if (
     defActor.actionState === 'dodge' &&
-    defActor.actionTime <= SMASH_MATCH.JUST_DODGE_WINDOW_SEC &&
+    defActor.invulnTimer > 0 &&
     !defender.justDodgeTriggered
   ) {
     defender.justDodgeTriggered = true
     defender.justDodgeCounterTimer = SMASH_MATCH.JUST_DODGE_COUNTER_SEC
-    defActor.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
+    defActor.dodgeHeavyTimer = SMASH_MATCH.JUST_DODGE_COUNTER_SEC
     defActor.stamina = Math.min(
       defActor.maxStamina,
       defActor.stamina + SMASH_MATCH.JUST_DODGE_STAMINA_REFUND
@@ -377,25 +377,18 @@ export function tryJustDodgeOnHit(
       ownerSlot: -1,
       healAccum: 0
     })
-    addFloatingText(world, cx, defActor.y - 32, '★ 极限闪避! 反击×1.3', 'sp')
+    addFloatingText(world, cx, defActor.y - 32, '★ 完美闪避!', 'sp')
     world.playSfx('dodgeDash')
     return true
   }
   return false
 }
 
-/** 在闪避无敌帧内成功躲过攻击时，激活「闪避重击」强化窗口 */
-export function tryGrantDodgeHeavyOnInvulnHit(world: MapleWorld, defActor: PlayerState): void {
+/** 兜底同步「完美闪避」的下一击重招强化窗口（不重复弹窗） */
+export function tryGrantDodgeHeavyOnInvulnHit(_world: MapleWorld, defActor: PlayerState): void {
   if (defActor.actionState !== 'dodge' || defActor.invulnTimer <= 0) return
-  const hadBuff = (defActor.dodgeHeavyTimer ?? 0) > 0
-  defActor.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
-  if (!hadBuff) {
-    world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
-    world.shakeTimer = Math.max(world.shakeTimer, 0.1)
-    world.shakeAmp = Math.max(world.shakeAmp, 4.0)
-    const cx = defActor.x + defActor.w * 0.5
-    addFloatingText(world, cx, defActor.y - 32, '✦ 闪避重击就绪!', 'sp')
-    world.playSfx('dodgeDash')
+  if ((defActor.dodgeHeavyTimer ?? 0) <= 0) {
+    defActor.dodgeHeavyTimer = SMASH_MATCH.JUST_DODGE_COUNTER_SEC
   }
 }
 

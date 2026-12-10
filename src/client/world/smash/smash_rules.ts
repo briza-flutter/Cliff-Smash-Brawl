@@ -96,10 +96,10 @@ export const SMASH_MATCH = {
   ALLY_GUARD_DMG_REDUCE: 0.8,
   ALLY_GUARD_KNOCK_REDUCE: 0.75,
   COOP_SUCTION_MULT: 1.22,
-  JUST_DODGE_WINDOW_SEC: 0.18,
+  JUST_DODGE_WINDOW_SEC: 0.28,
   JUST_DODGE_STAMINA_REFUND: 22,
   JUST_DODGE_COUNTER_SEC: 2.5,
-  JUST_DODGE_COUNTER_MULT: 1.3,
+  JUST_DODGE_COUNTER_MULT: 1.35,
   CLASH_CD_SEC: 0.55,
   CLASH_PUSH_VX: 440,
   CLASH_PUSH_VY: -175,
@@ -109,7 +109,7 @@ export const SMASH_MATCH = {
   CLASH_SP_REWARD: 10,
   CLASH_STAMINA_REWARD: 15,
   CLASH_HEAVY_WIN_MULT: 1.15,
-  DODGE_HEAVY_SEC: 2.2,
+  DODGE_HEAVY_SEC: 2.5,
   DODGE_HEAVY_CLASH_MULT: 1.35,
   AIR_SPIKE_VY: 560,
   EDGE_PRESSURE_SP_MULT: 1.5,
@@ -300,10 +300,10 @@ export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
     ]
   },
   {
-    title: '● 极限闪避、拼刀、脱离与连击保护',
+    title: '● 完美闪避、拼刀压制与连击保护',
     lines: [
-      '· 极限闪避：受击前 0.18s 内闪避返 22 体力、重置冷却，下一次攻击变为 1.3 倍暴击反击！',
-      '· 拼刀震开与下砸：同级近战互击震退弹开并各回 10 能量/15 体力(震退后段可用闪避/E 取消抢招)，重招直接压穿轻招；空中按「下 + 普攻」发动陨击重砸。',
+      '· 完美闪避：闪避无敌期间躲掉攻击返还 22 体力并重置冷却，下一击必暴击(×1.35)且视作重招！',
+      '· 拼刀压制：同级互砍(轻对轻 / 重对重)双向震开回能回体；重招(E技能 / 完美闪避反击 / 空中下砸)直接压穿普通普攻。',
       '· 脱离闪避与保护：浮空或连受 2 击按闪避可立即脱离受击(CD 3.5s)；连受 4 击强制触发 0.95s 金身保护！'
     ]
   },
