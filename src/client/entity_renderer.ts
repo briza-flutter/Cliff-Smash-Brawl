@@ -45,8 +45,7 @@ import {
   KOTH_ARENA_MAP_ID
 } from './world/smash/smash_rules'
 import type { DebugHitboxRect, PlayerState } from './world/types'
-import { getWorldActionHint } from './ui/keybindings'
-import { clamp, findNearNpcAction, measureTextDisplayUnits, truncateDisplayName } from './world/utils'
+import { clamp, getActiveInteractTarget, measureTextDisplayUnits, truncateDisplayName } from './world/utils'
 import { findZoneAtX } from './world/zones'
 
 const POOL = {
@@ -57,6 +56,7 @@ const POOL = {
   REMOTE_PLAYERS: 3,
   REMOTE_PLAYER_PARTS: 540,
   NPCS: 4,
+  PORTALS: 4,
   WAVES: 6,
   DMG_TEXTS: 20,
   DEBUG_EDGES: 16
@@ -331,6 +331,7 @@ interface EntityRendererState {
   readonly remoteRigPool: ShapeSpriteHandle[]
   readonly remoteNameCtrls: Array<ClientUITextBoxControl | undefined>
   readonly npcNameCtrls: Array<ClientUITextBoxControl | undefined>
+  readonly portalNameCtrls: Array<ClientUITextBoxControl | undefined>
   readonly remoteHpBgPool: RectHandle[]
   readonly remoteHpFillPool: RectHandle[]
   readonly remoteStaminaBgPool: RectHandle[]
@@ -346,6 +347,7 @@ interface EntityRendererState {
   readonly playerLabelCache: PlayerLabelCache
   readonly remoteLabelCaches: WorldBoxLabelCache[]
   readonly npcLabelCaches: WorldBoxLabelCache[]
+  readonly portalLabelCaches: WorldBoxLabelCache[]
   readonly used: PoolUsage
 }
 
@@ -424,6 +426,7 @@ function createEntityRendererState(): EntityRendererState {
     remoteRigPool: [],
     remoteNameCtrls: [],
     npcNameCtrls: [],
+    portalNameCtrls: [],
     remoteHpBgPool: [],
     remoteHpFillPool: [],
     remoteStaminaBgPool: [],
@@ -446,6 +449,7 @@ function createEntityRendererState(): EntityRendererState {
     },
     remoteLabelCaches: [],
     npcLabelCaches: [],
+    portalLabelCaches: [],
     used: {
       playerRig: 0,
       remoteRig: 0,
@@ -579,6 +583,13 @@ function initEntityPools(
   })
   fillBoxPool(ui, worldLayer, boxPrefabId, s.npcNameCtrls, POOL.NPCS, 'NpcName', {
     w: 220,
+    h: 28,
+    bg: c.clear,
+    fontSize: 13,
+    fontColor: c.gold
+  })
+  fillBoxPool(ui, worldLayer, boxPrefabId, s.portalNameCtrls, POOL.PORTALS, 'PortalName', {
+    w: 240,
     h: 28,
     bg: c.clear,
     fontSize: 13,
@@ -1512,14 +1523,20 @@ function renderDebugHitboxes(s: EntityRendererState, world: MapleWorld): void {
 function renderWorldNpcs(s: EntityRendererState, ui: UiKit, world: MapleWorld): void {
   const c = ui.colors
   const npcs = world.currentMap.npcs
-  const nearHeroNpc = findNearNpcAction(world, 'open_hero_select', CONFIG.PLAYER.NPC_RADIUS + 20)
-  const interactHint = nearHeroNpc !== undefined ? getWorldActionHint(world, 'interact') : ''
+  const activeTarget = getActiveInteractTarget(world)
   for (let i = 0; i < POOL.NPCS; i++) {
     const ctrl = s.npcNameCtrls[i]
     if (i < npcs.length) {
       const npc = npcs[i]
-      const isNear = nearHeroNpc !== undefined && nearHeroNpc.id === npc.id
-      const labelText = isNear ? `★ [${interactHint}] 切换角色` : npc.name
+      if (npc.soloOnly === true && world.smash.onlineMode) {
+        syncWorldBoxLabel(ctrl, s.npcLabelCaches, i, false, 0, 0, 0, 0, '', 'clear', c.white)
+        continue
+      }
+      const isNear =
+        activeTarget !== undefined &&
+        ((activeTarget.kind === 'npc_hero' && npc.action === 'open_hero_select') ||
+          (activeTarget.kind === 'npc_smash' && npc.action === 'open_smash_lobby'))
+      const labelText = npc.name
       const boxW = fitWorldLabelWidth(labelText, 13, 18, 120, 240)
       const ncx = npc.x + npc.w * 0.5
       syncWorldBoxLabel(
@@ -1541,6 +1558,40 @@ function renderWorldNpcs(s: EntityRendererState, ui: UiKit, world: MapleWorld): 
   }
 }
 
+function renderWorldPortals(s: EntityRendererState, ui: UiKit, world: MapleWorld): void {
+  const c = ui.colors
+  const portals = world.currentMap.portals
+  const activeTarget = getActiveInteractTarget(world)
+  for (let i = 0; i < POOL.PORTALS; i++) {
+    const ctrl = s.portalNameCtrls[i]
+    if (i < portals.length) {
+      const pt = portals[i]
+      const isNear =
+        activeTarget !== undefined &&
+        activeTarget.kind === 'portal' &&
+        activeTarget.portal !== undefined &&
+        activeTarget.portal.id === pt.id
+      const labelText = pt.label
+      const boxW = fitWorldLabelWidth(labelText, 13, 18, 120, 260)
+      syncWorldBoxLabel(
+        ctrl,
+        s.portalLabelCaches,
+        i,
+        true,
+        pt.x - boxW * 0.5,
+        pt.groundY - 134,
+        boxW,
+        28,
+        labelText,
+        isNear ? 'gold' : 'cyan',
+        isNear ? c.gold : c.cyan
+      )
+    } else {
+      syncWorldBoxLabel(ctrl, s.portalLabelCaches, i, false, 0, 0, 0, 0, '', 'clear', c.white)
+    }
+  }
+}
+
 export function createEntityRenderer(): EntityRenderer {
   const s = createEntityRendererState()
 
@@ -1556,6 +1607,7 @@ export function createEntityRenderer(): EntityRenderer {
 
     render(ui: UiKit, world: MapleWorld, blinkVisible: boolean): void {
       renderWorldNpcs(s, ui, world)
+      renderWorldPortals(s, ui, world)
       renderLocalPlayer(s, ui, world, blinkVisible)
       renderRemotePlayers(s, ui, world)
       renderSmashAndHeroFx(s, ui, world)

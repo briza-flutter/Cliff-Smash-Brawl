@@ -3,13 +3,14 @@
  */
 
 import { isHeroId, type HeroId } from '../../characters/index'
+import { CONFIG } from '../../config'
 import { clamp } from '../utils'
 import type { SmashOrbKind } from './smash_types'
 
 export const SMASH_PREP_MAP_ID = 'smash_prep'
 export const SMASH_ARENA_MAP_ID = 'smash_arena'
 export const KOTH_ARENA_MAP_ID = 'koth_arena'
-export const SMASH_PREP_COUNTDOWN_SEC = 15
+export const SMASH_PREP_COUNTDOWN_SEC = CONFIG.SMASH.ONLINE_PREP_COUNTDOWN_SEC
 export const ARENA_MAP_ROLL_SEC = 3.6
 export const ARENA_HERO_PICK_SEC = 15.0
 
@@ -32,6 +33,7 @@ export const SMASH_MAIN_ISLAND = {
 } as const
 
 export const SMASH_MATCH = {
+  DEFAULT_STOCKS: CONFIG.SMASH.DEFAULT_STOCKS,
   COUNTDOWN_SEC: 3.0,
   MATCH_END_RETURN_SEC: 10,
   DURATION_SEC: 120,

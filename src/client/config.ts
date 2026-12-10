@@ -182,5 +182,11 @@ export const CONFIG = {
   SPAWN: {
     /** 切入对战地图时的保底进图无敌保护（秒） */
     ENTRY_INVULN_SEC: 1.2
+  },
+  SMASH: {
+    /** 悬崖推崖默认生命数 */
+    DEFAULT_STOCKS: 5,
+    /** 联机选图完成后备战倒计时时长（秒） */
+    ONLINE_PREP_COUNTDOWN_SEC: 15
   }
 } as const

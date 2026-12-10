@@ -197,7 +197,7 @@ export function createInitialSmashState(): SmashState {
     rulesOpen: false,
     aiCount: 3,
     totalSlots: 4,
-    maxStocks: 3,
+    maxStocks: SMASH_MATCH.DEFAULT_STOCKS,
     difficulty: 'entry',
     matchType: 'team',
     lobbyMembers: [],
@@ -1233,6 +1233,26 @@ function startArenaMapRoll(ctx: WorldContext): void {
   world.playSfx('uiClick')
 }
 
+function startOnlinePrepCountdown(ctx: WorldContext): void {
+  const { world } = ctx
+  const smash = world.smash
+  smash.phase = 'none'
+  smash.prepSparring = true
+  smash.prepCountdownTimer = SMASH_PREP_COUNTDOWN_SEC
+  syncSmashPrepFighters(ctx)
+  if (isSmashController(world)) {
+    broadcastSmashFlow(ctx)
+    mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, true)
+  }
+  const mapTitle =
+    smash.selectedMapId === KOTH_ARENA_MAP_ID ? '晶簇矿坑·三台争夺' : '裂空浮岛·乱斗擂台'
+  world.showToast(
+    `本局地图：${mapTitle}！${SMASH_PREP_COUNTDOWN_SEC} 秒后开战，可前往教官处换角色！`,
+    'info',
+    3.2
+  )
+}
+
 function enterHeroPickPhase(ctx: WorldContext): void {
   const { world } = ctx
   const smash = world.smash
@@ -1279,7 +1299,8 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
   const { world } = ctx
   const smash = world.smash
   if (world.currentMap.id === SMASH_PREP_MAP_ID) {
-    const resumeMapRoll = smash.phase === 'map_roll' && !isMultiplayerActive(world)
+    const openLobbyOnLoad =
+      (smash.phase === 'lobby' || smash.phase === 'map_roll') && !isMultiplayerActive(world)
     smash.hubOpen = false
     smash.rulesOpen = false
     smash.winnerTeam = ''
@@ -1294,20 +1315,21 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
 
     if (isMultiplayerActive(world)) {
       smash.onlineMode = true
-      smash.phase = 'none'
-      smash.prepSparring = true
-      smash.prepCountdownTimer = SMASH_PREP_COUNTDOWN_SEC
+      smash.maxStocks = SMASH_MATCH.DEFAULT_STOCKS
+      smash.prepSparring = false
+      smash.prepCountdownTimer = 0
       smash.aiCount = 0
-      syncSmashPrepFighters(ctx)
+      syncSmashLobbyMembers(world)
       smash.totalSlots = clamp(smash.lobbyMembers.length, 2, 4) as 2 | 3 | 4
       sendLocalSmashSlot(ctx)
       if (isSmashController(world)) {
-        broadcastSmashConfig(ctx)
-        mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, true)
+        startArenaMapRoll(ctx)
       } else {
+        smash.phase = 'map_roll'
+        smash.flowTimer = ARENA_MAP_ROLL_SEC
         mpSendPvpPacket(ctx, getEffectiveSmashControllerPid(world), 'sm_req', '1', true)
       }
-      world.showToast('已进入备战大厅！即将随机抽图并选角开战', 'info', 3.0)
+      world.showToast('已进入备战大厅！正在抽取本局对战地图...', 'info', 3.0)
     } else {
       smash.onlineMode = false
       smash.inviterPid = 0
@@ -1315,12 +1337,17 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
       smash.prepCountdownTimer = 0
       smash.totalSlots = 4
       smash.aiCount = 3
-      if (resumeMapRoll) {
-        startArenaMapRoll(ctx)
-      } else {
+      smash.maxStocks = SMASH_MATCH.DEFAULT_STOCKS
+      smash.selectedMapId = isArenaBattleMapId(smash.selectedMapId)
+        ? smash.selectedMapId
+        : SMASH_ARENA_MAP_ID
+      smash.arenaMode = smash.selectedMapId === KOTH_ARENA_MAP_ID ? 'koth' : 'smash'
+      smash.lobbyTab = 'config'
+      if (openLobbyOnLoad) {
         smash.phase = 'lobby'
-        smash.lobbyTab = 'config'
-        world.showToast('4 人竞技大厅就绪：随机抽图 → 选角色 → 开战！', 'info', 3.0)
+      } else {
+        smash.phase = 'none'
+        world.showToast('已进入备战大厅！可前往教官处换角色，或找竞技裁判选图开战', 'info', 3.0)
       }
     }
     return
@@ -1425,6 +1452,10 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
   const smash = world.smash
   if (action.type === 'close_hub') {
     smash.hubOpen = false
+    smash.rulesOpen = false
+    if (!isMultiplayerActive(world) && smash.phase === 'lobby') {
+      smash.phase = 'none'
+    }
     world.playSfx('uiClick')
     return
   }
@@ -1469,6 +1500,14 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
     return
   }
 
+  if (action.type === 'select_map') {
+    const nextMap = isArenaBattleMapId(action.mapId) ? action.mapId : SMASH_ARENA_MAP_ID
+    smash.selectedMapId = nextMap
+    smash.arenaMode = nextMap === KOTH_ARENA_MAP_ID ? 'koth' : 'smash'
+    world.playSfx('uiClick')
+    return
+  }
+
   if (action.type === 'roll_random_map') {
     if (isOnline && !isSmashController(world)) {
       world.playSfx('uiError')
@@ -1481,13 +1520,17 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
   if (action.type === 'skip_map_roll') {
     if (smash.phase !== 'map_roll') return
     if (isOnline && !isSmashController(world)) return
-    enterHeroPickPhase(ctx)
+    if (isOnline) {
+      startOnlinePrepCountdown(ctx)
+    } else {
+      launchRolledArena(ctx)
+    }
     return
   }
 
   if (action.type === 'next_match') {
     if (isOnline) return
-    smash.phase = 'map_roll'
+    smash.phase = 'lobby'
     ctx.requestMapLoad?.(SMASH_PREP_MAP_ID, 800, 560)
     return
   }
@@ -1581,6 +1624,8 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
 
   if (action.type === 'open_lobby') {
     if (world.currentMap.id === SMASH_PREP_MAP_ID && !isOnline) {
+      smash.rulesOpen = false
+      smash.lobbyTab = 'config'
       smash.phase = smash.phase === 'lobby' ? 'none' : 'lobby'
       world.playSfx('uiClick')
       return
@@ -1680,7 +1725,15 @@ export function handleSmashPanelAction(ctx: WorldContext, action: SmashPanelActi
   }
   if (action.type === 'start_match') {
     if (world.currentMap.id === SMASH_PREP_MAP_ID) {
-      startArenaMapRoll(ctx)
+      if (!isOnline) {
+        smash.maxStocks = SMASH_MATCH.DEFAULT_STOCKS
+        smash.matchType = 'team'
+        smash.aiCount = 3
+        smash.totalSlots = 4
+        launchRolledArena(ctx)
+      } else {
+        startArenaMapRoll(ctx)
+      }
       return
     }
     if (isOnline && smash.phase === 'lobby') {
@@ -3845,20 +3898,21 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
   if (world.currentMap.id === SMASH_PREP_MAP_ID) {
     if (!smash.onlineMode && isOnline) {
       smash.onlineMode = true
-      smash.phase = 'none'
-      smash.prepSparring = true
-      smash.prepCountdownTimer = SMASH_PREP_COUNTDOWN_SEC
+      smash.maxStocks = SMASH_MATCH.DEFAULT_STOCKS
+      smash.prepSparring = false
+      smash.prepCountdownTimer = 0
       smash.aiCount = 0
-      syncSmashPrepFighters(ctx)
+      syncSmashLobbyMembers(world)
       smash.totalSlots = clamp(smash.lobbyMembers.length, 2, 4) as 2 | 3 | 4
       sendLocalSmashSlot(ctx)
       if (isSmashController(world)) {
-        broadcastSmashConfig(ctx)
-        mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, true)
+        startArenaMapRoll(ctx)
       } else {
+        smash.phase = 'map_roll'
+        smash.flowTimer = ARENA_MAP_ROLL_SEC
         mpSendPvpPacket(ctx, getEffectiveSmashControllerPid(world), 'sm_req', '1', true)
       }
-      world.showToast('检测到其他玩家加入！进入 15 秒备战倒计时！', 'info', 3.0)
+      world.showToast('检测到其他玩家加入！正在抽取本局对战地图...', 'info', 3.0)
     }
 
     if (smash.phase === 'map_roll') {
@@ -3866,7 +3920,11 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
       player.hp = player.maxHp
       smash.flowTimer = Math.max(0, smash.flowTimer - dt)
       if (isAuth && smash.flowTimer <= 0) {
-        enterHeroPickPhase(ctx)
+        if (isOnline) {
+          startOnlinePrepCountdown(ctx)
+        } else {
+          launchRolledArena(ctx)
+        }
       }
       return
     }
@@ -3910,7 +3968,7 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
           mpSendPvpPacket(ctx, 0, 'sm_prep', `${Math.round(smash.prepCountdownTimer * 10)}`, false)
         }
         if (smash.prepCountdownTimer <= 0) {
-          startArenaMapRoll(ctx)
+          launchRolledArena(ctx)
           return
         }
       } else {
@@ -4258,6 +4316,11 @@ export function handleIncomingSmashPacket(
     if (!isSmashController(world) && world.currentMap.id === SMASH_PREP_MAP_ID) {
       const rem = clamp(toNum(data, 300) / 10, 0, SMASH_PREP_COUNTDOWN_SEC)
       smash.prepCountdownTimer = rem
+      if (rem > 0 && smash.phase !== 'none') {
+        smash.phase = 'none'
+        smash.prepSparring = true
+        syncSmashPrepFighters(ctx)
+      }
     }
     return
   }
@@ -4271,7 +4334,10 @@ export function handleIncomingSmashPacket(
     smash.arenaMode = segs[2] === 'koth' ? 'koth' : 'smash'
     smash.matchType = segs[3] === 'team' || segs[3] === 'ffa' ? 'team' : 'team'
     smash.flowTimer = Math.max(0, toNum(segs[4], 0) / 100)
-    smash.prepSparring = false
+    smash.prepSparring = smash.phase === 'none'
+    if (smash.prepSparring) {
+      syncSmashPrepFighters(ctx)
+    }
     const rawMembers = (segs[5] ?? '') !== '' ? splitParts(segs[5], ';') : []
     if (rawMembers.length > 0) {
       const parsed: SmashLobbyMember[] = []

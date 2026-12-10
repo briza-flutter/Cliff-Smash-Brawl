@@ -47,6 +47,16 @@ export const MAP_SMASH_PREP: MapData = {
       w: 44,
       h: 70,
       action: 'open_hero_select'
+    },
+    {
+      id: 'npc_smash_start',
+      name: '竞技裁判 · 选图开战',
+      x: 860,
+      groundY: 560,
+      w: 44,
+      h: 70,
+      action: 'open_smash_lobby',
+      soloOnly: true
     }
   ],
   spawns: [],

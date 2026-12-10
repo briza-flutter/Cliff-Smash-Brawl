@@ -13,7 +13,6 @@ import type { ClientUIBaseControl, CursorEventType } from 'genshin-ts/runtime/lu
 import { getHeroProto, PLAYABLE_HERO_IDS } from '../characters/index'
 import { MAPS } from '../maps'
 import type { Rgba } from '../maps/types'
-import { getPvpMatchTypeLabel } from '../world/pvp_rules'
 import { KOTH_MATCH, KOTH_RULE_SECTIONS, KOTH_ZONES } from '../world/smash/koth_rules'
 import {
   ARENA_MAP_ROLL_SEC,
@@ -22,6 +21,7 @@ import {
   isArenaBattleMapId,
   KOTH_ARENA_MAP_ID,
   SMASH_ARENA_MAP_ID,
+  SMASH_MATCH,
   SMASH_PREP_MAP_ID,
   SMASH_RULE_SECTIONS
 } from '../world/smash/smash_rules'
@@ -33,7 +33,7 @@ import {
 } from '../world/smash/smash_runtime'
 import type { SmashPanelAction } from '../world/smash/smash_types'
 import type { MapleWorld } from '../world/types'
-import { truncateDisplayName } from '../world/utils'
+import { fitWrappedText, truncateDisplayName } from '../world/utils'
 import {
   createArenaLobbyRows,
   hideArenaLobbyRows,
@@ -60,7 +60,7 @@ import {
   type PxTag,
   type PxText
 } from './pixel_kit'
-import type { ClickableControl, HoverController } from './ui_kit'
+import { setBoxRect, type ClickableControl, type HoverController } from './ui_kit'
 import {
   PX_FONT,
   PX_TEXT_SHADOW,
@@ -111,7 +111,7 @@ const MODAL_CW = MODAL_W - 48
 
 const MAX_FIGHTERS = 4
 const MAX_RULE_SECTIONS = 4
-const MAX_THUMB_PLATS = 10
+const MAX_THUMB_RECTS = 72
 const ROLL_SETTLE_SEC = 2.4
 
 const KNOCK_COLOR_SAFE: Rgba = [244, 248, 255, 255]
@@ -169,13 +169,179 @@ interface MapRollCardHandle {
   readonly border: PxRect
   readonly bg: PxRect
   readonly vpFrame: PxRect
-  readonly skyBands: PxRect[]
-  readonly modeCues: PxRect[]
-  readonly plats: PxRect[]
+  readonly thumbRects: PxRect[]
   readonly title: PxText
   readonly modeTag: PxTag
   readonly desc: PxText
   readonly stateTag: PxTag
+  readonly click?: ClickableControl
+  clickOn: boolean
+}
+
+function renderMapThumbnail(
+  rc: MapRollCardHandle,
+  mData: NonNullable<(typeof MAPS)[string]>,
+  vx: number,
+  vy: number,
+  vw: number,
+  vh: number
+): void {
+  let cursor = 0
+  const push = (x: number, y: number, w: number, h: number, col: Rgba): void => {
+    if (cursor >= rc.thumbRects.length || w <= 0 || h <= 0) return
+    const rect = rc.thumbRects[cursor]
+    cursor += 1
+    rect.setActive(true)
+    rect.set(Math.round(x), Math.round(y), Math.round(w), Math.round(h), col)
+  }
+
+  const mt = mData.theme
+  const isSmash = mData.id === SMASH_ARENA_MAP_ID
+  const mw = Math.max(1, mData.width)
+  const mh = Math.max(1, mData.height)
+
+  // 1. 6 段平滑渐变天空
+  let bandY = vy
+  for (let sb = 0; sb < 6; sb++) {
+    const nextY = sb === 5 ? vy + vh : vy + Math.round(((sb + 1) * vh) / 6)
+    push(vx, bandY, vw, nextY - bandY, mt.sky[sb])
+    bandY = nextY
+  }
+
+  // 2. 远景天象、山峦/洞窟剪影与氛围薄雾
+  if (isSmash) {
+    // 苍风星月光晕（右上角）
+    const sunX = vx + vw - 70
+    const sunY = vy + 24
+    push(sunX - 20, sunY - 20, 40, 40, mt.sunHalo2)
+    push(sunX - 12, sunY - 12, 24, 24, mt.sunHalo1)
+    push(sunX - 6, sunY - 6, 12, 12, mt.sunCore)
+
+    // 远景浮岛轮廓剪影
+    push(vx + 24, vy + vh - 46, 56, 18, mt.farHill)
+    push(vx + 24, vy + vh - 46, 56, 2, mt.farHillHi)
+    push(vx + vw - 86, vy + vh - 52, 62, 22, mt.farHill)
+    push(vx + vw - 86, vy + vh - 52, 62, 2, mt.farHillHi)
+
+    // 高空云絮
+    push(vx + 46, vy + 22, 42, 7, mt.cloud)
+    push(vx + 54, vy + 18, 24, 5, mt.cloud)
+    push(vx + 150, vy + 14, 54, 6, mt.cloudShadow)
+    push(vx + 162, vy + 11, 28, 4, mt.cloud)
+
+    // 底部深渊薄雾
+    push(vx, vy + vh - 26, vw, 26, mt.mist)
+    push(vx, vy + vh - 12, vw, 12, [153, 246, 228, 30])
+  } else {
+    // 矿洞顶部岩层与倒垂钟乳石
+    push(vx, vy, vw, 9, mt.groundDark)
+    const stalX = [34, 96, 168, 250, 318]
+    const stalH = [16, 11, 20, 13, 17]
+    for (let si = 0; si < stalX.length; si++) {
+      push(vx + stalX[si], vy + 9, 10, stalH[si], mt.midHill)
+      push(vx + stalX[si] + 2, vy + 9 + stalH[si], 6, 6, mt.farHill)
+    }
+
+    // 中上琥珀晶洞光晕
+    const glowX = vx + Math.round(vw * 0.5)
+    const glowY = vy + 28
+    push(glowX - 38, glowY - 14, 76, 28, mt.sunHalo2)
+    push(glowX - 20, glowY - 9, 40, 18, mt.sunHalo1)
+    push(glowX - 5, glowY - 5, 10, 10, mt.sunCore)
+
+    // 远景晶簇柱影
+    push(vx + 54, vy + vh - 58, 12, 34, mt.farHill)
+    push(vx + 58, vy + vh - 64, 4, 10, [167, 139, 250, 150])
+    push(vx + vw - 68, vy + vh - 62, 14, 38, mt.farHill)
+    push(vx + vw - 63, vy + vh - 70, 5, 12, [167, 139, 250, 150])
+
+    // 底部晶雾
+    push(vx, vy + vh - 26, vw, 26, mt.mist)
+
+    // A/B/C 三大矿点金柱光束
+    for (let mc = 0; mc < 3; mc++) {
+      const kz = KOTH_ZONES[mc]
+      const zx = vx + Math.round((kz.x / mw) * vw)
+      const zy = vy + Math.round((kz.y / mh) * vh)
+      const zw = Math.max(12, Math.round((kz.w / mw) * vw))
+      const zh = Math.max(10, Math.round((kz.h / mh) * vh))
+      push(zx + 4, zy - 6, zw - 8, zh + 6, [250, 204, 21, 36])
+      push(zx + Math.floor(zw * 0.5) - 1, zy - 10, 2, zh + 10, [253, 224, 132, 160])
+      push(zx, zy + zh - 3, zw, 3, [250, 204, 21, 220])
+    }
+  }
+
+  // 3. 立体像素地形与浮空跳台
+  for (let pl = 0; pl < mData.platforms.length; pl++) {
+    const plat = mData.platforms[pl]
+    const px = vx + Math.round((plat.x / mw) * vw)
+    const py = vy + Math.round((plat.y / mh) * vh)
+    const pw = Math.max(10, Math.round((plat.w / mw) * vw))
+    const maxH = Math.max(4, vy + vh - py)
+    if (!plat.oneWay) {
+      if (isSmash) {
+        // 主浮岛：表面草/石顶面 + 倒锥浮空岩底 + 嵌合符文晶核
+        const rockH = Math.min(maxH, 24)
+        push(px + 2, py + 4, pw - 4, Math.min(10, Math.max(2, rockH - 4)), mt.groundBody)
+        push(px + Math.round(pw * 0.14), py + 11, Math.round(pw * 0.72), 8, mt.groundDark)
+        push(px + Math.round(pw * 0.3), py + 17, Math.round(pw * 0.4), 6, mt.groundDark)
+        push(px + Math.round(pw * 0.5) - 4, py + 7, 8, 8, [94, 248, 218, 195])
+        push(px, py + 2, pw, 4, mt.groundTop)
+        push(px + 1, py, pw - 2, 2, mt.groundTopHi)
+      } else {
+        // 矿坑主底盘：岩层主体 + 深色基岩 + 闪烁金晶矿脉
+        const floorH = Math.max(12, maxH)
+        push(px, py + 4, pw, floorH - 4, mt.groundBody)
+        push(px, py + Math.round(floorH * 0.55), pw, Math.ceil(floorH * 0.45), mt.groundDark)
+        push(px + 42, py + 10, 5, 3, mt.particle)
+        push(px + Math.round(pw * 0.5) - 3, py + 12, 6, 3, mt.particle)
+        push(px + pw - 56, py + 9, 5, 3, mt.particle)
+        push(px, py + 2, pw, 4, mt.groundTop)
+        push(px + 1, py, pw - 2, 2, mt.groundTopHi)
+      }
+    } else {
+      // 浮空跳台：底阴影 + 平台主体 + 顶边高光
+      push(px + 1, py + 3, pw - 2, Math.min(3, maxH), mt.platDark)
+      push(px, py + 1, pw, Math.min(3, maxH), mt.platTop)
+      push(px + 1, py, pw - 2, 1, mt.platHi)
+    }
+  }
+
+  // 4. 前景点缀（弹簧垫 / 危险角落标 / 共振晶簇与光尘）
+  if (isSmash) {
+    // 4 个四角深渊警戒折线（轻盈替代大红边）
+    const warnCol: Rgba = [248, 82, 82, 175]
+    push(vx + 4, vy + 4, 14, 2, warnCol)
+    push(vx + 4, vy + 4, 2, 12, warnCol)
+    push(vx + vw - 18, vy + 4, 14, 2, warnCol)
+    push(vx + vw - 6, vy + 4, 2, 12, warnCol)
+    push(vx + 4, vy + vh - 6, 14, 2, warnCol)
+    push(vx + 4, vy + vh - 16, 2, 10, warnCol)
+    push(vx + vw - 18, vy + vh - 6, 14, 2, warnCol)
+    push(vx + vw - 6, vy + vh - 16, 2, 10, warnCol)
+
+    // 弹簧垫金点与流风微粒
+    const mainY = vy + Math.round((630 / mh) * vh) - 2
+    const sideY = vy + Math.round((550 / mh) * vh) - 2
+    push(vx + Math.round((890 / mw) * vw), mainY, 6, 2, [250, 204, 21, 240])
+    push(vx + Math.round((1670 / mw) * vw) - 6, mainY, 6, 2, [250, 204, 21, 240])
+    push(vx + Math.round((560 / mw) * vw) - 3, sideY, 6, 2, [250, 204, 21, 240])
+    push(vx + Math.round((2000 / mw) * vw) - 3, sideY, 6, 2, [250, 204, 21, 240])
+    push(vx + 92, vy + 48, 2, 2, mt.particle)
+    push(vx + 244, vy + 36, 2, 2, mt.particle)
+  } else {
+    // 中央矿点晶柱亮芯与漂浮晶尘
+    const midX = vx + Math.round((1200 / mw) * vw)
+    const midY = vy + Math.round((480 / mh) * vh)
+    push(midX - 3, midY - 12, 6, 12, [192, 132, 252, 235])
+    push(midX - 1, midY - 14, 2, 10, [253, 224, 132, 245])
+    push(vx + 72, vy + 52, 2, 2, mt.particle)
+    push(vx + 286, vy + 44, 2, 2, mt.particle)
+  }
+
+  for (let r = cursor; r < rc.thumbRects.length; r++) {
+    rc.thumbRects[r].setActive(false)
+  }
 }
 
 export function createSmashView(): SmashView {
@@ -391,7 +557,9 @@ export function createSmashView(): SmashView {
       modalUi.group = mG
       modalUi.backdrop = pk.backdrop(mP, 'PxSmashModalBackdrop')
       modalUi.backdrop.setActive(true)
-      modalUi.panel = pk.panel(mP, 'PxSmashModalPanel', bindCursor, modalHover, undefined)
+      modalUi.panel = pk.panel(mP, 'PxSmashModalPanel', bindCursor, modalHover, () => {
+        callbacks.onSmashAction({ type: 'close_hub' })
+      })
       modalUi.panel.setActive(true)
 
       const tabConfigs: readonly { readonly label: string; readonly action: SmashPanelAction }[] = [
@@ -435,7 +603,9 @@ export function createSmashView(): SmashView {
       const rP = rG.ctrl ?? mP
       modalUi.rollGroup = rG
       modalUi.rollStatusBg = pk.rect(rP, 'PxSmashRollStatusBg')
+      modalUi.rollStatusBg.setActive(true)
       modalUi.rollStatusText = pk.text(rP, 'PxSmashRollStatusTxt', PX_FONT.CAPTION, 'center', 'middle')
+      modalUi.rollStatusText.setActive(true)
       const rollCardDefs: ReadonlyArray<{
         readonly mapId: string
         readonly modeLabel: string
@@ -444,7 +614,7 @@ export function createSmashView(): SmashView {
         {
           mapId: SMASH_ARENA_MAP_ID,
           modeLabel: '2v2 悬崖推崖',
-          descText: '主浮岛 + 左右战略副岛与弹簧垫，将对手击出四向深渊边界 KO（3 命决胜）。'
+          descText: `主浮岛 + 左右战略副岛与弹簧垫，将对手击出四向深渊边界 KO（${SMASH_MATCH.DEFAULT_STOCKS} 命决胜）。`
         },
         {
           mapId: KOTH_ARENA_MAP_ID,
@@ -457,37 +627,52 @@ export function createSmashView(): SmashView {
         const border = pk.rect(rP, `PxSmashRollBorder${i}`)
         const bg = pk.rect(rP, `PxSmashRollBg${i}`)
         const vpFrame = pk.rect(rP, `PxSmashRollVpFrame${i}`)
-        const skyBands: PxRect[] = []
-        for (let sb = 0; sb < 3; sb++) {
-          skyBands.push(pk.rect(rP, `PxSmashRollSky${i}_${sb}`))
-        }
-        const modeCues: PxRect[] = []
-        for (let mc = 0; mc < 3; mc++) {
-          modeCues.push(pk.rect(rP, `PxSmashRollCue${i}_${mc}`))
-        }
-        const plats: PxRect[] = []
-        for (let pl = 0; pl < MAX_THUMB_PLATS; pl++) {
-          plats.push(pk.rect(rP, `PxSmashRollPlat${i}_${pl}`))
+        border.setActive(true)
+        bg.setActive(true)
+        vpFrame.setActive(true)
+        const thumbRects: PxRect[] = []
+        for (let tr = 0; tr < MAX_THUMB_RECTS; tr++) {
+          thumbRects.push(pk.rect(rP, `PxSmashRollThumb${i}_${tr}`))
         }
         const title = pk.text(rP, `PxSmashRollTitle${i}`, PX_FONT.HEAD, 'left', 'middle')
         const modeTag = pk.tag(rP, `PxSmashRollTag${i}`)
         const desc = pk.text(rP, `PxSmashRollDesc${i}`, PX_FONT.BADGE, 'left', 'top')
         const stateTag = pk.tag(rP, `PxSmashRollState${i}`)
-        modalUi.rollCards.push({
+        title.setActive(true)
+        modeTag.setActive(true)
+        desc.setActive(true)
+        stateTag.setActive(true)
+        const cardClick = pk.ui.findOrSpawnClickable(
+          rP,
+          pk.prefabs.btn,
+          `PxSmashRollClick_${i}`,
+          MODAL_CX + i * 420,
+          MODAL_Y + 168,
+          392,
+          292
+        )
+        if (cardClick !== undefined) {
+          bindCursor(cardClick, pk.lua.Enum.CursorEventType.CursorClick, () => {
+            callbacks.onSmashAction({ type: 'select_map', mapId: def.mapId })
+          })
+          cardClick.SetActive(false)
+        }
+        const cardHandle: MapRollCardHandle = {
           mapId: def.mapId,
           modeLabel: def.modeLabel,
           descText: def.descText,
           border,
           bg,
           vpFrame,
-          skyBands,
-          modeCues,
-          plats,
+          thumbRects,
           title,
           modeTag,
           desc,
-          stateTag
-        })
+          stateTag,
+          clickOn: false,
+          ...(cardClick !== undefined ? { click: cardClick } : {})
+        }
+        modalUi.rollCards.push(cardHandle)
       }
       rG.setActive(false)
 
@@ -677,7 +862,7 @@ export function createSmashView(): SmashView {
         const cdActive = inArena && smash.phase === 'countdown'
         const cdNum = Math.max(1, Math.ceil(smash.countdownTimer))
         const hSig =
-          `${t.id}|${inPrepHud ? 'prep' : smash.phase}|${inKothMap ? 'koth' : 'smash'}|${smash.onlineMode ? 1 : 0}|` +
+          `${t.id}|${inPrepHud ? 'prep' : smash.phase}|${inKothMap ? 'koth' : 'smash'}|${smash.selectedMapId}|${smash.onlineMode ? 1 : 0}|` +
           `${smash.matchType}|${secLeft}|${cdNum}|${canControl ? 1 : 0}|${world.player.heroId}|` +
           `${kRed}:${kBlue}:${k.activeZoneIdx}:${k.nextZoneIdx}:${kZoneSec}:${k.zoneState}:${k.overtime ? 1 : 0}|` +
           `${k.pillarActive ? 1 : 0}:${k.pillarZoneIdx}:${kRedBoostSec}:${kBlueBoostSec}:${k.contestLeader}|` +
@@ -686,42 +871,39 @@ export function createSmashView(): SmashView {
 
         if (hSig !== hudUi.lastSig) {
           hudUi.lastSig = hSig
-          hudUi.topFrame?.set(390, 6, 500, 34, t, t.header, t.headerShade)
-          if (hudUi.titleText) {
-            hudUi.titleText.setRect(404, 8, 265, 30)
-            hudUi.titleText.setText(
-              inPrepHud
-                ? smash.onlineMode
-                  ? `★ 备战倒计时 · ${secLeft}s`
+          if (inPrepHud) {
+            hudUi.topFrame?.set(430, 6, 420, 34, t, t.header, t.headerShade)
+            if (hudUi.titleText) {
+              hudUi.titleText.setRect(440, 8, 400, 30)
+              hudUi.titleText.setText(
+                smash.onlineMode
+                  ? smash.prepCountdownTimer > 0
+                    ? `★ ${smash.selectedMapId === KOTH_ARENA_MAP_ID ? '矿脉抢点' : '悬崖乱斗'} · 备战倒计时 ${secLeft}s`
+                    : '★ 联机备战大厅'
                   : '★ 备战大厅 · 自由热身'
-                : smash.phase === 'countdown'
+              )
+              hudUi.titleText.setColor(t.title)
+              hudUi.titleText.setOutline(t.titleOutline)
+            }
+            setBtnSlot(hudUi.btns[0], t, false, 'secondary', '', { type: 'close_hub' })
+            setBtnSlot(hudUi.btns[1], t, false, 'secondary', '', { type: 'close_hub' })
+            setBtnSlot(hudUi.btns[2], t, false, 'secondary', '', { type: 'close_hub' })
+          } else {
+            hudUi.topFrame?.set(390, 6, 500, 34, t, t.header, t.headerShade)
+            if (hudUi.titleText) {
+              hudUi.titleText.setRect(404, 8, 265, 30)
+              hudUi.titleText.setText(
+                smash.phase === 'countdown'
                   ? inKothMap
                     ? `◈ 矿脉抢点 2v2 · ${cdNum}s`
                     : `★ 悬崖推崖 2v2 · 准备 ${cdNum}s`
                   : inKothMap
                     ? `红 ${kRed} : ${kBlue} 蓝 · ${k.overtime ? '加时' : `${secLeft}s`}`
                     : `红 ${redStocksSum} : ${blueStocksSum} 蓝 · 剩余 ${secLeft}s`
-            )
-            hudUi.titleText.setColor(t.title)
-            hudUi.titleText.setOutline(t.titleOutline)
-          }
-
-          if (inPrepHud) {
-            setBtnSlot(hudUi.btns[0], t, true, 'secondary', '切角色', { type: 'switch_hero' })
-            setBtnSlot(hudUi.btns[1], t, true, 'gold', '规则', { type: 'toggle_rules', open: true })
-            if (smash.onlineMode) {
-              setBtnSlot(
-                hudUi.btns[2],
-                t,
-                canControl,
-                canControl ? 'primary' : 'secondary',
-                canControl ? '抽图' : '备战',
-                { type: 'start_match' }
               )
-            } else {
-              setBtnSlot(hudUi.btns[2], t, true, 'primary', '抽图', { type: 'open_lobby' })
+              hudUi.titleText.setColor(t.title)
+              hudUi.titleText.setOutline(t.titleOutline)
             }
-          } else {
             setBtnSlot(hudUi.btns[0], t, true, 'gold', '规则', { type: 'toggle_rules', open: true })
             setBtnSlot(hudUi.btns[1], t, canControl && !smash.onlineMode, 'secondary', '重开', {
               type: 'restart_match'
@@ -937,6 +1119,13 @@ export function createSmashView(): SmashView {
           modalUi.lastSig = ''
           modalUi.lastRollIdx = -1
           modalUi.lastRollSettled = false
+          for (let i = 0; i < modalUi.rollCards.length; i++) {
+            const rc = modalUi.rollCards[i]
+            if (rc.click && rc.clickOn) {
+              rc.clickOn = false
+              rc.click.SetActive(false)
+            }
+          }
         }
       }
       if (!showModal) return
@@ -1007,11 +1196,11 @@ export function createSmashView(): SmashView {
           MODAL_W,
           MODAL_H,
           t,
-          rollSettled ? `★ 随机选图结果：${rolledName}` : '★ 随机抽图中...',
+          rollSettled ? `★ 抽图结果：${rolledName}` : '★ 正在抽取对战地图...',
           rollSettled
             ? isKothSelected
-              ? `模式：矿脉抢点 2v2 · ${flowSec}s 后进入选角...`
-              : `模式：悬崖击飞 2v2 红蓝对抗 · ${flowSec}s 后进入选角...`
+              ? `模式：矿脉抢点 2v2 · ${flowSec}s 后开始备战倒计时...`
+              : `模式：悬崖击飞 2v2 红蓝对抗 · ${flowSec}s 后开始备战倒计时...`
             : '正在从竞技地图池中滚动抽取本局战场...',
           undefined
         )
@@ -1059,6 +1248,7 @@ export function createSmashView(): SmashView {
             : `胜者：${winName} · 参战人数 ${smash.fighters.length} 人`
         modalUi.panel?.set(MODAL_X, MODAL_Y, MODAL_W, MODAL_H, t, titleLine, subLine, undefined)
       } else {
+        const canCloseModal = smash.rulesOpen || (!smash.onlineMode && smash.phase === 'lobby')
         modalUi.panel?.set(
           MODAL_X,
           MODAL_Y,
@@ -1071,11 +1261,11 @@ export function createSmashView(): SmashView {
               : '● 悬崖击飞大乱斗 · 玩法规则'
             : smash.onlineMode
               ? '★ 四人竞技大厅 · 随机抽图'
-              : '★ 裂空竞技场 · 4人随机匹配',
+              : '★ 裂空竞技场 · 选图开战',
           smash.onlineMode && !smash.rulesOpen
-            ? `联机纯真人 (无AI) · 发起人：${controllerName} · 抽图后看图选角`
-            : '4人进房 → 随机抽图（悬崖 / 矿点）→ 看图选角色 → 开战！',
-          undefined
+            ? `联机纯真人 (无AI) · 发起人：${controllerName}`
+            : '选择 AI 强度与对战地图，上方页签可切换查看玩法规则',
+          canCloseModal ? '× 关闭' : undefined
         )
       }
 
@@ -1102,83 +1292,62 @@ export function createSmashView(): SmashView {
       const showSoloConfig = showConfig && !smash.onlineMode
       const showRules = !isMatchEnd && !isHeroPick && !isMapRoll && activeTab === 'rules'
       const showRosterList = showOnlineLobby || isHeroPick
+      const showMapCards = isMapRoll || showSoloConfig
 
-      if (isMapRoll !== modalUi.rollVisible) {
-        modalUi.rollVisible = isMapRoll
-        modalUi.rollGroup?.setActive(isMapRoll)
+      if (showMapCards !== modalUi.rollVisible) {
+        modalUi.rollVisible = showMapCards
+        modalUi.rollGroup?.setActive(showMapCards)
       }
-      if (isMapRoll) {
-        const rolledName = isKothSelected ? '晶簇矿坑·三台争夺' : '裂空浮岛·乱斗擂台'
-        modalUi.rollStatusBg?.set(MODAL_CX, MODAL_Y + 82, MODAL_CW, 32, t.footer)
-        if (modalUi.rollStatusText) {
-          modalUi.rollStatusText.setRect(MODAL_CX, MODAL_Y + 82, MODAL_CW, 32)
-          modalUi.rollStatusText.setText(
-            rollSettled ? `★ 已锁定本局地图：${rolledName}` : '▼ 正在随机滚动抽图...'
-          )
-          modalUi.rollStatusText.setColor(rollSettled ? KNOCK_COLOR_WARN : CYAN_SOFT)
-          modalUi.rollStatusText.setOutline(ol)
+      if (showMapCards) {
+        if (isMapRoll) {
+          const rolledName = isKothSelected ? '晶簇矿坑·三台争夺' : '裂空浮岛·乱斗擂台'
+          modalUi.rollStatusBg?.setActive(true)
+          modalUi.rollStatusText?.setActive(true)
+          modalUi.rollStatusBg?.set(MODAL_CX, MODAL_Y + 82, MODAL_CW, 32, t.footer)
+          if (modalUi.rollStatusText) {
+            modalUi.rollStatusText.setRect(MODAL_CX, MODAL_Y + 82, MODAL_CW, 32)
+            modalUi.rollStatusText.setText(
+              rollSettled ? `★ 已锁定本局地图：${rolledName}` : '▼ 正在随机滚动抽图...'
+            )
+            modalUi.rollStatusText.setColor(rollSettled ? KNOCK_COLOR_WARN : CYAN_SOFT)
+            modalUi.rollStatusText.setOutline(ol)
+          }
+        } else {
+          modalUi.rollStatusBg?.setActive(false)
+          modalUi.rollStatusText?.setActive(false)
         }
+
+        const cardTopY = isMapRoll ? MODAL_Y + 124 : MODAL_Y + 168
+        const cardH = isMapRoll ? 322 : 292
+        const vpH = isMapRoll ? 166 : 140
         for (let i = 0; i < modalUi.rollCards.length; i++) {
           const rc = modalUi.rollCards[i]
           const mData = MAPS[rc.mapId]
-          const isActive = rollHighlightIdx === i
-          const isLocked = rollSettled && isActive
+          const isActive = isMapRoll
+            ? rollHighlightIdx === i
+            : smash.selectedMapId === rc.mapId ||
+              (!isArenaBattleMapId(smash.selectedMapId) && rc.mapId === SMASH_ARENA_MAP_ID)
+          const isLocked = isMapRoll && rollSettled && isActive
           const cx = MODAL_CX + i * 420
-          const cy = MODAL_Y + 124
+          const cy = cardTopY
           const borderCol: Rgba = isActive ? KNOCK_COLOR_WARN : t.outline
-          const bgCol: Rgba = isLocked
-            ? [42, 38, 22, 245]
-            : isActive
-              ? [32, 46, 72, 242]
-              : t.headerShade
-          rc.border.set(cx, cy, 392, 322, borderCol)
-          rc.bg.set(cx + 4, cy + 4, 384, 314, bgCol)
+          const bgCol: Rgba =
+            isLocked || (!isMapRoll && isActive)
+              ? [42, 38, 22, 245]
+              : isActive
+                ? [32, 46, 72, 242]
+                : t.headerShade
+          rc.border.set(cx, cy, 392, cardH, borderCol)
+          rc.bg.set(cx + 4, cy + 4, 384, cardH - 8, bgCol)
           const vx = cx + 14
           const vy = cy + 14
           const vw = 364
-          const vh = 166
+          const vh = vpH
           rc.vpFrame.set(vx - 2, vy - 2, vw + 4, vh + 4, isActive ? KNOCK_COLOR_WARN : t.outline)
           if (mData !== undefined) {
-            const mt = mData.theme
-            rc.skyBands[0].set(vx, vy, vw, 56, mt.sky[0])
-            rc.skyBands[1].set(vx, vy + 56, vw, 55, mt.sky[2])
-            rc.skyBands[2].set(vx, vy + 111, vw, 55, mt.sky[5])
-            const mw = Math.max(1, mData.width)
-            const mh = Math.max(1, mData.height)
-            if (rc.mapId === SMASH_ARENA_MAP_ID) {
-              const cueCol: Rgba = [248, 82, 82, 95]
-              rc.modeCues[0].set(vx, vy, 12, vh, cueCol)
-              rc.modeCues[1].set(vx + vw - 12, vy, 12, vh, cueCol)
-              rc.modeCues[2].set(vx, vy + vh - 10, vw, 10, cueCol)
-            } else {
-              for (let mc = 0; mc < 3; mc++) {
-                const kz = KOTH_ZONES[mc]
-                const zx = vx + Math.round((kz.x / mw) * vw)
-                const zy = vy + Math.round((kz.y / mh) * vh)
-                const zw = Math.max(12, Math.round((kz.w / mw) * vw))
-                const zh = Math.max(10, Math.round((kz.h / mh) * vh))
-                rc.modeCues[mc].set(zx, zy, zw, zh, [250, 204, 21, 95])
-              }
-            }
-            for (let pl = 0; pl < MAX_THUMB_PLATS; pl++) {
-              const platCtrl = rc.plats[pl]
-              if (pl < mData.platforms.length) {
-                const plat = mData.platforms[pl]
-                const px = vx + Math.round((plat.x / mw) * vw)
-                const py = vy + Math.round((plat.y / mh) * vh)
-                const pw = Math.max(8, Math.round((plat.w / mw) * vw))
-                const maxH = Math.max(4, vy + vh - py)
-                const ph = plat.oneWay
-                  ? Math.min(5, maxH)
-                  : Math.min(maxH, Math.max(8, Math.round((plat.h / mh) * vh)))
-                platCtrl.setActive(true)
-                platCtrl.set(px, py, pw, ph, plat.oneWay ? mt.platTop : mt.groundTop)
-              } else {
-                platCtrl.setActive(false)
-              }
-            }
+            renderMapThumbnail(rc, mData, vx, vy, vw, vh)
           }
-          const ty = cy + 190
+          const ty = vy + vh + 10
           rc.title.setRect(cx + 14, ty, 240, 28)
           rc.title.setText(mData !== undefined ? mData.name : rc.mapId)
           rc.title.setColor(isActive ? KNOCK_COLOR_WARN : t.title)
@@ -1194,21 +1363,58 @@ export function createSmashView(): SmashView {
             t.outline,
             PX_FONT.BADGE
           )
-          rc.desc.setRect(cx + 14, ty + 36, 364, 52)
-          rc.desc.setText(rc.descText)
+          const descH = isMapRoll ? 48 : 42
+          const descFit = fitWrappedText(rc.descText, 360, descH, PX_FONT.BADGE, 12, 2)
+          rc.desc.setRect(cx + 14, ty + 32, 364, descH)
+          rc.desc.setFontSize(descFit.fontSize)
+          rc.desc.setText(descFit.text)
           rc.desc.setColor(t.text)
           rc.desc.setOutline(ol)
           rc.stateTag.set(
             cx + 14,
-            cy + 284,
+            cy + cardH - 36,
             364,
             26,
-            isLocked ? '★ 本局锁定战场' : isActive ? '▲ 指针选中' : '· 候选战场',
-            isLocked ? STATUS_COLOR.warn : isActive ? STATUS_COLOR.info : t.footer,
+            isMapRoll
+              ? isLocked
+                ? '★ 本局锁定战场'
+                : isActive
+                  ? '▲ 指针选中'
+                  : '· 候选战场'
+              : isActive
+                ? '★ 当前选中战场'
+                : '· 点击选择此图',
+            isMapRoll
+              ? isLocked
+                ? STATUS_COLOR.warn
+                : isActive
+                  ? STATUS_COLOR.info
+                  : t.footer
+              : isActive
+                ? STATUS_COLOR.warn
+                : t.footer,
             PX_WHITE,
             t.outline,
             PX_FONT.BADGE
           )
+          if (rc.click) {
+            const wantClick = showSoloConfig
+            if (wantClick !== rc.clickOn) {
+              rc.clickOn = wantClick
+              rc.click.SetActive(wantClick)
+            }
+            if (wantClick) {
+              setBoxRect(rc.click, cx, cy, 392, cardH)
+            }
+          }
+        }
+      } else {
+        for (let i = 0; i < modalUi.rollCards.length; i++) {
+          const rc = modalUi.rollCards[i]
+          if (rc.click && rc.clickOn) {
+            rc.clickOn = false
+            rc.click.SetActive(false)
+          }
         }
       }
 
@@ -1308,15 +1514,13 @@ export function createSmashView(): SmashView {
           modalUi.configLabels[i].setActive(false)
         }
       } else if (showSoloConfig) {
-        const cfgTexts = ['参战人数：', '生命数量：', 'AI 强度：', '图池说明：']
-        const cfgYs = [MODAL_Y + 194, MODAL_Y + 250, MODAL_Y + 306, MODAL_Y + 362]
-        for (let i = 0; i < modalUi.configLabels.length; i++) {
-          const lbl = modalUi.configLabels[i]
-          lbl.setActive(true)
-          lbl.setRect(MODAL_CX, cfgYs[i], 140, 28)
-          lbl.setText(cfgTexts[i])
-          lbl.setColor(t.text)
-          lbl.setOutline(ol)
+        modalUi.configLabels[0].setActive(true)
+        modalUi.configLabels[0].setRect(MODAL_CX, MODAL_Y + 122, 110, 32)
+        modalUi.configLabels[0].setText('AI 强度：')
+        modalUi.configLabels[0].setColor(t.text)
+        modalUi.configLabels[0].setOutline(ol)
+        for (let i = 1; i < modalUi.configLabels.length; i++) {
+          modalUi.configLabels[i].setActive(false)
         }
       }
 
@@ -1458,7 +1662,7 @@ export function createSmashView(): SmashView {
           t,
           canControl,
           'gold',
-          '立即进入选角',
+          '跳过抽图开始备战',
           { type: 'skip_map_roll' },
           false,
           PX_FONT.CAPTION
@@ -1572,48 +1776,17 @@ export function createSmashView(): SmashView {
           setBtnSlot(modalUi.btns[i], t, false, 'secondary', '', { type: 'close_hub' })
         }
       } else {
-        for (let i = 0; i < 3; i++) {
-          modalUi.btns[i].btn.layout(MODAL_CX + 148 + i * 164, MODAL_Y + 188, 150, 38)
-        }
-        for (let i = 0; i < 2; i++) {
-          modalUi.btns[3 + i].btn.layout(MODAL_CX + 148 + i * 164, MODAL_Y + 244, 150, 38)
-          modalUi.btns[5 + i].btn.layout(MODAL_CX + 148 + i * 164, MODAL_Y + 300, 150, 38)
-        }
-        modalUi.btns[7].btn.layout(MODAL_CX + 148, MODAL_Y + 356, 174, 38)
-        modalUi.btns[11].btn.layout(MODAL_CX + 148 + 188, MODAL_Y + 356, 174, 38)
+        modalUi.btns[5].btn.layout(MODAL_CX + 114, MODAL_Y + 120, 150, 36)
+        modalUi.btns[6].btn.layout(MODAL_CX + 278, MODAL_Y + 120, 150, 36)
         for (let i = 0; i < 3; i++) {
           modalUi.btns[8 + i].btn.layout(MODAL_CX + i * 276, MODAL_Y + 478, 256, 44)
         }
 
-        setBtnSlot(
-          modalUi.btns[0],
-          t,
-          showSoloConfig,
-          'primary',
-          '4人随机匹配 (1+3AI)',
-          { type: 'set_total_slots', total: 4 },
-          true
-        )
+        setBtnSlot(modalUi.btns[0], t, false, 'secondary', '', { type: 'close_hub' })
         setBtnSlot(modalUi.btns[1], t, false, 'secondary', '', { type: 'close_hub' })
         setBtnSlot(modalUi.btns[2], t, false, 'secondary', '', { type: 'close_hub' })
-        setBtnSlot(
-          modalUi.btns[3],
-          t,
-          showSoloConfig,
-          canControl && smash.maxStocks === 3 ? 'primary' : 'secondary',
-          '3 命制',
-          { type: 'set_stocks', stocks: 3 },
-          smash.maxStocks === 3
-        )
-        setBtnSlot(
-          modalUi.btns[4],
-          t,
-          showSoloConfig,
-          canControl && smash.maxStocks === 5 ? 'primary' : 'secondary',
-          '5 命制',
-          { type: 'set_stocks', stocks: 5 },
-          smash.maxStocks === 5
-        )
+        setBtnSlot(modalUi.btns[3], t, false, 'secondary', '', { type: 'close_hub' })
+        setBtnSlot(modalUi.btns[4], t, false, 'secondary', '', { type: 'close_hub' })
         setBtnSlot(
           modalUi.btns[5],
           t,
@@ -1632,18 +1805,8 @@ export function createSmashView(): SmashView {
           { type: 'set_difficulty', difficulty: 'master' },
           smash.difficulty === 'master'
         )
-        setBtnSlot(
-          modalUi.btns[7],
-          t,
-          showSoloConfig,
-          'secondary',
-          '悬崖乱斗 / 矿脉抢点',
-          { type: 'set_lobby_tab', tab: 'rules' },
-          false
-        )
-        setBtnSlot(modalUi.btns[11], t, showSoloConfig, 'secondary', `换英雄 (${heroName})`, {
-          type: 'switch_hero'
-        })
+        setBtnSlot(modalUi.btns[7], t, false, 'secondary', '', { type: 'close_hub' })
+        setBtnSlot(modalUi.btns[11], t, false, 'secondary', '', { type: 'close_hub' })
 
         // 底部主操作按钮（8..10）
         if (smash.rulesOpen) {
@@ -1672,8 +1835,8 @@ export function createSmashView(): SmashView {
             t,
             !smash.onlineMode,
             'danger',
-            inPrep ? '热身大厅' : '返回准备图',
-            inPrep ? { type: 'open_lobby' } : { type: 'leave_smash' },
+            inPrep ? '关闭' : '返回准备图',
+            inPrep ? { type: 'close_hub' } : { type: 'leave_smash' },
             false,
             PX_FONT.CAPTION
           )
@@ -1697,7 +1860,7 @@ export function createSmashView(): SmashView {
               t,
               true,
               'gold',
-              '★ 下一局（随机抽图）',
+              '★ 下一局（重选地图）',
               { type: 'next_match' },
               false,
               PX_FONT.CAPTION
@@ -1746,36 +1909,19 @@ export function createSmashView(): SmashView {
             PX_FONT.CAPTION
           )
         } else {
+          modalUi.btns[8].btn.layout(MODAL_CX + 276, MODAL_Y + 478, 260, 44)
           setBtnSlot(
             modalUi.btns[8],
             t,
-            true,
+            showSoloConfig,
             'gold',
-            '★ 随机抽图开战',
-            { type: 'roll_random_map' },
+            '★ 开始对局',
+            { type: 'start_match' },
             false,
             PX_FONT.CAPTION
           )
-          setBtnSlot(
-            modalUi.btns[9],
-            t,
-            true,
-            activeTab === 'config' ? 'primary' : 'secondary',
-            activeTab === 'config' ? '查看玩法规则' : '回到对局配置',
-            { type: 'set_lobby_tab', tab: activeTab === 'config' ? 'rules' : 'config' },
-            false,
-            PX_FONT.CAPTION
-          )
-          setBtnSlot(
-            modalUi.btns[10],
-            t,
-            true,
-            'danger',
-            inPrep ? '热身大厅' : '返回准备图',
-            inPrep ? { type: 'open_lobby' } : { type: 'leave_smash' },
-            false,
-            PX_FONT.CAPTION
-          )
+          setBtnSlot(modalUi.btns[9], t, false, 'secondary', '', { type: 'close_hub' })
+          setBtnSlot(modalUi.btns[10], t, false, 'secondary', '', { type: 'close_hub' })
         }
       }
     }

@@ -10,6 +10,7 @@ import {
   getHeroProto,
   getNextPlayableHeroId,
   getPlayableHeroIndex,
+  PLAYABLE_HERO_IDS,
   SP_CONFIG,
   STAMINA_CONFIG,
   type HeroProto
@@ -77,7 +78,7 @@ import type {
   ToastTone,
   WorldContext
 } from './world/types'
-import { addFloatingText, updateCamera } from './world/utils'
+import { addFloatingText, clamp, updateCamera } from './world/utils'
 
 export { computeEffectiveCritRate } from './world/combat'
 export { formatCombatBindingSummary, getActionLabel, getKeyLabel } from './ui/keybindings'
@@ -273,8 +274,19 @@ export function createMapleWorld(
     toggleBlessingPanel(): void {},
     closeBlessingPanel(): void {},
     selectBlessingInspect(): void {},
-    openHeroPanel(): void {},
-    closeHeroPanel(): void {},
+    openHeroPanel(): void {
+      world.charPanelOpen = false
+      world.settingsPanelOpen = false
+      world.mobileLayoutEditOpen = false
+      world.selectedHeroIdx = getPlayableHeroIndex(player.heroId)
+      world.heroPanelOpen = true
+      world.modalGuardTimer = 0.2
+      world.playSfx('uiClick')
+    },
+    closeHeroPanel(): void {
+      world.heroPanelOpen = false
+      world.playSfx('uiClick')
+    },
     openGuidePanel(): void {},
     closeGuidePanel(): void {},
     openSettingsPanel(): void {
@@ -315,9 +327,34 @@ export function createMapleWorld(
       world.showToast('移动端按键布局已保存！', 'success', 1.8)
     },
     selectGuideHero(): void {},
-    selectHero(): void {},
-    selectHeroByIndex(): void {},
-    confirmHeroSelect: () => false,
+    selectHero(delta: number): void {
+      const len = PLAYABLE_HERO_IDS.length
+      if (len <= 0) return
+      world.selectedHeroIdx = (((world.selectedHeroIdx + delta) % len) + len) % len
+      world.playSfx('uiClick')
+    },
+    selectHeroByIndex(idx: number): void {
+      const len = PLAYABLE_HERO_IDS.length
+      if (len <= 0) return
+      world.selectedHeroIdx = clamp(idx, 0, len - 1)
+      world.playSfx('uiClick')
+    },
+    confirmHeroSelect(): boolean {
+      const len = PLAYABLE_HERO_IDS.length
+      if (len <= 0) {
+        world.heroPanelOpen = false
+        return false
+      }
+      const idx = clamp(world.selectedHeroIdx, 0, len - 1)
+      const hid = PLAYABLE_HERO_IDS[idx]
+      if (hid !== player.heroId) {
+        handleSmashPanelAction(ctx, { type: 'select_hero', heroId: hid })
+      } else {
+        world.playSfx('uiClick')
+      }
+      world.heroPanelOpen = false
+      return true
+    },
     switchHero(heroId?: string): void {
       const nextId = heroId ?? getNextPlayableHeroId(player.heroId)
       if (nextId === player.heroId) return

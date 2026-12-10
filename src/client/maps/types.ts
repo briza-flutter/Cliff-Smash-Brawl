@@ -75,9 +75,12 @@ export interface NpcDef {
     | 'open_enchant'
     | 'open_expedition'
     | 'open_hero_select'
+    | 'open_smash_lobby'
     | 'open_guide'
     | 'open_pvp'
     | 'open_minigame'
+  /** 仅单人模式显示并可交互 */
+  readonly soloOnly?: boolean
 }
 
 /** 第一季（库汉区域）装饰物 */

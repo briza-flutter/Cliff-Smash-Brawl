@@ -316,13 +316,17 @@ function drawPortalRects(cursor: RectCursor, pt: PortalDef, locked = false): voi
 function drawNpcRects(cursor: RectCursor, npc: NpcDef): void {
   const cx = npc.x + npc.w * 0.5
   const gy = npc.groundY
+  const isSmashNpc = npc.action === 'open_smash_lobby'
+  const capeDark: Rgba = isSmashNpc ? [153, 27, 27, 255] : [30, 58, 138, 255]
+  const capeMid: Rgba = isSmashNpc ? [220, 38, 38, 255] : [59, 130, 246, 255]
+  const hoodCol: Rgba = isSmashNpc ? [245, 158, 11, 255] : [56, 189, 248, 255]
   // 底座与金色微光圈
   pushRect(cursor, cx - 26, gy - 6, 52, 6, [54, 66, 94, 240])
   pushRect(cursor, cx - 22, gy - 8, 44, 3, [250, 204, 21, 180])
   pushRect(cursor, cx - 18, gy - 76, 36, 70, [250, 204, 21, 24])
   // 披风与下摆
-  pushRect(cursor, cx - 15, gy - 44, 30, 38, [30, 58, 138, 255])
-  pushRect(cursor, cx - 12, gy - 44, 24, 34, [59, 130, 246, 255])
+  pushRect(cursor, cx - 15, gy - 44, 30, 38, capeDark)
+  pushRect(cursor, cx - 12, gy - 44, 24, 34, capeMid)
   pushRect(cursor, cx - 14, gy - 12, 28, 6, [250, 204, 21, 230])
   // 胸甲与肩甲
   pushRect(cursor, cx - 13, gy - 46, 26, 18, [226, 232, 240, 255])
@@ -331,7 +335,7 @@ function drawNpcRects(cursor: RectCursor, npc: NpcDef): void {
   pushRect(cursor, cx + 9, gy - 48, 8, 9, [250, 204, 21, 255])
   // 头部与发冠
   pushRect(cursor, cx - 9, gy - 66, 18, 18, [255, 224, 194, 255])
-  pushRect(cursor, cx - 11, gy - 71, 22, 8, [56, 189, 248, 255])
+  pushRect(cursor, cx - 11, gy - 71, 22, 8, hoodCol)
   pushRect(cursor, cx - 6, gy - 74, 12, 5, [250, 204, 21, 255])
   pushRect(cursor, cx - 5, gy - 58, 3, 4, [30, 41, 59, 255])
   pushRect(cursor, cx + 2, gy - 58, 3, 4, [30, 41, 59, 255])
@@ -428,7 +432,9 @@ export interface SceneRenderer {
     /** 是否开启防晕眩模式（减弱视差与漂云速度） */
     reduceMotion?: boolean,
     /** 当前 UI 画布缩放系数（用于视差层物理像素对齐） */
-    canvasScale?: number
+    canvasScale?: number,
+    /** 是否隐藏仅单人可见的 NPC（如联机模式下的开战选图 NPC） */
+    hideSoloNpcs?: boolean
   ): void
 }
 
@@ -478,6 +484,7 @@ export function createSceneRenderer(): SceneRenderer {
   let builtShowChatNotice = false
   let builtVictoryPortal = false
   let builtLockedPortalMask = 0
+  let builtHideSoloNpcs = false
   let builtMapTheme: MapTheme | undefined = undefined
   let lastDynamicEffectiveCamX = -99999
   let lastDynamicCamY = -99999
@@ -551,7 +558,8 @@ export function createSceneRenderer(): SceneRenderer {
     isMobile: boolean,
     showChatNotice: boolean,
     victoryPortalUnlocked: boolean,
-    lockedPortalMask: number
+    lockedPortalMask: number,
+    hideSoloNpcs: boolean
   ): void {
     const t = map.theme
     const worldOffsetY = Math.max(0, viewH - map.height)
@@ -737,7 +745,9 @@ export function createSceneRenderer(): SceneRenderer {
       drawPortalRects(worldFgCursor, pt, ptLocked)
     }
     for (let i = 0; i < map.npcs.length; i++) {
-      drawNpcRects(worldFgCursor, map.npcs[i])
+      const npc = map.npcs[i]
+      if (hideSoloNpcs && npc.soloOnly === true) continue
+      drawNpcRects(worldFgCursor, npc)
     }
     if (map.victoryPortals !== undefined && map.victoryPortals.length > 0) {
       for (let i = 0; i < map.victoryPortals.length; i++) {
@@ -770,7 +780,8 @@ export function createSceneRenderer(): SceneRenderer {
     lockedPortalMask = 0,
     worldTime = 0,
     reduceMotion = false,
-    canvasScale = 1
+    canvasScale = 1,
+    hideSoloNpcs = false
   ): void {
     let vpSig = ''
     if (map.victoryPortals !== undefined && map.victoryPortals.length > 0) {
@@ -794,7 +805,8 @@ export function createSceneRenderer(): SceneRenderer {
       builtIsMobile !== isMobile ||
       builtShowChatNotice !== showChatNotice ||
       builtVictoryPortal !== victoryPortalUnlocked ||
-      builtLockedPortalMask !== lockedPortalMask
+      builtLockedPortalMask !== lockedPortalMask ||
+      builtHideSoloNpcs !== hideSoloNpcs
     ) {
       builtMapId = map.id
       builtMapTheme = map.theme
@@ -805,6 +817,7 @@ export function createSceneRenderer(): SceneRenderer {
       builtShowChatNotice = showChatNotice
       builtVictoryPortal = victoryPortalUnlocked
       builtLockedPortalMask = lockedPortalMask
+      builtHideSoloNpcs = hideSoloNpcs
       rebuildMapScene(
         map,
         viewW,
@@ -812,7 +825,8 @@ export function createSceneRenderer(): SceneRenderer {
         isMobile,
         showChatNotice,
         victoryPortalUnlocked,
-        lockedPortalMask
+        lockedPortalMask,
+        hideSoloNpcs
       )
     }
 

@@ -93,7 +93,7 @@ export function bindMapleInput(
       world.smashPanelAction({ type: 'toggle_rules', open: false })
       return true
     }
-    if (world.smash.hubOpen) {
+    if (world.smash.hubOpen || (!world.smash.onlineMode && world.smash.phase === 'lobby')) {
       world.smashPanelAction({ type: 'close_hub' })
       return true
     }

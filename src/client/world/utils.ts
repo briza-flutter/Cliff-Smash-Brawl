@@ -9,7 +9,7 @@ import { getCameraXRange } from './zones'
 
 /** 当前脚下/身旁可触发交互的目标类型 */
 export type InteractTargetKind =
-  'npc_hero' | 'npc_guide' | 'npc_pvp' | 'npc_minigame' | 'portal' | 'gimmick'
+  'npc_hero' | 'npc_smash' | 'npc_guide' | 'npc_pvp' | 'npc_minigame' | 'portal' | 'gimmick'
 
 /** 当前身旁处于交互触发范围内的目标快照（供 tryInteract 与场景交互胶囊共用） */
 export interface ActiveInteractTarget {
@@ -111,6 +111,7 @@ export function findNearNpcAction(
   let bestNpc: NpcDef | undefined = undefined
   let bestDist = radius + 1
   for (const npc of world.currentMap.npcs) {
+    if (npc.soloOnly === true && world.smash.onlineMode) continue
     if (npc.action === action) {
       const ncx = npc.x + npc.w * 0.5
       const dx = Math.abs(pcx - ncx)
@@ -144,6 +145,16 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
       label: '切换角色',
       worldX: heroNpc.x + heroNpc.w * 0.5,
       worldY: heroNpc.groundY - heroNpc.h * 0.55
+    }
+  }
+
+  const smashNpc = findNearNpcAction(world, 'open_smash_lobby', CONFIG.PLAYER.NPC_RADIUS + 20)
+  if (smashNpc !== undefined) {
+    return {
+      kind: 'npc_smash',
+      label: '选图开战',
+      worldX: smashNpc.x + smashNpc.w * 0.5,
+      worldY: smashNpc.groundY - smashNpc.h * 0.55
     }
   }
 

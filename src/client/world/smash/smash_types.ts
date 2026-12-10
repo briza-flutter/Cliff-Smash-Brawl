@@ -45,6 +45,7 @@ export type SmashPanelAction =
   | { readonly type: 'toggle_ready' }
   | { readonly type: 'switch_hero' }
   | { readonly type: 'select_hero'; readonly heroId: HeroId }
+  | { readonly type: 'select_map'; readonly mapId: string }
   | { readonly type: 'start_match' }
   | { readonly type: 'restart_match' }
   | { readonly type: 'open_lobby' }

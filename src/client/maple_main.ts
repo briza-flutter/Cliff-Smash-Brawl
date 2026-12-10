@@ -439,6 +439,15 @@ export default g.clientControlScript((lua) => {
         },
         onPvpAction(action) {
           world.pvpPanelAction(action)
+        },
+        onSelectHeroByIndex(idx: number) {
+          world.selectHeroByIndex(idx)
+        },
+        onConfirmHeroSelect() {
+          world.confirmHeroSelect()
+        },
+        onCloseHeroPanel() {
+          world.closeHeroPanel()
         }
       },
       cachedImagePrefabId
@@ -497,7 +506,8 @@ export default g.clientControlScript((lua) => {
       buildPortalLockMask(world.currentMap.portals, () => false),
       world.worldTime,
       world.reduceMotion,
-      currentCanvasScale
+      currentCanvasScale,
+      world.smash.onlineMode
     )
     if (worldLayer) {
       const rawWx = worldOffsetX - world.camX

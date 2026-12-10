@@ -6,7 +6,6 @@ import {
   getHeroKit,
   getHeroProto,
   getMoveDef,
-  PLAYABLE_HERO_IDS,
   SP_CONFIG,
   STAMINA_CONFIG,
   type ActionInputKind,
@@ -65,33 +64,11 @@ function tryInteract(ctx: WorldContext): void {
   }
   const target = getActiveInteractTarget(world)
   if (target !== undefined && target.kind === 'npc_hero') {
-    const heroButtons = []
-    let defaultIdx = 0
-    for (let i = 0; i < PLAYABLE_HERO_IDS.length; i++) {
-      const hid = PLAYABLE_HERO_IDS[i]
-      const hp = getHeroProto(hid)
-      const isCur = world.player.heroId === hid
-      if (isCur) defaultIdx = i
-      heroButtons.push({
-        label: isCur ? `✓ ${hp.name}` : hp.name,
-        tone: (isCur ? 'gold' : 'secondary') as 'gold' | 'secondary',
-        onConfirm: (): boolean => {
-          handleSmashPanelAction(ctx, { type: 'select_hero', heroId: hid })
-          return true
-        }
-      })
-    }
-    world.openDialog({
-      id: 'smash_prep_hero_switch',
-      title: '备战教官 · 切换出战角色',
-      message:
-        `当前出战：${getHeroProto(world.player.heroId).name}\n` +
-        '选择任意角色立即切换，并在备战大厅热身试招：',
-      tone: 'info',
-      closable: true,
-      defaultIdx,
-      buttons: heroButtons
-    })
+    world.openHeroPanel()
+    return
+  }
+  if (target !== undefined && target.kind === 'npc_smash') {
+    handleSmashPanelAction(ctx, { type: 'open_lobby' })
     return
   }
   if (target !== undefined && target.kind === 'portal' && target.portal !== undefined) {

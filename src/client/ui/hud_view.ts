@@ -37,7 +37,12 @@ import {
   SMASH_MATCH
 } from '../world/smash/smash_rules'
 import type { SmashFighterState, SmashOrbKind, SmashPanelAction } from '../world/smash/smash_types'
-import { fitWrappedText, truncateDisplayName } from '../world/utils'
+import {
+  fitWrappedText,
+  getActiveInteractTarget,
+  measureTextDisplayUnits,
+  truncateDisplayName
+} from '../world/utils'
 import { getWorldActionHint, type BindableActionId } from './keybindings'
 import { createMobileControlsView } from './mobile_controls'
 import type { MobileLayoutProfile } from './mobile_layout'
@@ -58,6 +63,7 @@ import {
   type PxText
 } from './pixel_kit'
 import { createCharPanelView } from './char_panel_view'
+import { createHeroPanelView } from './hero_panel_view'
 import { createPvpView } from './pvp_view'
 import { createSettingsView } from './settings_view'
 import { createSmashView } from './smash_view'
@@ -226,6 +232,12 @@ export interface HudActionCallbacks {
   onSmashAction(this: void, action: SmashPanelAction): void
   /** 单人 PVP 训练场面板按钮 */
   onPvpAction?(this: void, action: import('../world/types').PvpPanelAction): void
+  /** 备战教官切角弹窗：点击选中某个角色下标 */
+  onSelectHeroByIndex?(this: void, idx: number): void
+  /** 备战教官切角弹窗：确认切换当前选中角色 */
+  onConfirmHeroSelect?(this: void): void
+  /** 备战教官切角弹窗：关闭弹窗 */
+  onCloseHeroPanel?(this: void): void
 }
 
 /** 光标/点击事件绑定器类型（由 clientControlScript 回调注入，透传 CursorEventData） */
@@ -416,6 +428,24 @@ export function createHudView(): HudView {
     spectateSig: ''
   }
 
+  // ---- 屏幕中下 交互提示框（PC 按 F / 移动端点击） ----
+  const interactUi: {
+    group?: PxGroup
+    frame?: PxFrame
+    badgeOuter?: PxRect
+    badgeFill?: PxRect
+    badgeText?: PxText
+    labelText?: PxText
+    click?: ClickableControl
+    visible: boolean
+    lastClickOn: boolean
+    lastSig: string
+  } = {
+    visible: false,
+    lastClickOn: false,
+    lastSig: ''
+  }
+
   // ---- 右下角 PC 原神风圆形技能栏 + 悬停详情 ----
   const hotbarUi: {
     group?: PxGroup
@@ -453,6 +483,7 @@ export function createHudView(): HudView {
   // ---- 子视图 ----
   const mobileControls = createMobileControlsView()
   const charPanelView = createCharPanelView()
+  const heroPanelView = createHeroPanelView()
   const settingsView = createSettingsView()
   const smashView = createSmashView()
   const pvpView = createPvpView()
@@ -757,6 +788,38 @@ export function createHudView(): HudView {
       bottomUi.spectateMenuBtn.layout(810, 583, 114, 36)
       spG.setActive(false)
 
+      const ipG = pk.group(bc, 'PxInteractPromptRoot')
+      const ipp = ipG.ctrl ?? bc
+      interactUi.group = ipG
+      interactUi.frame = pk.frame(ipp, 'PxInteractPromptFrame')
+      interactUi.badgeOuter = pk.rect(ipp, 'PxInteractBadgeO')
+      interactUi.badgeFill = pk.rect(ipp, 'PxInteractBadgeF')
+      interactUi.badgeText = pk.text(ipp, 'PxInteractBadgeT', PX_FONT.CAPTION, 'center', 'middle')
+      interactUi.labelText = pk.text(ipp, 'PxInteractLabelT', PX_FONT.SUB, 'left', 'middle')
+      interactUi.frame.setActive(true)
+      interactUi.badgeOuter.setActive(true)
+      interactUi.badgeFill.setActive(true)
+      interactUi.badgeText.setActive(true)
+      interactUi.labelText.setActive(true)
+      const ipClick = ui.findOrSpawnClickable(
+        bc,
+        btnPrefabId,
+        'PxInteractPromptClick',
+        520,
+        556,
+        240,
+        44
+      )
+      if (ipClick !== undefined) {
+        interactUi.click = ipClick
+        bindCursor(ipClick, lua.Enum.CursorEventType.CursorClick, () => {
+          if (!curModalOpen) actions.onUseItemDown?.()
+        })
+        if (ipG.ctrl) bottomCenterHover?.attach(ipClick, ipG.ctrl, [255, 224, 96])
+        ipClick.SetActive(false)
+      }
+      ipG.setActive(false)
+
       // ---- 5. 右下角 PC 原神风圆形技能栏 [E][Q] (+ 乱斗道具) + 悬停详情 ----
       const br = layers.bottomRight
       const hbG = pk.group(br, 'PxHotbarRoot')
@@ -964,6 +1027,12 @@ export function createHudView(): HudView {
         onClose: () => actions.onToggleCharPanel()
       })
 
+      heroPanelView.init(pk, modalRoot, bindCursor, modalHover, {
+        onSelectIndex: (idx: number) => actions.onSelectHeroByIndex?.(idx),
+        onConfirm: () => actions.onConfirmHeroSelect?.(),
+        onClose: () => actions.onCloseHeroPanel?.()
+      })
+
       settingsView.init(pk, modalRoot, bindCursor, modalHover, {
         onClose: () => actions.onCloseSettingsPanel(),
         onToggleControlMode: () => actions.onToggleControlMode(),
@@ -1039,9 +1108,15 @@ export function createHudView(): HudView {
       topLeftHover?.sync(world.worldTime, allowHover && !modalOpen)
       topCenterHover?.sync(world.worldTime, allowHover && !modalOpen)
       topRightHover?.sync(world.worldTime, allowHover && !modalOpen)
+      const activeInteract =
+        !modalOpen && !world.playerDead ? getActiveInteractTarget(world) : undefined
+      const interactPromptVisible = activeInteract !== undefined
       const spectateBarVisible =
         world.spectating && !world.dialog.open && world.pvp.phase !== 'match_end'
-      bottomCenterHover?.sync(world.worldTime, allowHover && spectateBarVisible)
+      bottomCenterHover?.sync(
+        world.worldTime,
+        allowHover && (spectateBarVisible || interactPromptVisible)
+      )
       modalHover?.sync(world.worldTime, allowHover && modalOpen && !world.dialog.open)
 
       // 1. 左上角：像素头像 + 角色入口 + 退出/设置 + 联机状态 + 4 人小队
@@ -1917,6 +1992,69 @@ export function createHudView(): HudView {
         }
       }
 
+      // 4e. 场景交互提示框（PC 显示 [F] 按键 / 移动端显示 [点击] 按钮，点击均可触发交互）
+      if (activeInteract === undefined) {
+        if (interactUi.visible) {
+          interactUi.visible = false
+          interactUi.lastSig = ''
+          interactUi.group?.setActive(false)
+        }
+        if (interactUi.click && interactUi.lastClickOn) {
+          interactUi.lastClickOn = false
+          interactUi.click.SetActive(false)
+        }
+      } else {
+        const badgeStr = isMobile ? '点击' : getWorldActionHint(world, 'interact')
+        const labelStr = activeInteract.label
+        const badgeW = isMobile
+          ? 48
+          : Math.max(32, Math.ceil(measureTextDisplayUnits(badgeStr) * PX_FONT.CAPTION * 0.6) + 14)
+        const labelW = Math.ceil(measureTextDisplayUnits(labelStr) * PX_FONT.SUB * 0.6) + 12
+        const cardW = Math.max(176, Math.min(310, 12 + badgeW + 10 + labelW + 12))
+        const cardH = 44
+        const cardX = Math.round((CONFIG.SCREEN.WIDTH - cardW) * 0.5)
+        const cardY = 556
+        const sig = `${t.id}|${isMobile ? 1 : 0}|${badgeStr}|${labelStr}|${cardW}`
+        if (!interactUi.visible || sig !== interactUi.lastSig) {
+          interactUi.visible = true
+          interactUi.lastSig = sig
+          interactUi.group?.setActive(true)
+          interactUi.frame?.set(cardX, cardY, cardW, cardH, t, t.header, t.headerShade)
+          interactUi.badgeOuter?.set(cardX + 12, cardY + 8, badgeW, 28, BRIGHT_GOLD)
+          interactUi.badgeFill?.set(
+            cardX + 12 + PX_U,
+            cardY + 8 + PX_U,
+            badgeW - 2 * PX_U,
+            28 - 2 * PX_U,
+            [42, 34, 18, 245]
+          )
+          if (interactUi.badgeText) {
+            interactUi.badgeText.setRect(cardX + 12, cardY + 8, badgeW, 28)
+            interactUi.badgeText.setText(badgeStr)
+            interactUi.badgeText.setColor(BRIGHT_GOLD)
+            interactUi.badgeText.setOutline(PX_TEXT_SHADOW)
+          }
+          if (interactUi.labelText) {
+            interactUi.labelText.setRect(
+              cardX + 12 + badgeW + 10,
+              cardY + 6,
+              cardW - 12 - badgeW - 22,
+              32
+            )
+            interactUi.labelText.setText(labelStr)
+            interactUi.labelText.setColor(PX_WHITE)
+            interactUi.labelText.setOutline(PX_TEXT_SHADOW)
+          }
+          if (interactUi.click) {
+            setBoxRect(interactUi.click, cardX, cardY, cardW, cardH)
+          }
+        }
+        if (interactUi.click && !interactUi.lastClickOn) {
+          interactUi.lastClickOn = true
+          interactUi.click.SetActive(true)
+        }
+      }
+
       // 5. 右下角 PC 统一快捷栏 [1][2][3][4][Q]
       const showPcSkills = !isMobile
       if (showPcSkills !== hotbarUi.visible) {
@@ -2232,6 +2370,7 @@ export function createHudView(): HudView {
       // 5.5 ~ 9 子视图刷新
       mobileControls.render(world, isMobile, modalOpen, heroHud, inUlt, spReady, spRatio)
       charPanelView.render(world, isMobile, isController, isKb)
+      heroPanelView.render(world, isMobile, isController)
       settingsView.render(world, isMobile, isController, isKb)
       smashView.render(world)
       pvpView.render(world)
