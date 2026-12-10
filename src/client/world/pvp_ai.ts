@@ -28,7 +28,7 @@ import {
 } from './smash/smash_runtime'
 import type { SmashFighterState } from './smash/smash_types'
 import type { MapleWorld, PlayerState, PvpAiHooks, WorldContext } from './types'
-import { addFloatingText, clamp, findLandingPlatform } from './utils'
+import { addFloatingText, clamp, findLandingPlatform, pushCombatVfx } from './utils'
 
 const PVP_DUEL_KO_DELAY_SEC = 1.6
 
@@ -409,13 +409,28 @@ export function createPvpAiHooks(): PvpAiHooks {
       defender.guardRegenDelay = PVP_GLOBAL.GUARD.REGEN_DELAY_SEC
       world.pvp.dummy.guardStamina = defender.guardStamina
       world.pvp.stats.blockedHits += 1
-      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y + 8, '◆ 持盾格挡', 'info')
+      pushCombatVfx(
+        world,
+        'shield_block',
+        defActor.x + defActor.w * 0.5,
+        defActor.y + defActor.h * 0.5,
+        52,
+        0.34
+      )
       world.playSfx('hitNormal')
       if (defender.guardStamina <= 0) {
         defender.guardBrokenTimer = PVP_GLOBAL.GUARD.BREAK_STUN_SEC
         world.pvp.dummy.guardBrokenTimer = defender.guardBrokenTimer
         world.pvp.stats.guardBreaks += 1
-        addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 16, '✕ 破防!', 'crit')
+        pushCombatVfx(
+          world,
+          'shield_break',
+          defActor.x + defActor.w * 0.5,
+          defActor.y + defActor.h * 0.5,
+          64,
+          0.4
+        )
+        addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 16, '破盾!', 'crit')
         world.playSfx('hitCrit')
       }
       return true

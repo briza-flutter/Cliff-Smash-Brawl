@@ -47,7 +47,7 @@ import type {
   PlayerState,
   WorldContext
 } from '../types'
-import { addFloatingText, clamp, findLandingPlatform } from '../utils'
+import { clamp, findLandingPlatform } from '../utils'
 import { getKothAiObjectivePoint, isBoxInsideKothZone } from './koth_logic'
 import {
   applyNoelleAllyGuard,
@@ -127,9 +127,7 @@ function createSmashAiHookCtx(
     playSfx(key): void {
       world.playSfx(key)
     },
-    floatText(text, kind, offsetY = -26): void {
-      addFloatingText(world, actor.x + actor.w * 0.5, actor.y + offsetY, text, kind)
-    },
+    floatText(): void {},
     recalcStats(): void {},
     getPlaybackScale(state: ActionStateId): number {
       return getSmashActionPlaybackScale(state, actor.atkSpeed, actor.heroId)

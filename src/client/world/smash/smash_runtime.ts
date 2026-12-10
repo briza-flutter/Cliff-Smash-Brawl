@@ -81,7 +81,7 @@ import type {
   WaveEntity,
   WorldContext
 } from '../types'
-import { aabbOverlap, addFloatingText, clamp, truncateDisplayName } from '../utils'
+import { aabbOverlap, addFloatingText, clamp, pushCombatVfx, truncateDisplayName } from '../utils'
 import {
   getKothSpawnPos,
   resolveKothHitOnActor,
@@ -1892,23 +1892,13 @@ function emitClashSparkFx(
   hitstop: number,
   shakeAmp: number,
   shakeTimer: number,
-  label: string,
+  _label: string,
   tone: 'crit' | 'playerHit' | 'sp'
 ): void {
-  world.heroFields.push({
-    kind: 'clash_spark',
-    x,
-    y,
-    radius,
-    age: 0,
-    maxAge,
-    ownerSlot: -1,
-    healAccum: 0
-  })
+  pushCombatVfx(world, tone === 'sp' ? 'clash_spark' : 'clash_crush', x, y, radius, maxAge)
   world.hitstopTimer = Math.max(world.hitstopTimer, hitstop)
   world.shakeAmp = Math.max(world.shakeAmp, shakeAmp)
   world.shakeTimer = Math.max(world.shakeTimer, shakeTimer)
-  addFloatingText(world, x, y - 38, label, tone)
   world.playSfx('hitCrit')
 }
 
@@ -2024,7 +2014,14 @@ function resolveIncomingHitOnActor(
     defender.suctionOwnerSlot !== attackerSlot
   const coopMult = inSuctionCoop ? SMASH_MATCH.COOP_SUCTION_MULT : 1
   if (inSuctionCoop) {
-    addFloatingText(world, defCx, defActor.y - 44, '★ 合击!', 'sp')
+    pushCombatVfx(
+      world,
+      'counter_flash',
+      defCx,
+      defActor.y + defActor.h * 0.5,
+      58,
+      0.32
+    )
   }
 
   const dmgRes = computePvpDamage(
@@ -2080,7 +2077,14 @@ function resolveIncomingHitOnActor(
     defender.crystalShieldTimer = 0
     crystalDmgMult = SMASH_MATCH.CRYSTAL_DMG_REDUCE
     crystalKnockMult = SMASH_MATCH.CRYSTAL_KNOCK_REDUCE
-    addFloatingText(world, defCx, defActor.y - 44, '◆ 结晶挡击!', 'loot')
+    pushCombatVfx(
+      world,
+      'shield_block',
+      defCx,
+      defActor.y + defActor.h * 0.5,
+      54,
+      0.34
+    )
   }
   const allyGuardDmgMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_DMG_REDUCE : 1
   const allyGuardKnockMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_KNOCK_REDUCE : 1
@@ -2133,7 +2137,15 @@ function resolveIncomingHitOnActor(
     world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
     world.shakeTimer = Math.max(world.shakeTimer, 0.12)
     world.shakeAmp = Math.max(world.shakeAmp, 4.8)
-    addFloatingText(world, defCx, defActor.y - 44, '★ 破招!', 'crit')
+    pushCombatVfx(
+      world,
+      'counter_flash',
+      defCx,
+      defActor.y + defActor.h * 0.5,
+      66,
+      0.36,
+      'pyro'
+    )
   }
 
   defender.knockPct =
@@ -2174,24 +2186,6 @@ function resolveIncomingHitOnActor(
     (keepInVortex ? 0.25 : 1)
   const hasSuperArmor = !heavyBrokeShield && defHooks.isHurtSuperArmor?.(defActor) === true && !hpBreak
 
-  if (isAirSpike && !defActor.grounded) {
-    defActor.vx = knockDir * Math.min(launch.vx * knockMult, 220)
-    defActor.vy = SMASH_MATCH.AIR_SPIKE_VY + defender.knockPct * 1.6
-    defActor.grounded = false
-    addFloatingText(world, defCx, defActor.y - 42, '▼ 陨击下砸!', 'crit')
-  } else {
-    defActor.vx = knockDir * launch.vx * knockMult
-    if (launch.vy < 0 || hpBreak || (isAirSpike && defActor.grounded)) {
-      const rawVy =
-        isAirSpike && defActor.grounded
-          ? -240
-          : launch.vy < 0
-            ? launch.vy * knockMult
-            : -280
-      defActor.vy = hpBreak ? Math.min(rawVy, -280) : rawVy
-      defActor.grounded = false
-    }
-  }
   defActor.hurtBlinkTimer = CONFIG.PLAYER.HURT_BLINK_SEC
   if (comboRes.triggeredProtect) {
     applySmashComboProtectEscape(world, defActor, knockDir)
@@ -2200,7 +2194,14 @@ function resolveIncomingHitOnActor(
       defActor.vx = knockDir * Math.min(launch.vx * knockMult, 220)
       defActor.vy = SMASH_MATCH.AIR_SPIKE_VY + defender.knockPct * 1.6
       defActor.grounded = false
-      addFloatingText(world, defCx, defActor.y - 42, '▼ 陨击下砸!', 'crit')
+      pushCombatVfx(
+        world,
+        'spike_impact',
+        defCx,
+        defActor.y + defActor.h * 0.5,
+        68,
+        0.38
+      )
     } else {
       defActor.vx = knockDir * launch.vx * knockMult
       if (launch.vy < 0 || hpBreak || (isAirSpike && defActor.grounded)) {
@@ -2253,12 +2254,10 @@ function resolveIncomingHitOnActor(
   }
 
   const pctTag = hpBreak
-    ? `✕ 血量击溃 +${delta}%!`
+    ? `击溃 +${delta}%`
     : dmgRes.isCrit
-      ? `暴击 +${delta}%!`
-      : counterHit
-        ? `破招 +${delta}%`
-        : `+${delta}%`
+      ? `+${delta}%!`
+      : `+${delta}%`
   addFloatingText(
     world,
     defCx,
@@ -2310,7 +2309,14 @@ function applySmashHit(
     knockX *= 1.25
     forceCrit = true
     if (atkActor !== undefined) {
-      addFloatingText(world, atkActor.x + atkActor.w * 0.5, atkActor.y - 38, '★ 完美闪避反击!', 'sp')
+      pushCombatVfx(
+        world,
+        'counter_flash',
+        atkActor.x + atkActor.w * 0.5,
+        atkActor.y + atkActor.h * 0.5,
+        58,
+        0.32
+      )
     }
   }
 
@@ -2360,20 +2366,10 @@ function applySmashHit(
 
         if (atkHeavy && !defHeavy) {
           mult *= SMASH_MATCH.CLASH_HEAVY_WIN_MULT
-          world.heroFields.push({
-            kind: 'clash_spark',
-            x: midX,
-            y: midY,
-            radius: 82,
-            age: 0,
-            maxAge: 0.36,
-            ownerSlot: -1,
-            healAccum: 0
-          })
+          pushCombatVfx(world, 'clash_crush', midX, midY, 82, 0.36)
           world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
           world.shakeAmp = Math.max(world.shakeAmp, 6.0)
           world.shakeTimer = Math.max(world.shakeTimer, 0.16)
-          addFloatingText(world, midX, midY - 38, '★ 重击压刀!', 'crit')
           world.playSfx('hitCrit')
         } else if (!atkHeavy && defHeavy) {
           const recoilDur = SMASH_MATCH.CLASH_RECOIL_SEC + 0.06
@@ -2394,20 +2390,10 @@ function applySmashHit(
             defActorLocal.maxSp,
             defActorLocal.sp + SMASH_MATCH.CLASH_SP_REWARD
           )
-          world.heroFields.push({
-            kind: 'clash_spark',
-            x: midX,
-            y: midY,
-            radius: 86,
-            age: 0,
-            maxAge: 0.38,
-            ownerSlot: -1,
-            healAccum: 0
-          })
+          pushCombatVfx(world, 'clash_crush', midX, midY, 86, 0.38)
           world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
           world.shakeAmp = Math.max(world.shakeAmp, 6.0)
           world.shakeTimer = Math.max(world.shakeTimer, 0.16)
-          addFloatingText(world, midX, midY - 38, '✕ 弹刀震退!', 'playerHit')
           world.playSfx('hitCrit')
           return 0
         } else {
@@ -2453,20 +2439,10 @@ function applySmashHit(
             defActorLocal.maxStamina,
             defActorLocal.stamina + SMASH_MATCH.CLASH_STAMINA_REWARD
           )
-          world.heroFields.push({
-            kind: 'clash_spark',
-            x: midX,
-            y: midY,
-            radius: 96,
-            age: 0,
-            maxAge: 0.42,
-            ownerSlot: -1,
-            healAccum: 0
-          })
+          pushCombatVfx(world, 'clash_spark', midX, midY, 96, 0.42)
           world.hitstopTimer = Math.max(world.hitstopTimer, 0.13)
           world.shakeAmp = Math.max(world.shakeAmp, 7.2)
           world.shakeTimer = Math.max(world.shakeTimer, 0.18)
-          addFloatingText(world, midX, midY - 38, '★ 拼刀震开!', 'sp')
           world.playSfx('hitCrit')
           return 0
         }
@@ -2847,17 +2823,7 @@ export function smashTriggerRiptideOnSlot(
   if (box !== undefined) {
     const cx = box.x + box.w * 0.5
     const cy = box.y + box.h * 0.5
-    world.heroFields.push({
-      kind: 'riptide_burst',
-      x: cx,
-      y: cy,
-      radius: isBurst ? 78 : 54,
-      age: 0,
-      maxAge: 0.38,
-      ownerSlot: -1,
-      healAccum: 0
-    })
-    addFloatingText(world, cx, box.y - 26, isBurst ? '★ 断流爆!' : '✦ 断流·斩', 'crit')
+    pushCombatVfx(world, 'riptide_burst', cx, cy, isBurst ? 78 : 54, 0.38)
   }
   return isBurst ? 1.45 : 1.24
 }
@@ -2914,7 +2880,14 @@ export function smashCheckHeroProjectileHit(ctx: WorldContext, pr: HeroProjectil
         false,
         false
       )
-      addFloatingText(world, fa.x + fa.w * 0.5, fa.y - 28, '◆ 岩盾拦截', 'info')
+      pushCombatVfx(
+        world,
+        'shield_block',
+        fa.x + fa.w * 0.5,
+        fa.y + fa.h * 0.5,
+        50,
+        0.34
+      )
       return true
     }
     const ripBonus =
@@ -3169,7 +3142,7 @@ function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
     world.prevPlayerX = actor.x
     world.prevPlayerY = actor.y
   }
-  addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 20, '★ 重生护盾', 'sp')
+  pushCombatVfx(world, 'respawn_beam', actor.x + actor.w * 0.5, actor.y + actor.h, 64, 0.55)
 }
 
 function spawnSmashOrb(smash: SmashState): void {
@@ -3200,17 +3173,7 @@ export function smashExplodeItemBomb(
   const { world } = ctx
   const smash = world.smash
   const owner = getFighterBySlot(smash, ownerSlot)
-  world.heroFields.push({
-    kind: 'item_bomb_blast',
-    x: bx,
-    y: by,
-    radius: SMASH_MATCH.BOMB_RADIUS,
-    age: 0,
-    maxAge: 0.42,
-    ownerSlot: -1,
-    healAccum: 0
-  })
-  addFloatingText(world, bx, by - 26, '✦ 炎弹轰爆!', 'crit')
+  pushCombatVfx(world, 'item_bomb_blast', bx, by, SMASH_MATCH.BOMB_RADIUS, 0.42)
   world.playSfx('hitCrit')
   world.shakeAmp = Math.max(world.shakeAmp, 8.2)
   world.shakeTimer = Math.max(world.shakeTimer, 0.2)
@@ -3270,7 +3233,6 @@ function executeHeldOrbActivation(
       ownerPid: f.pid ?? 0,
       smashOwnerSlot: f.slot
     })
-    addFloatingText(world, fx, fy - 24, '✦ 投掷炎弹!', 'crit')
     return
   }
 
@@ -3299,24 +3261,13 @@ function executeHeldOrbActivation(
       ownerPid: f.pid ?? 0,
       smashOwnerSlot: f.slot
     })
-    addFloatingText(world, fx, fy - 24, '◈ 雷晶穿透!', 'sp')
     return
   }
 
   if (kind === 'gale') {
     f.galeBuffTimer = SMASH_MATCH.GALE_DURATION_SEC
     world.playSfx('doubleJump')
-    world.heroFields.push({
-      kind: 'item_gale_burst',
-      x: fx,
-      y: fy,
-      radius: 170,
-      age: 0,
-      maxAge: 0.45,
-      ownerSlot: -1,
-      healAccum: 0
-    })
-    addFloatingText(world, fx, fy - 28, '★ 狂风超载 10s!', 'sp')
+    pushCombatVfx(world, 'item_gale_burst', fx, fy, 170, 0.45)
     if (!remoteVisualOnly) {
       if (actor !== undefined) {
         actor.sp = Math.min(actor.maxSp, actor.sp + SMASH_MATCH.GALE_ACTIVATE_SP_GAIN)
@@ -3352,21 +3303,7 @@ function executeHeldOrbActivation(
   // nectar: 圣泉宝瓶范围圣疗 + 4.5s 护体减伤
   f.nectarBuffTimer = SMASH_MATCH.NECTAR_BUFF_SEC
   world.playSfx('pickupStone')
-  world.heroFields.push({
-    kind: 'item_nectar_aura',
-    x: fx,
-    y: fy,
-    radius: SMASH_MATCH.NECTAR_AURA_RADIUS,
-    age: 0,
-    maxAge: 0.55,
-    ownerSlot: -1,
-    healAccum: 0
-  })
-  if (smash.arenaMode === 'koth') {
-    addFloatingText(world, fx, fy - 28, '◆ 圣泉齐愈 +45%HP!', 'loot')
-  } else {
-    addFloatingText(world, fx, fy - 28, '◆ 圣泉清零 -65%击飞!', 'loot')
-  }
+  pushCombatVfx(world, 'item_nectar_aura', fx, fy, SMASH_MATCH.NECTAR_AURA_RADIUS, 0.55)
   if (!remoteVisualOnly) {
     if (smash.arenaMode !== 'koth') {
       f.knockPct = Math.max(0, f.knockPct - SMASH_MATCH.NECTAR_HEAL_PCT)
@@ -3460,18 +3397,19 @@ function applyOrbPickupToFighter(ctx: WorldContext, orbIdx: number, f: SmashFigh
   if (orb.kind === 'crystal') {
     f.crystalShield = 1
     f.crystalShieldTimer = SMASH_MATCH.CRYSTAL_SHIELD_SEC
-    addFloatingText(world, fx, fy - 22, '◆ 岩结晶护盾!', 'loot')
+    pushCombatVfx(world, 'shield_block', fx, fy + 24, 52, 0.36)
   } else {
     f.heldOrb = orb.kind
-    const label = getSmashOrbLabel(orb.kind)
-    const verb = f.isPlayer ? ` 按F${getSmashOrbShortVerb(orb.kind)}!` : '!'
-    addFloatingText(
-      world,
-      fx,
-      fy - 22,
-      `${label}${verb}`,
-      orb.kind === 'bomb' ? 'crit' : orb.kind === 'nectar' ? 'loot' : 'sp'
-    )
+    if (f.isPlayer) {
+      const label = getSmashOrbLabel(orb.kind)
+      addFloatingText(
+        world,
+        fx,
+        fy - 22,
+        `${label} [F]`,
+        orb.kind === 'bomb' ? 'crit' : orb.kind === 'nectar' ? 'loot' : 'sp'
+      )
+    }
   }
   if (smash.onlineMode && isMultiplayerActive(world) && isSmashController(world)) {
     broadcastSmashState(ctx, true)
@@ -3633,13 +3571,15 @@ function triggerKothDeath(ctx: WorldContext, f: SmashFighterState): void {
       const killerActor = getFighterActor(world, killer)
       if (killer.alive && killerActor !== undefined) {
         killerActor.sp = Math.min(killerActor.maxSp, killerActor.sp + KOTH_MATCH.KILL_SP_GAIN)
-        addFloatingText(
-          world,
-          killerActor.x + killerActor.w * 0.5,
-          killerActor.y - 26,
-          `★ 击倒 +${killScore}分 +${KOTH_MATCH.KILL_SP_GAIN}能`,
-          'sp'
-        )
+        if (killer.isPlayer) {
+          addFloatingText(
+            world,
+            killerActor.x + killerActor.w * 0.5,
+            killerActor.y - 26,
+            `+${killScore}分`,
+            'sp'
+          )
+        }
       }
       smash.koBannerText = `${killer.name} 击倒 ${f.name} (+${killScore}分)!`
     } else {
@@ -3723,7 +3663,7 @@ export function stepLocalSpringAndOrbs(
       actor.grounded = false
       actor.jumpsLeft = 2
       world.playSfx('doubleJump')
-      addFloatingText(world, acx, actor.y - 16, '▲ 苍风跃!', 'sp')
+      pushCombatVfx(world, 'spring_boost', acx, aFoot, 54, 0.38)
     }
   }
 
@@ -3783,7 +3723,7 @@ export function stepFighterOutOfCombatHeal(
   const prevHp = actor.hp
   actor.hp = Math.min(actor.maxHp, actor.hp + healAmt)
   const gained = Math.round(actor.hp - prevHp)
-  if (gained > 0) {
+  if (gained > 0 && f.isPlayer) {
     addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 18, `+${gained}`, 'loot')
   }
 }
@@ -5354,12 +5294,12 @@ export function handleIncomingSmashPacket(
           const isKothMode = smash.arenaMode === 'koth'
           const txt = isKothMode
             ? isCrit
-              ? `暴击 -${delta}!`
+              ? `-${delta}!`
               : `-${delta}`
             : blocked
-              ? `格挡 +${delta}%`
+              ? `+${delta}%`
               : isCrit
-                ? `暴击 +${delta}%!`
+                ? `+${delta}%!`
                 : `+${delta}%`
           addFloatingText(
             world,
@@ -5369,7 +5309,7 @@ export function handleIncomingSmashPacket(
             blocked ? 'info' : isCrit ? 'crit' : 'playerHit'
           )
           if (guardBreak && !isKothMode) {
-            addFloatingText(world, vcx, vbox.y - 36, '✕ 血量击溃 +40%!', 'playerHit')
+            addFloatingText(world, vcx, vbox.y - 36, '击溃 +40%', 'playerHit')
           }
         }
       }

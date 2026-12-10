@@ -12,7 +12,7 @@ import {
   computePvpLaunchVy
 } from '../pvp_rules'
 import type { MapleWorld, PlayerState, WorldContext } from '../types'
-import { addFloatingText, clamp } from '../utils'
+import { addFloatingText, clamp, pushCombatVfx } from '../utils'
 import { KOTH_MATCH, KOTH_ZONES, type KothZoneDef } from './koth_rules'
 import {
   applyHeavyShieldBreakIfNoelle,
@@ -114,7 +114,14 @@ export function resolveKothHitOnActor(
     defender.suctionOwnerSlot !== attackerSlot
   const coopMult = inSuctionCoop ? SMASH_MATCH.COOP_SUCTION_MULT : 1
   if (inSuctionCoop) {
-    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '★ 合击!', 'sp')
+    pushCombatVfx(
+      world,
+      'counter_flash',
+      defActor.x + defActor.w * 0.5,
+      defActor.y + defActor.h * 0.5,
+      58,
+      0.32
+    )
   }
 
   const dmgRes = computePvpDamage(
@@ -171,7 +178,14 @@ export function resolveKothHitOnActor(
     defender.crystalShieldTimer = 0
     crystalDmgMult = SMASH_MATCH.CRYSTAL_DMG_REDUCE
     crystalKnockMult = SMASH_MATCH.CRYSTAL_KNOCK_REDUCE
-    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '◆ 结晶挡击!', 'loot')
+    pushCombatVfx(
+      world,
+      'shield_block',
+      defActor.x + defActor.w * 0.5,
+      defActor.y + defActor.h * 0.5,
+      54,
+      0.34
+    )
   }
   const allyGuardDmgMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_DMG_REDUCE : 1
   const allyGuardKnockMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_KNOCK_REDUCE : 1
@@ -207,12 +221,20 @@ export function resolveKothHitOnActor(
   const finalDmg = paceStage === 2 ? Math.max(defActor.hp, defActor.maxHp) : rawFinalDmg
   defActor.hp = Math.max(0, defActor.hp - finalDmg)
   if (paceStage === 2) {
-    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '★ 终局一击必杀!', 'crit')
+    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 40, '一击必杀!', 'crit')
   } else if (counterHit) {
     world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
     world.shakeTimer = Math.max(world.shakeTimer, 0.12)
     world.shakeAmp = Math.max(world.shakeAmp, 4.8)
-    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '★ 破招!', 'crit')
+    pushCombatVfx(
+      world,
+      'counter_flash',
+      defActor.x + defActor.w * 0.5,
+      defActor.y + defActor.h * 0.5,
+      66,
+      0.36,
+      'pyro'
+    )
   }
   defender.lastAttackerSlot = attackerSlot
   defender.lastHitTime = world.worldTime
@@ -257,7 +279,14 @@ export function resolveKothHitOnActor(
     if (isAirSpike && !defActor.grounded) {
       defActor.vx = knockDir * Math.min(kSpeed * knockMult, 220)
       defActor.vy = SMASH_MATCH.AIR_SPIKE_VY
-      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 42, '▼ 陨击下砸!', 'crit')
+      pushCombatVfx(
+        world,
+        'spike_impact',
+        defActor.x + defActor.w * 0.5,
+        defActor.y + defActor.h * 0.5,
+        68,
+        0.38
+      )
     } else {
       defActor.vx = knockDir * kSpeed * knockMult
       if (lVy < 0 || (isAirSpike && defActor.grounded)) {
@@ -296,7 +325,7 @@ export function resolveKothHitOnActor(
     world,
     defCx,
     defActor.y - 16,
-    dmgRes.isCrit ? `暴击 -${finalDmg}!` : `-${finalDmg}`,
+    dmgRes.isCrit ? `-${finalDmg}!` : `-${finalDmg}`,
     dmgRes.isCrit ? 'crit' : 'playerHit'
   )
 
@@ -363,7 +392,7 @@ export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, team
     world.prevPlayerX = actor.x
     world.prevPlayerY = actor.y
   }
-  addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 20, '★ 复活出击', 'sp')
+  pushCombatVfx(world, 'respawn_beam', actor.x + actor.w * 0.5, actor.y + actor.h, 64, 0.55)
 }
 
 function awardKothTeamScore(
@@ -477,13 +506,9 @@ export function stepKothZonesAndScore(
         f.kothEjectCdTimer = KOTH_MATCH.EJECT_CD_SEC
         awardKothTeamScore(smash, attacker.team, ejectBonus, undefined, getHitBox)
         attacker.capPoints += ejectBonus
-        addFloatingText(
-          world,
-          box.x + box.w * 0.5,
-          box.y - 26,
-          `★ 驱逐清圈 +${ejectBonus}!`,
-          'sp'
-        )
+        if (attacker.isPlayer || f.isPlayer) {
+          addFloatingText(world, box.x + box.w * 0.5, box.y - 26, `+${ejectBonus}分`, 'sp')
+        }
         world.playSfx('uiClick')
       }
     }
@@ -639,7 +664,7 @@ export function stepKothZonesAndScore(
         actor.grounded = false
         enterFighterHurtState(actor, 0.72, true)
         actor.trailSamples.length = 0
-        addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 38, '★ 破阵炮击飞!', 'crit')
+        addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 30, `-${dmg}`, 'crit')
         if (actor.hp <= 0) {
           onFighterKilled?.(f)
         }

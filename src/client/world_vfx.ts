@@ -64,7 +64,10 @@ const VFC = {
   CRYSTAL_RIM: [168, 116, 18] as Rgb,
   PILLAR_IDLE: [192, 132, 252] as Rgb,
   RED: [239, 68, 68] as Rgb,
-  BLUE: [56, 189, 248] as Rgb
+  BLUE: [56, 189, 248] as Rgb,
+  CRIMSON: [244, 63, 94] as Rgb,
+  AMBER: [245, 158, 11] as Rgb,
+  CYAN_WHITE: [224, 252, 255] as Rgb
 } as const
 
 export function renderRiptideMark(
@@ -849,41 +852,151 @@ export function renderHeroProjectilesAndFieldsVfx(
       fxRing(emitShape, f.x, f.y, len * (1.1 + 0.95 * eased), 0.36, VFC.GOLD, 230 * fade)
       fxRing(emitShape, f.x, f.y, len * (0.72 + 0.7 * eased), 0.24, VFC.WHITE, 210 * fade)
       fxCrossSlash(emitShape, f.x, f.y, len * 1.15, 7, p * 28, VFC.GOLD, VFC.WHITE, 255 * fade)
-      for (let si = 0; si < 8; si++) {
-        const ang = (si / 8) * Math.PI * 2 + 0.35
+      for (let si = 0; si < 6; si++) {
+        const ang = (si / 6) * Math.PI * 2 + 0.35
         const r0 = len * (0.18 + 0.48 * eased)
-        const r1 = r0 + (si % 2 === 0 ? 28 : 18) * fade + 8
+        const r1 = r0 + (si % 2 === 0 ? 30 : 20) * fade + 8
         fxStreak(
           emitShape,
           f.x + Math.cos(ang) * r0,
           f.y + Math.sin(ang) * r0,
           f.x + Math.cos(ang) * r1,
           f.y + Math.sin(ang) * r1,
-          si % 2 === 0 ? 4 : 3,
+          si % 2 === 0 ? 4.5 : 3.2,
           si % 2 === 0 ? VFC.WHITE : VFC.GOLD_LIGHT,
           245 * fade
         )
       }
+    } else if (f.kind === 'clash_crush') {
+      const len = f.radius * (0.95 + 0.78 * eased)
+      fxGlow(emitShape, f.x, f.y, len * 1.35, VFC.CRIMSON, 195 * fade)
+      fxRing(emitShape, f.x, f.y, len * (1.15 + 1.0 * eased), 0.38, VFC.CRIMSON, 235 * fade)
+      fxCrossSlash(emitShape, f.x, f.y, len * 1.22, 8.5, p * 22, VFC.CRIMSON, VFC.WHITE, 255 * fade)
+      for (let si = 0; si < 4; si++) {
+        const ang = (si / 4) * Math.PI * 2 + 0.55
+        const r0 = len * (0.2 + 0.52 * eased)
+        const r1 = r0 + 34 * fade + 10
+        fxStreak(
+          emitShape,
+          f.x + Math.cos(ang) * r0,
+          f.y + Math.sin(ang) * r0,
+          f.x + Math.cos(ang) * r1,
+          f.y + Math.sin(ang) * r1,
+          4.8,
+          si % 2 === 0 ? VFC.AMBER : VFC.GOLD_LIGHT,
+          250 * fade
+        )
+      }
     } else if (f.kind === 'just_dodge_ring') {
-      const sz = f.radius * 2 * (1.05 - 0.52 * p)
-      fxGlow(emitShape, f.x, f.y, f.radius * 1.4, VFC.HYDRO_LIGHT, 120 * fade)
-      fxRing(emitShape, f.x, f.y, sz, 0.58, VFC.HYDRO_LIGHT, 230 * fade)
-      fxStreak(emitShape, f.x - 42, f.y - 10, f.x + 42, f.y - 10, 4, VFC.WHITE, 225 * fade)
-      fxStreak(emitShape, f.x - 36, f.y + 12, f.x + 36, f.y + 12, 3.5, VFC.GOLD_LIGHT, 210 * fade)
+      const inR = f.radius * (0.75 + 1.15 * eased)
+      const outR = f.radius * (1.05 + 1.35 * eased)
+      fxGlow(emitShape, f.x, f.y, f.radius * 1.45, VFC.GOLD_LIGHT, 135 * fade)
+      fxRing(emitShape, f.x, f.y, inR, 0.34, VFC.GOLD, 240 * fade)
+      fxRing(emitShape, f.x, f.y, outR, 0.28, VFC.WHITE, 230 * fade)
       emitShape(
         FX_IMG.STAR4,
         f.x,
         f.y,
-        34 * fade + 8,
-        12 * fade + 3,
+        42 * fade + 10,
+        14 * fade + 4,
         0,
-        254,
-        249,
-        195,
-        Math.round(240 * fade)
+        255,
+        250,
+        210,
+        Math.round(250 * fade)
       )
+      for (let si = 0; si < 4; si++) {
+        const sxSign = si % 2 === 0 ? -1 : 1
+        const sySign = si < 2 ? -1 : 1
+        const ox = sxSign * (14 + 28 * eased)
+        const oy = sySign * (8 + 12 * eased)
+        fxStreak(
+          emitShape,
+          f.x + ox - sxSign * 26,
+          f.y + oy - sySign * 11,
+          f.x + ox + sxSign * 14,
+          f.y + oy + sySign * 6,
+          si < 2 ? 3.8 : 3.0,
+          si < 2 ? VFC.WHITE : VFC.GOLD_LIGHT,
+          235 * fade
+        )
+      }
+    } else if (f.kind === 'escape_burst') {
+      const spread = f.radius * (0.38 + 0.72 * eased)
+      fxGlow(emitShape, f.x, f.y, f.radius * 1.25, VFC.GALE_CYAN, 130 * fade)
+      fxRing(emitShape, f.x, f.y, f.radius * (0.9 + 1.1 * eased), 0.32, VFC.CYAN_WHITE, 225 * fade)
+      fxWindBlade(emitShape, f.x - spread * 0.65, f.y - 6 - 10 * eased, 34, 6.5, -28, VFC.GALE_CYAN, 235 * fade)
+      fxWindBlade(emitShape, f.x + spread * 0.65, f.y - 6 - 10 * eased, 34, 6.5, 28, VFC.GALE_CYAN, 235 * fade)
+      fxWindBlade(emitShape, f.x - spread * 0.48, f.y + 8 - 8 * eased, 24, 4.8, -28, VFC.CYAN_WHITE, 215 * fade)
+      fxWindBlade(emitShape, f.x + spread * 0.48, f.y + 8 - 8 * eased, 24, 4.8, 28, VFC.CYAN_WHITE, 215 * fade)
+      fxStreak(emitShape, f.x - 10, f.y + 8, f.x - spread * 0.9, f.y - 24 - 14 * eased, 3.2, VFC.CYAN_WHITE, 220 * fade)
+      fxStreak(emitShape, f.x + 10, f.y + 8, f.x + spread * 0.9, f.y - 24 - 14 * eased, 3.2, VFC.CYAN_WHITE, 220 * fade)
+    } else if (f.kind === 'counter_flash') {
+      const isPyro = f.infusedElem === 'pyro'
+      const mainC = isPyro ? VFC.CRIMSON : VFC.GOLD
+      const subC = isPyro ? VFC.AMBER : VFC.WHITE
+      const sz = f.radius * (0.7 + 0.85 * eased)
+      fxGlow(emitShape, f.x, f.y, sz * 1.15, mainC, 160 * fade)
+      fxRing(emitShape, f.x, f.y, sz * 1.45, 0.3, subC, 225 * fade)
+      fxDiamond(emitShape, f.x, f.y, sz * 0.56, sz * 0.86, 0, mainC, 220 * fade)
+      fxCrossSlash(emitShape, f.x, f.y, sz * 1.25, 6.5, isPyro ? 12 : -12, mainC, VFC.WHITE, 250 * fade)
+    } else if (f.kind === 'pillar_pulse') {
+      const pCol =
+        f.infusedElem === 'pyro'
+          ? VFC.RED
+          : f.infusedElem === 'hydro'
+            ? VFC.BLUE
+            : VFC.PILLAR_IDLE
+      const climbY = f.y - p * 84
+      fxRing(emitShape, f.x, climbY, f.radius * (0.95 + 0.45 * eased), 0.34, pCol, 240 * fade)
+      fxStreak(emitShape, f.x, f.y + 6, f.x, f.y - 90, 5.5, pCol, 210 * fade)
+      fxDiamond(emitShape, f.x - 16 - 8 * eased, climbY, 8, 13, 0, VFC.WHITE, 230 * fade)
+      fxDiamond(emitShape, f.x + 16 + 8 * eased, climbY, 8, 13, 0, pCol, 230 * fade)
+      emitShape(FX_IMG.STAR4, f.x, f.y - 86, 26 * fade + 6, 8 * fade + 2, p * 45, 255, 255, 255, Math.round(235 * fade))
+    } else if (f.kind === 'shield_block') {
+      const sc = 0.8 + 0.45 * eased
+      fxShield(emitShape, f.x, f.y, 26 * sc, VFC.GOLD, 220 * fade)
+      fxRing(emitShape, f.x, f.y, f.radius * (1.1 + 0.9 * eased), 0.34, VFC.AMBER, 225 * fade)
+      fxStreak(emitShape, f.x - 18, f.y - 12, f.x - 36 - 14 * eased, f.y - 26 - 10 * eased, 3.2, VFC.GOLD_LIGHT, 230 * fade)
+      fxStreak(emitShape, f.x + 18, f.y - 12, f.x + 36 + 14 * eased, f.y - 26 - 10 * eased, 3.2, VFC.GOLD_LIGHT, 230 * fade)
+      fxStreak(emitShape, f.x, f.y - 18, f.x, f.y - 40 - 14 * eased, 3.2, VFC.WHITE, 220 * fade)
+    } else if (f.kind === 'shield_break') {
+      const sz = f.radius * (0.8 + 0.85 * eased)
+      fxGlow(emitShape, f.x, f.y, sz * 1.25, VFC.AMBER, 170 * fade)
+      fxRing(emitShape, f.x, f.y, sz * 1.65, 0.32, VFC.CRIMSON, 235 * fade)
+      for (let si = 0; si < 4; si++) {
+        const ang = (si / 4) * Math.PI * 2 + 0.5
+        const dist = f.radius * (0.22 + 0.88 * eased)
+        const sx = f.x + Math.cos(ang) * dist
+        const sy = f.y + Math.sin(ang) * dist * 0.72 + p * p * 26
+        fxDiamond(emitShape, sx, sy, 10 * fade + 4, 15 * fade + 5, (ang * 180) / Math.PI + p * 180, si % 2 === 0 ? VFC.AMBER : VFC.GOLD_LIGHT, 245 * fade)
+      }
+    } else if (f.kind === 'spike_impact') {
+      const spread = f.radius * (0.45 + 0.75 * eased)
+      fxStreak(emitShape, f.x, f.y - 68, f.x, f.y + 18, 10 * fade + 2, VFC.CRIMSON, 220 * fade)
+      fxStreak(emitShape, f.x, f.y - 64, f.x, f.y + 16, 4.5 * fade + 1, VFC.WHITE, 245 * fade)
+      fxRing(emitShape, f.x, f.y + 12, spread * 2.1, 0.28, VFC.AMBER, 235 * fade)
+      fxCrossSlash(emitShape, f.x, f.y, spread * 1.05, 6.5, 0, VFC.CRIMSON, VFC.WHITE, 245 * fade)
+      fxStreak(emitShape, f.x - 10, f.y + 10, f.x - spread, f.y + 22, 3.6, VFC.GOLD_LIGHT, 235 * fade)
+      fxStreak(emitShape, f.x + 10, f.y + 10, f.x + spread, f.y + 22, 3.6, VFC.GOLD_LIGHT, 235 * fade)
+    } else if (f.kind === 'spring_boost') {
+      const lift = eased * 54
+      fxRing(emitShape, f.x, f.y - 4, f.radius * (0.85 + 0.75 * eased), 0.28, VFC.GALE_CYAN, 225 * fade)
+      fxWindBlade(emitShape, f.x - 14, f.y - 12 - lift * 0.65, 24, 5.2, -32, VFC.GALE_LIGHT, 235 * fade)
+      fxWindBlade(emitShape, f.x + 14, f.y - 12 - lift * 0.65, 24, 5.2, 32, VFC.GALE_LIGHT, 235 * fade)
+      fxWindBlade(emitShape, f.x, f.y - 26 - lift, 28, 5.5, 0, VFC.CYAN_WHITE, 235 * fade)
+      fxStreak(emitShape, f.x - 16, f.y, f.x - 16, f.y - 42 - lift * 0.5, 3.2, VFC.GALE_CYAN, 210 * fade)
+      fxStreak(emitShape, f.x + 16, f.y, f.x + 16, f.y - 42 - lift * 0.5, 3.2, VFC.GALE_CYAN, 210 * fade)
+    } else if (f.kind === 'respawn_beam') {
+      const beamW = 24 * (1 - p * 0.75) + 4
+      fxStreak(emitShape, f.x, f.y, f.x, f.y - 120, beamW, VFC.GALE_CYAN, 170 * fade)
+      fxStreak(emitShape, f.x, f.y, f.x, f.y - 116, beamW * 0.42, VFC.WHITE, 235 * fade)
+      fxRing(emitShape, f.x, f.y - 2, f.radius * (1.2 - 0.35 * eased), 0.3, VFC.GOLD_LIGHT, 225 * fade)
+      fxDiamond(emitShape, f.x - 18, f.y - 18 - p * 56, 8, 12, 0, VFC.GOLD_LIGHT, 225 * fade)
+      fxDiamond(emitShape, f.x + 18, f.y - 28 - p * 64, 8, 12, 0, VFC.CYAN_WHITE, 225 * fade)
     } else if (f.kind === 'vaporize_burst') {
-      fxGlow(emitShape, f.x, f.y, f.radius * 1.7, VFC.PYRO_LIGHT, 145 * fade)
+      fxGlow(emitShape, f.x, f.y, f.radius * 1.7, VFC.PYRO_LIGHT, 155 * fade)
+      fxRing(emitShape, f.x, f.y, f.radius * (1.0 + 0.9 * eased), 0.36, VFC.PYRO, 225 * fade)
       for (let vi = 0; vi < 4; vi++) {
         const ang = (vi / 4) * Math.PI * 2 + 0.45
         const dist = f.radius * (0.28 + 0.58 * eased)
@@ -905,7 +1018,8 @@ export function renderHeroProjectilesAndFieldsVfx(
     } else if (f.kind === 'swirl_burst') {
       const r = f.radius * (0.35 + 0.65 * eased)
       const subC = f.infusedElem === 'pyro' ? VFC.PYRO : VFC.HYDRO
-      fxRing(emitShape, f.x, f.y, r * 2, 0.32, VFC.GALE_LIGHT, 165 * fade)
+      fxGlow(emitShape, f.x, f.y, r * 1.35, VFC.GALE_CYAN, 115 * fade)
+      fxRing(emitShape, f.x, f.y, r * 2, 0.32, VFC.GALE_LIGHT, 185 * fade)
       for (let wi = 0; wi < 4; wi++) {
         const ang = (wi / 4) * Math.PI * 2 + p * 3.8
         fxWindBlade(
@@ -922,6 +1036,7 @@ export function renderHeroProjectilesAndFieldsVfx(
     } else if (f.kind === 'riptide_burst') {
       const sz = f.radius * 2 * (0.65 + 0.5 * eased)
       fxGlow(emitShape, f.x, f.y, sz * 0.9, VFC.HYDRO, 145 * fade)
+      fxRing(emitShape, f.x, f.y, sz * 1.1, 0.34, VFC.HYDRO_LIGHT, 215 * fade)
       fxCrossSlash(emitShape, f.x, f.y, sz, 7, p * 18, VFC.HYDRO, VFC.HYDRO_CORE, 245 * fade)
       for (let ri = 0; ri < 4; ri++) {
         const ang = (ri / 4) * Math.PI * 2 + 0.3

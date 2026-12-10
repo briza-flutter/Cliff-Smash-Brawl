@@ -546,6 +546,15 @@ export type HeroFieldKind =
   | 'swirl_burst'
   | 'clash_spark'
   | 'just_dodge_ring'
+  | 'escape_burst'
+  | 'counter_flash'
+  | 'clash_crush'
+  | 'pillar_pulse'
+  | 'shield_block'
+  | 'shield_break'
+  | 'spike_impact'
+  | 'spring_boost'
+  | 'respawn_beam'
 
 export interface HeroFieldEntity {
   kind: HeroFieldKind

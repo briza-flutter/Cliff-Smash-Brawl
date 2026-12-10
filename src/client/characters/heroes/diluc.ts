@@ -453,18 +453,15 @@ const DILUC_HOOKS: HeroCombatHooks = {
       if (rt.skillStage === 0) {
         rt.skillStage = 1
         rt.skillChainWindow = 2.4
-        ctx.floatText('逆焰之刃 · 1段', 'sp', -38)
         ctx.enterAction('e1', input)
       } else if (rt.skillStage === 1) {
         rt.skillStage = 2
         rt.skillChainWindow = 2.4
-        ctx.floatText('逆焰之刃 · 2段挑飞', 'sp', -38)
         ctx.enterAction('e2', input)
       } else {
         rt.skillStage = 0
         rt.skillChainWindow = 0
         rt.skillCd = SKILL_CD_SEC
-        ctx.floatText('逆焰之刃 · 3段重砸!', 'sp', -42)
         ctx.enterAction('e3', input)
       }
       return true
@@ -476,7 +473,6 @@ const DILUC_HOOKS: HeroCombatHooks = {
         return true
       }
       ctx.player.sp = 0
-      ctx.floatText('黎明 · 不死鸟出击！(6s火附魔)', 'sp', -44)
       ctx.enterAction('ult', input)
       return true
     }

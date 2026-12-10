@@ -452,7 +452,6 @@ const TARTAGLIA_HOOKS: HeroCombatHooks = {
       rt.stance = rt.stance === 'bow' ? 'melee' : 'bow'
       rt.comboStep = 0
       rt.comboWindow = 0
-      ctx.floatText(rt.stance === 'melee' ? '魔王武装 · 双刃' : '冬极白星 · 水弓', 'sp', -40)
       ctx.enterAction('stance_switch', input)
       return true
     }
@@ -464,11 +463,9 @@ const TARTAGLIA_HOOKS: HeroCombatHooks = {
       }
       if (rt.stance === 'melee') {
         ctx.player.sp = 0
-        ctx.floatText('极恶技 · 尽灭水光！', 'sp', -44)
         ctx.enterAction('burst_melee', input)
       } else {
         ctx.player.sp = 35
-        ctx.floatText('魔弹一闪！(返还35能量)', 'sp', -44)
         ctx.enterAction('burst_bow', input)
       }
       return true

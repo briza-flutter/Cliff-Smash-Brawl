@@ -9,7 +9,7 @@
 import { STAMINA_CONFIG, type HeroId } from '../../characters/index'
 import { CONFIG } from '../../config'
 import type { InputSnapshot, MapleWorld, PlayerState } from '../types'
-import { aabbOverlap, addFloatingText, clamp } from '../utils'
+import { aabbOverlap, addFloatingText, clamp, pushCombatVfx } from '../utils'
 import { KOTH_MATCH } from './koth_rules'
 import { KOTH_ARENA_MAP_ID, SMASH_MAIN_ISLAND, SMASH_MATCH } from './smash_rules'
 import type { SmashElementAura, SmashFighterState, SmashState } from './smash_types'
@@ -123,20 +123,10 @@ export function resolveSmashElementalReaction(
   if ((elem === 'pyro' && aura === 'hydro') || (elem === 'hydro' && aura === 'pyro')) {
     defender.elemAura = ''
     defender.elemAuraTimer = 0
-    world.heroFields.push({
-      kind: 'vaporize_burst',
-      x: cx,
-      y: cy,
-      radius: 95,
-      age: 0,
-      maxAge: 0.42,
-      ownerSlot: -1,
-      healAccum: 0
-    })
+    pushCombatVfx(world, 'vaporize_burst', cx, cy, 95, 0.42)
     world.hitstopTimer = Math.max(world.hitstopTimer, 0.095)
     world.shakeTimer = Math.max(world.shakeTimer, 0.15)
     world.shakeAmp = Math.max(world.shakeAmp, 6.0)
-    addFloatingText(world, cx, defActor.y - 34, '★ 蒸发!', 'crit')
     for (let i = 0; i < world.smash.fighters.length; i++) {
       const f = world.smash.fighters[i]
       if (f.slot === defender.slot || !isSmashOpposing(world.smash, attackerSlot, f)) continue
@@ -155,18 +145,7 @@ export function resolveSmashElementalReaction(
 
   // 2. 扩散：风 + 水/火
   if (elem === 'anemo' && (aura === 'hydro' || aura === 'pyro')) {
-    world.heroFields.push({
-      kind: 'swirl_burst',
-      x: cx,
-      y: cy,
-      radius: SMASH_MATCH.SWIRL_RADIUS,
-      age: 0,
-      maxAge: 0.42,
-      ownerSlot: -1,
-      healAccum: 0,
-      infusedElem: aura
-    })
-    addFloatingText(world, cx, defActor.y - 34, '✦ 扩散!', 'sp')
+    pushCombatVfx(world, 'swirl_burst', cx, cy, SMASH_MATCH.SWIRL_RADIUS, 0.42, aura)
     for (let i = 0; i < world.smash.fighters.length; i++) {
       const f = world.smash.fighters[i]
       if (f.slot === defender.slot || !isSmashOpposing(world.smash, attackerSlot, f)) continue
@@ -190,7 +169,7 @@ export function resolveSmashElementalReaction(
     defender.elemAura = ''
     defender.elemAuraTimer = 0
     spawnCrystalOrb(world, cx, defActor.y - 16)
-    addFloatingText(world, cx, defActor.y - 34, '◆ 元素结晶!', 'loot')
+    pushCombatVfx(world, 'shield_block', cx, cy, 48, 0.34)
     return 1
   }
 
@@ -244,7 +223,15 @@ export function applyHeavyShieldBreakIfNoelle(
       world.hitstopTimer = Math.max(world.hitstopTimer, 0.13)
       world.shakeTimer = Math.max(world.shakeTimer, 0.18)
       world.shakeAmp = Math.max(world.shakeAmp, 7.5)
-      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '✕ 重击破盾·眩晕!', 'crit')
+      pushCombatVfx(
+        world,
+        'shield_break',
+        defActor.x + defActor.w * 0.5,
+        defActor.y + defActor.h * 0.5,
+        68,
+        0.42
+      )
+      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 36, '破盾!', 'crit')
       return true
     }
     return false
@@ -269,7 +256,7 @@ export function applyNoelleAllyGuard(
     const dy = ent.y + ent.h * 0.5 - acy
     if (dx * dx + dy * dy <= r2) {
       sf.allyGuardTimer = Math.max(sf.allyGuardTimer, SMASH_MATCH.ALLY_GUARD_SEC)
-      addFloatingText(world, ent.x + ent.w * 0.5, ent.y - 34, '◆ 护心余晖!', 'sp')
+      pushCombatVfx(world, 'shield_block', ent.x + ent.w * 0.5, ent.y + ent.h * 0.5, 50, 0.36)
     }
   }
 }
@@ -333,12 +320,11 @@ export function applySmashGaleSuction(
       pr.facing = actor.facing
       if (pr.kind === 'dawn_phoenix') {
         pr.vx = actor.facing * Math.max(Math.abs(pr.vx) * 0.75, 320)
-        addFloatingText(world, acx + actor.facing * 42, afootY - 62, '✦ 风火反卷!', 'sp')
       } else {
         pr.vx = actor.facing * Math.max(Math.abs(pr.vx), 540)
         pr.vy = Math.min(pr.vy, -75)
-        addFloatingText(world, acx + actor.facing * 42, afootY - 62, '✦ 风压反射!', 'sp')
       }
+      pushCombatVfx(world, 'escape_burst', prCx, prCy, 56, 0.34)
       world.playSfx('waveCast')
     }
   }
@@ -367,17 +353,7 @@ export function tryJustDodgeOnHit(
     world.shakeAmp = Math.max(world.shakeAmp, 4.8)
     const cx = defActor.x + defActor.w * 0.5
     const cy = defActor.y + defActor.h * 0.5
-    world.heroFields.push({
-      kind: 'just_dodge_ring',
-      x: cx,
-      y: cy,
-      radius: 62,
-      age: 0,
-      maxAge: 0.36,
-      ownerSlot: -1,
-      healAccum: 0
-    })
-    addFloatingText(world, cx, defActor.y - 32, '★ 完美闪避!', 'sp')
+    pushCombatVfx(world, 'just_dodge_ring', cx, cy, 64, 0.38)
     world.playSfx('dodgeDash')
     return true
   }
@@ -418,7 +394,15 @@ export function hitKothPillarIfOverlap(
       k.pillarCapTeam = team
     }
   }
-  addFloatingText(world, k.pillarX, k.pillarY - 96, '◆ 晶柱充能!', 'sp')
+  pushCombatVfx(
+    world,
+    'pillar_pulse',
+    k.pillarX,
+    k.pillarY - 12,
+    54,
+    0.36,
+    team === 'red' ? 'pyro' : 'hydro'
+  )
   world.playSfx('hitNormal')
   return true
 }
@@ -492,18 +476,8 @@ export function applySmashComboProtectEscape(
   defActor.grounded = false
   defActor.jumpsLeft = Math.max(defActor.jumpsLeft, 1)
 
-  world.heroFields.push({
-    kind: 'just_dodge_ring',
-    x: cx,
-    y: cy,
-    radius: 72,
-    age: 0,
-    maxAge: 0.45,
-    ownerSlot: -1,
-    healAccum: 0
-  })
+  pushCombatVfx(world, 'escape_burst', cx, cy, 70, 0.42)
   world.hitstopTimer = Math.max(world.hitstopTimer, 0.065)
-  addFloatingText(world, cx, defActor.y - 36, '◆ 连击脱身!', 'sp')
   world.playSfx('doubleJump')
 }
 
@@ -567,16 +541,6 @@ export function trySmashAirRecoveryDodge(
   actor.grounded = false
   actor.jumpsLeft = Math.max(actor.jumpsLeft, 1)
 
-  world.heroFields.push({
-    kind: 'just_dodge_ring',
-    x: cx,
-    y: actor.y + actor.h * 0.5,
-    radius: 58,
-    age: 0,
-    maxAge: 0.34,
-    ownerSlot: -1,
-    healAccum: 0
-  })
-  addFloatingText(world, cx, actor.y - 34, '★ 脱离闪避!', 'sp')
+  pushCombatVfx(world, 'escape_burst', cx, actor.y + actor.h * 0.5, 62, 0.36)
   return true
 }

@@ -407,7 +407,6 @@ const JEAN_HOOKS: HeroCombatHooks = {
       }
       rt.eHoldActive = false
       ctx.player.sp = 0
-      ctx.floatText('蒲公英之风！(5.5s 阵地领域)', 'sp', -44)
       ctx.enterAction('ult', input)
       return true
     }

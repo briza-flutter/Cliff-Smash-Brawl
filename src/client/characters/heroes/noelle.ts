@@ -13,6 +13,7 @@ import {
 } from '../combat_types'
 import { renderNoelleRig } from '../rigs/noelle_rig'
 import type { HeroProto, WeaponProto } from '../types'
+import { pushCombatVfx } from '../../world/utils'
 
 const SKILL_CD_SEC = 8.5
 
@@ -354,7 +355,6 @@ const NOELLE_HOOKS: HeroCombatHooks = {
         ctx.playSfx('uiError')
         return true
       }
-      ctx.floatText('护心铠 · 黄金岩盾 4.5s', 'sp', -40)
       ctx.enterAction('skill', input)
       return true
     }
@@ -365,7 +365,6 @@ const NOELLE_HOOKS: HeroCombatHooks = {
         return true
       }
       ctx.player.sp = 0
-      ctx.floatText('大扫除时间！(6s 黄金巨剑)', 'sp', -44)
       ctx.enterAction('ult', input)
       return true
     }
@@ -381,7 +380,14 @@ const NOELLE_HOOKS: HeroCombatHooks = {
     if (rt.shieldHp <= 0) {
       rt.shieldTimer = 0
       rt.shieldHp = 0
-      ctx.floatText('✕ 岩盾击碎!', 'playerHit', -40)
+      pushCombatVfx(
+        ctx.world,
+        'shield_break',
+        ctx.player.x + ctx.player.w * 0.5,
+        ctx.player.y + ctx.player.h * 0.5,
+        64,
+        0.4
+      )
     }
     return false
   },

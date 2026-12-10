@@ -19,7 +19,7 @@ import {
   smashTriggerRiptideOnSlot
 } from './smash/smash_runtime'
 import type { DebugHitboxRect, MonsterEntity, PlayerState, WorldContext } from './types'
-import { aabbOverlap, addFloatingText, findLandingPlatform } from './utils'
+import { aabbOverlap, addFloatingText, findLandingPlatform, pushCombatVfx } from './utils'
 
 type DamageSourceKind = 'attack' | 'skill' | 'ult' | 'wave'
 
@@ -223,10 +223,8 @@ export function executeAttackHitWindow(
     let spGain = inSmash ? computeSmashHitSpGain(h.sp) : h.sp
     if (inSmash && world.smash.arenaMode === 'smash' && hitOutsideMain) {
       spGain = Math.max(1, Math.round(spGain * SMASH_MATCH.EDGE_PRESSURE_SP_MULT))
-      addFloatingText(world, pcx, player.y - 44, '✦ 悬崖压制 +50%能', 'sp')
     }
     player.sp = Math.min(player.maxSp, player.sp + spGain)
-    addFloatingText(world, pcx, player.y - 24, `+${spGain} 能量`, 'sp')
   }
 
   world.playSfx(hadCritOrWeak ? 'hitCrit' : 'hitNormal')
@@ -464,13 +462,7 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
         }
         if (nextInfuse !== '') {
           f.infusedElem = nextInfuse
-          addFloatingText(
-            world,
-            f.x,
-            f.y - 68,
-            nextInfuse === 'pyro' ? '★ 领域·火染!' : '★ 领域·水染!',
-            nextInfuse === 'pyro' ? 'crit' : 'sp'
-          )
+          pushCombatVfx(world, 'swirl_burst', f.x, f.y - 24, f.radius * 0.65, 0.38, nextInfuse)
         }
       }
       const isKoth = world.smash.arenaMode === 'koth'
@@ -510,7 +502,7 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
                 if (!isKoth) sf.knockPct = Math.min(SMASH_MATCH.MAX_KNOCK_PCT, sf.knockPct + 4)
                 sf.elemAura = 'pyro'
                 sf.elemAuraTimer = SMASH_MATCH.ELEM_AURA_SEC
-                addFloatingText(world, ex, ent.y - 16, '火灼 -18', 'playerHit')
+                addFloatingText(world, ex, ent.y - 16, '-18', 'playerHit')
               } else if (f.infusedElem === 'hydro') {
                 sf.elemAura = 'hydro'
                 sf.elemAuraTimer = SMASH_MATCH.ELEM_AURA_SEC

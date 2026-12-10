@@ -4,7 +4,7 @@
 
 import { CONFIG } from '../config'
 import type { NpcDef, PlatformDef, PortalDef } from '../maps'
-import type { FloatingTextKind, MapleWorld } from './types'
+import type { FloatingTextKind, HeroFieldKind, MapleWorld } from './types'
 import { getCameraXRange } from './zones'
 
 /** 当前脚下/身旁可触发交互的目标类型 */
@@ -222,6 +222,39 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
   return undefined
 }
 
+export function pushCombatVfx(
+  world: MapleWorld,
+  kind: HeroFieldKind,
+  x: number,
+  y: number,
+  radius: number,
+  maxAge: number,
+  infusedElem?: '' | 'pyro' | 'hydro'
+): void {
+  let transientCount = 0
+  let firstTransientIdx = -1
+  for (let i = 0; i < world.heroFields.length; i++) {
+    if (world.heroFields[i].kind !== 'dandelion_field') {
+      transientCount += 1
+      if (firstTransientIdx < 0) firstTransientIdx = i
+    }
+  }
+  if (transientCount >= 16 && firstTransientIdx >= 0) {
+    world.heroFields.splice(firstTransientIdx, 1)
+  }
+  world.heroFields.push({
+    kind,
+    x,
+    y,
+    radius,
+    age: 0,
+    maxAge,
+    ownerSlot: -1,
+    healAccum: 0,
+    infusedElem: infusedElem ?? ''
+  })
+}
+
 export function addFloatingText(
   world: MapleWorld,
   x: number,
@@ -244,12 +277,31 @@ export function addFloatingText(
       world.floatingTexts.shift()
     }
   }
+  let nx = x
+  let ny = y
+  for (let pass = 0; pass < 3; pass++) {
+    let collided = false
+    for (let i = 0; i < world.floatingTexts.length; i++) {
+      const ft = world.floatingTexts[i]
+      if (
+        ft.life > ft.maxLife - 0.35 &&
+        Math.abs(ft.x - nx) < 54 &&
+        Math.abs(ft.y - ny) < 26
+      ) {
+        collided = true
+        break
+      }
+    }
+    if (!collided) break
+    ny -= 24
+    nx += pass % 2 === 0 ? 18 : -18
+  }
   const isHighLoot = kind === 'highLoot'
   const isBurstText = kind === 'crit' || kind === 'weakCrit' || kind === 'weak'
-  const life = isHighLoot ? 1.05 : isBurstText ? 0.98 : 0.85
+  const life = isHighLoot ? 0.95 : isBurstText ? 0.82 : 0.68
   world.floatingTexts.push({
-    x,
-    y,
+    x: nx,
+    y: ny,
     vy: isHighLoot ? -42 : isBurstText ? -70 : -58,
     text,
     kind,
