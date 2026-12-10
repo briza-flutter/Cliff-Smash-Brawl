@@ -112,6 +112,7 @@ import {
   computeSmashHitSpGain,
   computeSmashKnockDelta,
   computeSmashLaunchVelocity,
+  getMatchPaceStage,
   getSmashOrbLabel,
   getSmashOrbShortVerb,
   isArenaBattleMapId,
@@ -222,6 +223,11 @@ export function createInitialSmashState(): SmashState {
     winnerTeam: '',
     koBannerText: '',
     koBannerTimer: 0,
+    paceStage: 0,
+    phaseBannerTitle: '',
+    phaseBannerSub: '',
+    phaseBannerTone: 'info',
+    phaseBannerTimer: 0,
     returnLobbyTimer: 0,
     syncAccum: 0,
     prepCountdownTimer: 0,
@@ -988,7 +994,8 @@ function broadcastSmashState(ctx: WorldContext, urgent = false): void {
     `${Math.round(k.redScore * 10)},${Math.round(k.blueScore * 10)},${k.activeZoneIdx},` +
     `${k.nextZoneIdx},${Math.round(k.zoneTimer * 100)},${k.zoneState},${k.overtime ? 1 : 0},${Math.round(k.overtimeTimer * 100)},` +
     `${k.pillarActive ? 1 : 0},${k.pillarZoneIdx},${Math.round(k.pillarProgress)},${k.pillarCapTeam},` +
-    `${Math.round(k.redBoostTimer * 10)},${Math.round(k.blueBoostTimer * 10)},${k.contestLeader}`
+    `${Math.round(k.redBoostTimer * 10)},${Math.round(k.blueBoostTimer * 10)},${k.contestLeader},` +
+    `${k.cannonActive ? 1 : 0},${k.cannonTeam},${k.cannonTargetZoneIdx},${Math.round(k.cannonTimer * 100)}`
   const eventStr = `${smash.eventKind},${Math.round(smash.eventTimer * 10)},${Math.round(smash.eventWarnTimer * 10)},${smash.leadSlot}`
 
   const timerVal = smash.phase === 'match_end' ? smash.returnLobbyTimer : smash.countdownTimer
@@ -1066,6 +1073,11 @@ function setupSmashMatch(ctx: WorldContext): void {
   smash.winnerTeam = ''
   smash.koBannerText = ''
   smash.koBannerTimer = 0
+  smash.paceStage = 0
+  smash.phaseBannerTitle = ''
+  smash.phaseBannerSub = ''
+  smash.phaseBannerTone = 'info'
+  smash.phaseBannerTimer = 0
   smash.matchTimer = isKoth ? KOTH_MATCH.DURATION_SEC : SMASH_MATCH.DURATION_SEC
   smash.countdownTimer = SMASH_MATCH.COUNTDOWN_SEC
   smash.rulesOpen = false
@@ -1304,6 +1316,13 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
     smash.hubOpen = false
     smash.rulesOpen = false
     smash.winnerTeam = ''
+    smash.koBannerText = ''
+    smash.koBannerTimer = 0
+    smash.paceStage = 0
+    smash.phaseBannerTitle = ''
+    smash.phaseBannerSub = ''
+    smash.phaseBannerTone = 'info'
+    smash.phaseBannerTimer = 0
     smash.orbs = []
     smash.springs = []
     smash.fighters = []
@@ -1365,6 +1384,13 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
     smash.lobbyTab = 'config'
     smash.rulesOpen = false
     smash.winnerTeam = ''
+    smash.koBannerText = ''
+    smash.koBannerTimer = 0
+    smash.paceStage = 0
+    smash.phaseBannerTitle = ''
+    smash.phaseBannerSub = ''
+    smash.phaseBannerTone = 'info'
+    smash.phaseBannerTimer = 0
     smash.orbs = []
     smash.springs = createDefaultSprings(smash.arenaMode)
     smash.koth = createInitialKothState()
@@ -1419,6 +1445,13 @@ export function smashOnMapLoaded(ctx: WorldContext): void {
     smash.fighters = []
     smash.lobbyMembers = []
     smash.winnerTeam = ''
+    smash.koBannerText = ''
+    smash.koBannerTimer = 0
+    smash.paceStage = 0
+    smash.phaseBannerTitle = ''
+    smash.phaseBannerSub = ''
+    smash.phaseBannerTone = 'info'
+    smash.phaseBannerTimer = 0
     smash.orbs = []
     recalcPlayerStats(world.player, world.currentMap.isSafeZone, world)
   }
@@ -2055,14 +2088,22 @@ function resolveIncomingHitOnActor(
     defActor.actionState,
     defActor.actionTime
   )
-  let delta = computeSmashKnockDelta(
-    mult * elemMult * coopMult,
-    sourceKind,
-    dmgRes.isCrit,
-    counterHit,
-    hasGale,
-    false,
-    isMultiHit
+  const paceStage = smash.phase === 'fighting' ? getMatchPaceStage(smash.matchTimer) : 0
+  const paceDmgMult = paceStage === 1 ? CONFIG.SMASH.ACCEL_MULT : paceStage === 2 ? 2.5 : 1
+  const paceKnockMult = paceStage === 2 ? 1.85 : paceStage === 1 ? 1.22 : 1
+  let delta = Math.max(
+    1,
+    Math.round(
+      computeSmashKnockDelta(
+        mult * elemMult * coopMult,
+        sourceKind,
+        dmgRes.isCrit,
+        counterHit,
+        hasGale,
+        false,
+        isMultiHit
+      ) * paceDmgMult
+    )
   )
   const nectarReduce = defender.nectarBuffTimer > 0 ? SMASH_MATCH.NECTAR_DMG_REDUCE : 1
   const totalDefReduce = nectarReduce * crystalDmgMult * allyGuardDmgMult * comboRes.dmgMult
@@ -2074,7 +2115,7 @@ function resolveIncomingHitOnActor(
   if (world.currentMap.id === SMASH_ARENA_MAP_ID && smash.phase === 'fighting') {
     const smashHpDmg = Math.max(
       1,
-      Math.round(dmgRes.dmg * (hasGale ? SMASH_MATCH.GALE_DMG_MULT : 1) * totalDefReduce)
+      Math.round(dmgRes.dmg * paceDmgMult * (hasGale ? SMASH_MATCH.GALE_DMG_MULT : 1) * totalDefReduce)
     )
     defActor.hp = Math.max(0, defActor.hp - smashHpDmg)
     if (defActor.hp <= 0) {
@@ -2084,7 +2125,10 @@ function resolveIncomingHitOnActor(
     }
   }
 
-  defender.knockPct = clamp(defender.knockPct + delta, 0, SMASH_MATCH.MAX_KNOCK_PCT)
+  defender.knockPct =
+    paceStage === 2
+      ? SMASH_MATCH.MAX_KNOCK_PCT
+      : clamp(defender.knockPct + delta, 0, SMASH_MATCH.MAX_KNOCK_PCT)
   defender.maxKnockPct = Math.max(defender.maxKnockPct, defender.knockPct)
   defender.lastAttackerSlot = attackerSlot
   defender.lastHitTime = world.worldTime
@@ -2114,6 +2158,7 @@ function resolveIncomingHitOnActor(
     crystalKnockMult *
     allyGuardKnockMult *
     windKnockMult *
+    paceKnockMult *
     (keepInVortex ? 0.25 : 1)
   const hasSuperArmor = !heavyBrokeShield && defHooks.isHurtSuperArmor?.(defActor) === true && !hpBreak
 
@@ -2897,7 +2942,8 @@ export function smashCheckHeroProjectileHit(ctx: WorldContext, pr: HeroProjectil
   if (hitAny && pr.spGain > 0 && owner !== undefined) {
     const oa = getFighterActor(world, owner)
     if (oa !== undefined) {
-      oa.sp = Math.min(oa.maxSp, oa.sp + computeSmashHitSpGain(pr.spGain))
+      const spPaceMult = getMatchPaceStage(smash.matchTimer) >= 1 ? CONFIG.SMASH.ACCEL_MULT : 1
+      oa.sp = Math.min(oa.maxSp, oa.sp + Math.round(computeSmashHitSpGain(pr.spGain) * spPaceMult))
     }
   }
   if (hitAny && isMultiTick) pr.hitTick = pr.multiHitInterval ?? 0.14
@@ -3060,7 +3106,7 @@ function triggerFighterKo(ctx: WorldContext, f: SmashFighterState): void {
 
 function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
   f.alive = true
-  f.knockPct = 0
+  f.knockPct = getMatchPaceStage(world.smash.matchTimer) === 2 ? SMASH_MATCH.MAX_KNOCK_PCT : 0
   f.lastAttackerSlot = -1
   f.lastHitTime = -100
   f.outOfCombatHealAccum = 0
@@ -3426,8 +3472,7 @@ function applyOrbPickupToFighter(ctx: WorldContext, orbIdx: number, f: SmashFigh
   }
 }
 
-function isSmashMatchFinished(smash: SmashState, checkTimer: boolean): boolean {
-  if (checkTimer && smash.matchTimer <= 0) return true
+function isSmashMatchFinished(smash: SmashState, _checkTimer: boolean): boolean {
   if (smash.matchType === 'team') {
     let redWithStocks = 0
     let blueWithStocks = 0
@@ -3530,7 +3575,10 @@ function triggerKothDeath(ctx: WorldContext, f: SmashFighterState): void {
   if (!f.alive) return
   f.alive = false
   f.deaths += 1
-  f.respawnTimer = KOTH_MATCH.RESPAWN_DELAY_SEC
+  f.respawnTimer =
+    getMatchPaceStage(smash.matchTimer) === 2
+      ? CONFIG.SMASH.SUDDEN_DEATH_KOTH_RESPAWN_SEC
+      : KOTH_MATCH.RESPAWN_DELAY_SEC
   f.galeBuffTimer = 0
   f.nectarBuffTimer = 0
   f.heldOrb = ''
@@ -3887,6 +3935,49 @@ function stepSmashWeatherAndLead(world: MapleWorld, smash: SmashState, dt: numbe
   smash.leadSlot = bestSlot
 }
 
+function syncSmashPaceStageTransition(ctx: WorldContext, isKoth: boolean, isAuth: boolean): void {
+  const { world } = ctx
+  const smash = world.smash
+  const nextStage = getMatchPaceStage(smash.matchTimer)
+  if (nextStage <= smash.paceStage) return
+  smash.paceStage = nextStage
+  if (nextStage === 1) {
+    smash.phaseBannerTitle = isKoth ? '★ 矿脉狂暴 ×1.5' : '★ 狂暴加速 ×1.5'
+    smash.phaseBannerSub = isKoth
+      ? '剩余 5:00 · 占点与伤害全面 ×1.5 · 破阵炮奖励提升!'
+      : '剩余 5:00 · 伤害、击飞与回能 ×1.5 · 加速清场!'
+    smash.phaseBannerTone = 'warn'
+    smash.phaseBannerTimer = 4.0
+    world.playSfx('stageClear')
+  } else if (nextStage === 2) {
+    smash.phaseBannerTitle = '★ 终局绝杀 · 一击必杀!'
+    smash.phaseBannerSub = isKoth
+      ? '任意命中一击即倒(复活8s) · 占点 ×3.0 · 先到100分获胜!'
+      : '全员压至 1 命 · 受击 300% · 一击出界即淘汰!'
+    smash.phaseBannerTone = 'danger'
+    smash.phaseBannerTimer = 4.5
+    world.playSfx('stageClear')
+    world.shakeTimer = Math.max(world.shakeTimer, 0.3)
+    world.shakeAmp = Math.max(world.shakeAmp, 9)
+    if (!isKoth && isAuth) {
+      for (let i = 0; i < smash.fighters.length; i++) {
+        const f = smash.fighters[i]
+        if (f.stocks > 0) {
+          f.stocks = 1
+          f.knockPct = SMASH_MATCH.MAX_KNOCK_PCT
+          const actor = getFighterActor(world, f)
+          if (f.alive && actor !== undefined) {
+            addFloatingText(world, actor.x + actor.w * 0.5, actor.y - 36, '★ 终局1命 300%!', 'crit')
+          }
+        }
+      }
+      if (smash.onlineMode && isMultiplayerActive(world)) {
+        broadcastSmashState(ctx, true)
+      }
+    }
+  }
+}
+
 /** 每帧推进悬崖击飞大乱斗（由 world.ts stepWorld 调用） */
 export function stepSmash(ctx: WorldContext, dt: number): void {
   const { world } = ctx
@@ -4033,6 +4124,9 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
   if (smash.koBannerTimer > 0) {
     smash.koBannerTimer = Math.max(0, smash.koBannerTimer - dt)
   }
+  if (smash.phaseBannerTimer > 0) {
+    smash.phaseBannerTimer = Math.max(0, smash.phaseBannerTimer - dt)
+  }
 
   for (let si = 0; si < smash.springs.length; si++) {
     const sp = smash.springs[si]
@@ -4041,6 +4135,10 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
   }
 
   const isKoth = smash.arenaMode === 'koth' && world.currentMap.id === KOTH_ARENA_MAP_ID
+  syncSmashPaceStageTransition(ctx, isKoth, isAuth)
+  if (!isAuth && isKoth) {
+    smash.koth.cannonBlastFxTimer = Math.max(0, smash.koth.cannonBlastFxTimer - dt)
+  }
 
   if (isAuth) {
     smash.orbSpawnTimer -= dt
@@ -4252,7 +4350,14 @@ export function stepSmash(ctx: WorldContext, dt: number): void {
   syncSmashProxies(ctx)
 
   if (isKoth) {
-    const kothDone = stepKothZonesAndScore(world, smash, dt, (f) => getFighterHitBox(world, f))
+    const kothDone = stepKothZonesAndScore(
+      world,
+      smash,
+      dt,
+      (f) => getFighterHitBox(world, f),
+      (f) => getFighterActor(world, f),
+      (f) => triggerKothDeath(ctx, f)
+    )
     if (kothDone) {
       finishKothMatch(ctx)
       return
@@ -4590,7 +4695,26 @@ export function handleIncomingSmashPacket(
           smash.koth.blueBoostTimer = Math.max(0, toNum(kf[13], 0) / 10)
           smash.koth.contestLeader = kf[14] === 'red' || kf[14] === 'blue' ? kf[14] : ''
         }
+        if (kf.length >= 19) {
+          const prevCannon = smash.koth.cannonActive
+          smash.koth.cannonActive = toNum(kf[15], 0) > 0
+          smash.koth.cannonTeam = kf[16] === 'red' || kf[16] === 'blue' ? kf[16] : ''
+          smash.koth.cannonTargetZoneIdx = clamp(Math.round(toNum(kf[17], 1)), 0, 2) as 0 | 1 | 2
+          smash.koth.cannonTimer = Math.max(0, toNum(kf[18], 0) / 100)
+          if (!prevCannon && smash.koth.cannonActive) {
+            const tz = KOTH_ZONES[smash.koth.cannonTargetZoneIdx]
+            smash.phaseBannerTitle = '▲ 破阵震荡炮锁定!'
+            smash.phaseBannerSub = `${smash.koth.cannonTeam === 'red' ? '红队' : '蓝队'}锁定 ${tz.label} · ${smash.koth.cannonTimer.toFixed(1)}s 后轰击清圈!`
+            smash.phaseBannerTone = 'warn'
+            smash.phaseBannerTimer = 2.0
+          } else if (prevCannon && !smash.koth.cannonActive) {
+            smash.koth.cannonBlastFxTimer = 0.6
+          }
+        }
       }
+    }
+    if (smash.phase === 'fighting') {
+      syncSmashPaceStageTransition(ctx, smash.arenaMode === 'koth', false)
     }
     if (segs.length >= 17) {
       const ef = splitParts(segs[16] ?? '', ',')

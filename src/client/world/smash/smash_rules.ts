@@ -5,7 +5,7 @@
 import { isHeroId, type HeroId } from '../../characters/index'
 import { CONFIG } from '../../config'
 import { clamp } from '../utils'
-import type { SmashOrbKind } from './smash_types'
+import type { MatchPaceStage, SmashOrbKind } from './smash_types'
 
 export const SMASH_PREP_MAP_ID = 'smash_prep'
 export const SMASH_ARENA_MAP_ID = 'smash_arena'
@@ -36,7 +36,7 @@ export const SMASH_MATCH = {
   DEFAULT_STOCKS: CONFIG.SMASH.DEFAULT_STOCKS,
   COUNTDOWN_SEC: 3.0,
   MATCH_END_RETURN_SEC: 10,
-  DURATION_SEC: 120,
+  DURATION_SEC: CONFIG.SMASH.MATCH_DURATION_SEC,
   RESPAWN_DELAY_SEC: 1.2,
   RESPAWN_INVULN_SEC: 1.8,
   RESPAWN_Y: 205,
@@ -229,6 +229,21 @@ export function getSmashKnockTier(knockPct: number): SmashKnockTier {
   return 'safe'
 }
 
+export function getMatchPaceStage(matchTimer: number): MatchPaceStage {
+  if (matchTimer <= 0) return 2
+  if (matchTimer <= CONFIG.SMASH.ACCEL_REMAIN_SEC) return 1
+  return 0
+}
+
+export function formatMatchClock(sec: number): string {
+  const total = Math.max(0, Math.ceil(sec))
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  const mStr = m < 10 ? `0${m}` : `${m}`
+  const sStr = s < 10 ? `0${s}` : `${s}`
+  return `${mStr}:${sStr}`
+}
+
 export function formatSmashStocks(stocks: number, maxStocks: number): string {
   const aliveDots = Math.max(0, Math.min(maxStocks, stocks))
   let s = ''
@@ -277,11 +292,11 @@ export interface SmashRuleSection {
 /** 玩法与击飞规则页签文本（仅使用白名单 BMP 符号） */
 export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
   {
-    title: '● 2v2 红蓝推崖规则与核心悬赏',
+    title: '● 2v2 红蓝推崖规则 · 7分钟三段节奏',
     lines: [
-      '1. 本模式采用 2v2 红蓝组队对抗：受击扣减 HP 并累积「击飞值 %」(最高300%)，跌出四向边界算 KO。',
-      '2. 血量打空触发【破防击溃】：眩晕1.2s、+40%击飞值并回满血；脱战5秒每秒回6%HP。',
-      '3. 领先队核心成员头顶带有 ★ 皇冠标记，将其击飞 KO 可为击杀方全队立刻充能 +25 能量！'
+      '1. 唯一胜利条件：清空敌方全部命数（默认 5 命）！受击累积击飞值 %，跌出四向深渊边界算 KO。',
+      '2. 7 分钟三段节奏：剩余 5:00 起伤害/击飞/回能全面 ×1.5；00:00 终局全员压为 1 命且受击 300% 一击飞出界！',
+      '3. 血量打空触发【破防击溃】：眩晕1.2s、+40%击飞值并回满血；脱战5秒每秒回6%HP；击杀 ★ 皇冠全队 +25 SP。'
     ]
   },
   {

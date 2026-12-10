@@ -558,6 +558,29 @@ function renderKothZonesAndPillar(
       )
     }
   }
+
+  // 破阵震荡炮 1.2s 预警光柱 & 爆裂冲击特效
+  if (k.cannonActive) {
+    const tz = KOTH_ZONES[k.cannonTargetZoneIdx]
+    const tzCx = tz.x + tz.w * 0.5
+    const tzBottom = tz.y + tz.h
+    const prog = clamp01(1 - k.cannonTimer / KOTH_MATCH.CANNON_TELEGRAPH_SEC)
+    const cCol = k.cannonTeam === 'blue' ? VFC.BLUE : VFC.RED
+    const warnAlpha = Math.round(70 + 135 * (0.5 + 0.5 * Math.sin(smNow * 24)))
+    emitFxBox(tzCx, tzBottom - tz.h * 0.5, tz.w, tz.h, 0, 248, 82, 82, Math.round(45 + 65 * prog))
+    emitFxBox(tzCx, tzBottom - 210, 14 + Math.round(28 * prog), 420, 0, cCol[0], cCol[1], cCol[2], warnAlpha)
+    emitFxBox(tzCx, tzBottom - 6, tz.w, 10, 0, 250, 204, 21, warnAlpha)
+    const barY = tzBottom - Math.round((1 - prog) * tz.h)
+    emitFxBox(tzCx, barY, tz.w, 4, 0, 254, 240, 138, 240)
+  } else if (k.cannonBlastFxTimer > 0) {
+    const tz = KOTH_ZONES[k.cannonTargetZoneIdx]
+    const tzCx = tz.x + tz.w * 0.5
+    const tzBottom = tz.y + tz.h
+    const ratio = clamp01(k.cannonBlastFxTimer / 0.6)
+    const blastCol = k.cannonTeam === 'blue' ? VFC.BLUE : VFC.GOLD_LIGHT
+    fxGlow(emitShape, tzCx, tzBottom - 54, 180 * (1.2 - ratio * 0.5), blastCol, Math.round(220 * ratio))
+    emitFxBox(tzCx, tzBottom - 210, Math.round(tz.w * 0.6 * ratio), 420, 0, 254, 249, 195, Math.round(230 * ratio))
+  }
 }
 
 function renderSmashWeatherWind(smash: SmashState, smNow: number, emitShape: ShapeEmit): void {

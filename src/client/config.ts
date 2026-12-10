@@ -187,6 +187,16 @@ export const CONFIG = {
     /** 悬崖推崖默认生命数 */
     DEFAULT_STOCKS: 5,
     /** 联机选图完成后备战倒计时时长（秒） */
-    ONLINE_PREP_COUNTDOWN_SEC: 15
+    ONLINE_PREP_COUNTDOWN_SEC: 15,
+    /** 单局比赛总时长（秒，推崖与抢点统一 7 分钟） */
+    MATCH_DURATION_SEC: 420,
+    /** 进入 1.5 倍加速阶段的剩余时间阈值（秒，剩余 5 分钟） */
+    ACCEL_REMAIN_SEC: 300,
+    /** 加速阶段伤害 / 击飞 / 占点 / 回能倍率 */
+    ACCEL_MULT: 1.5,
+    /** 00:00 终局一击必杀阶段抢点速率倍率 */
+    SUDDEN_DEATH_KOTH_CAP_MULT: 3.0,
+    /** 00:00 终局一击必杀阶段抢点复活时长（秒） */
+    SUDDEN_DEATH_KOTH_RESPAWN_SEC: 8.0
   }
 } as const

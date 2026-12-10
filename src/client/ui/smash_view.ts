@@ -16,7 +16,9 @@ import type { Rgba } from '../maps/types'
 import { KOTH_MATCH, KOTH_RULE_SECTIONS, KOTH_ZONES } from '../world/smash/koth_rules'
 import {
   ARENA_MAP_ROLL_SEC,
+  formatMatchClock,
   formatSmashStocks,
+  getMatchPaceStage,
   getSmashKnockTier,
   isArenaBattleMapId,
   KOTH_ARENA_MAP_ID,
@@ -142,9 +144,18 @@ interface HudFighterCard {
   readonly frame: PxFrame
   readonly nameText: PxText
   readonly pctText: PxText
+  readonly hpTrack: PxRect
+  readonly hpFill: PxRect
   readonly stockText: PxText
   readonly metaText: PxText
   visible: boolean
+}
+
+interface KothZoneSlotHandle {
+  readonly border: PxRect
+  readonly bg: PxRect
+  readonly codeText: PxText
+  readonly subText: PxText
 }
 
 interface RuleSectionHandle {
@@ -364,15 +375,40 @@ export function createSmashView(): SmashView {
     lastSig: ''
   }
 
-  // 2. 局内顶部 Smash 战况栏 + [规则]/[重开]/[大厅] 按钮 + 倒计时/KO 横幅
+  // 2. 局内顶部 Smash 战况栏 + 对称红蓝比分进度条 + A/B/C 三点状态 + 阶段大横幅
   const hudUi: {
     group?: PxGroup
     topFrame?: PxFrame
     titleText?: PxText
+    scoreGroup?: PxGroup
+    redBadgeBg?: PxRect
+    redScoreText?: PxText
+    redBarOut?: PxRect
+    redBarTrack?: PxRect
+    redBarFill?: PxRect
+    redBarHi?: PxRect
+    clockBg?: PxRect
+    clockText?: PxText
+    paceBadgeText?: PxText
+    blueBarOut?: PxRect
+    blueBarTrack?: PxRect
+    blueBarFill?: PxRect
+    blueBarHi?: PxRect
+    blueBadgeBg?: PxRect
+    blueScoreText?: PxText
+    scoreVisible: boolean
+    zoneGroup?: PxGroup
+    zoneSlots: KothZoneSlotHandle[]
+    zoneVisible: boolean
     cards: HudFighterCard[]
     btns: SmashBtnSlot[]
     koTag?: PxTag
     koVisible: boolean
+    phaseBannerGroup?: PxGroup
+    phaseBannerFrame?: PxFrame
+    phaseBannerTitle?: PxText
+    phaseBannerSub?: PxText
+    phaseBannerVisible: boolean
     cdGroup?: PxGroup
     cdFrame?: PxFrame
     cdTitle?: PxText
@@ -381,9 +417,13 @@ export function createSmashView(): SmashView {
     visible: boolean
     lastSig: string
   } = {
+    scoreVisible: false,
+    zoneSlots: [],
+    zoneVisible: false,
     cards: [],
     btns: [],
     koVisible: false,
+    phaseBannerVisible: false,
     cdVisible: false,
     visible: false,
     lastSig: ''
@@ -492,8 +532,59 @@ export function createSmashView(): SmashView {
       hudUi.group = topG
       hudUi.topFrame = pk.frame(topP, 'PxSmashHudTopFrame')
       hudUi.topFrame.setActive(true)
-      hudUi.titleText = pk.text(topP, 'PxSmashHudTitle', PX_FONT.CAPTION, 'left', 'middle')
+      hudUi.titleText = pk.text(topP, 'PxSmashHudTitle', PX_FONT.CAPTION, 'center', 'middle')
       hudUi.titleText.setActive(true)
+
+      const scG = pk.group(topP, 'PxSmashScoreRoot')
+      const scP = scG.ctrl ?? topP
+      hudUi.scoreGroup = scG
+      hudUi.redBadgeBg = pk.rect(scP, 'PxSmashRedBadge')
+      hudUi.redScoreText = pk.text(scP, 'PxSmashRedScore', PX_FONT.SUB, 'center', 'middle')
+      hudUi.redBarOut = pk.rect(scP, 'PxSmashRedBarO')
+      hudUi.redBarTrack = pk.rect(scP, 'PxSmashRedBarTr')
+      hudUi.redBarFill = pk.rect(scP, 'PxSmashRedBarF')
+      hudUi.redBarHi = pk.rect(scP, 'PxSmashRedBarH')
+      hudUi.clockBg = pk.rect(scP, 'PxSmashClockBg')
+      hudUi.clockText = pk.text(scP, 'PxSmashClockTxt', PX_FONT.HEAD, 'center', 'middle')
+      hudUi.paceBadgeText = pk.text(scP, 'PxSmashPaceBadge', PX_FONT.BADGE, 'center', 'middle')
+      hudUi.blueBarOut = pk.rect(scP, 'PxSmashBlueBarO')
+      hudUi.blueBarTrack = pk.rect(scP, 'PxSmashBlueBarTr')
+      hudUi.blueBarFill = pk.rect(scP, 'PxSmashBlueBarF')
+      hudUi.blueBarHi = pk.rect(scP, 'PxSmashBlueBarH')
+      hudUi.blueBadgeBg = pk.rect(scP, 'PxSmashBlueBadge')
+      hudUi.blueScoreText = pk.text(scP, 'PxSmashBlueScore', PX_FONT.SUB, 'center', 'middle')
+      hudUi.redBadgeBg.setActive(true)
+      hudUi.redScoreText.setActive(true)
+      hudUi.redBarOut.setActive(true)
+      hudUi.redBarTrack.setActive(true)
+      hudUi.redBarFill.setActive(true)
+      hudUi.redBarHi.setActive(true)
+      hudUi.clockBg.setActive(true)
+      hudUi.clockText.setActive(true)
+      hudUi.paceBadgeText.setActive(true)
+      hudUi.blueBarOut.setActive(true)
+      hudUi.blueBarTrack.setActive(true)
+      hudUi.blueBarFill.setActive(true)
+      hudUi.blueBarHi.setActive(true)
+      hudUi.blueBadgeBg.setActive(true)
+      hudUi.blueScoreText.setActive(true)
+      scG.setActive(false)
+
+      const zG = pk.group(topP, 'PxKothZonesRoot')
+      const zP = zG.ctrl ?? topP
+      hudUi.zoneGroup = zG
+      for (let zi = 0; zi < 3; zi++) {
+        const border = pk.rect(zP, `PxKothZoneB_${zi}`)
+        const bg = pk.rect(zP, `PxKothZoneBg_${zi}`)
+        const codeText = pk.text(zP, `PxKothZoneCd_${zi}`, PX_FONT.CAPTION, 'center', 'middle')
+        const subText = pk.text(zP, `PxKothZoneSb_${zi}`, PX_FONT.BADGE, 'center', 'middle')
+        border.setActive(true)
+        bg.setActive(true)
+        codeText.setActive(true)
+        subText.setActive(true)
+        hudUi.zoneSlots.push({ border, bg, codeText, subText })
+      }
+      zG.setActive(false)
 
       const hudBtnLabels: readonly SmashPanelAction[] = [
         { type: 'toggle_rules', open: true },
@@ -510,25 +601,31 @@ export function createSmashView(): SmashView {
           hasAction: false,
           visible: false
         }
-        slot.btn.layout(676 + i * 68, 10, 62, 26)
+        slot.btn.layout(796 + i * 64, 102, 60, 24)
         hudUi.btns.push(slot)
       }
 
       for (let i = 0; i < MAX_FIGHTERS; i++) {
         const frame = pk.frame(topP, `PxSmashCardFrame${i}`)
         const nameText = pk.text(topP, `PxSmashCardName${i}`, PX_FONT.BADGE, 'left', 'middle')
-        const pctText = pk.text(topP, `PxSmashCardPct${i}`, PX_FONT.SUB, 'right', 'middle')
+        const pctText = pk.text(topP, `PxSmashCardPct${i}`, PX_FONT.CAPTION, 'right', 'middle')
+        const hpTrack = pk.rect(topP, `PxSmashCardHpTr${i}`)
+        const hpFill = pk.rect(topP, `PxSmashCardHpF${i}`)
         const stockText = pk.text(topP, `PxSmashCardStock${i}`, PX_FONT.BADGE, 'left', 'middle')
         const metaText = pk.text(topP, `PxSmashCardMeta${i}`, PX_FONT.BADGE, 'right', 'middle')
         frame.setActive(false)
         nameText.setActive(false)
         pctText.setActive(false)
+        hpTrack.setActive(false)
+        hpFill.setActive(false)
         stockText.setActive(false)
         metaText.setActive(false)
         hudUi.cards.push({
           frame,
           nameText,
           pctText,
+          hpTrack,
+          hpFill,
           stockText,
           metaText,
           visible: false
@@ -537,6 +634,18 @@ export function createSmashView(): SmashView {
 
       hudUi.koTag = pk.tag(topP, 'PxSmashKoBanner')
       hudUi.koTag.setActive(false)
+
+      const pbG = pk.group(topP, 'PxSmashPhaseBannerRoot')
+      const pbP = pbG.ctrl ?? topP
+      hudUi.phaseBannerGroup = pbG
+      hudUi.phaseBannerFrame = pk.frame(pbP, 'PxSmashPhaseBannerFr')
+      hudUi.phaseBannerTitle = pk.text(pbP, 'PxSmashPhaseBannerTi', PX_FONT.HEAD, 'center', 'middle')
+      hudUi.phaseBannerSub = pk.text(pbP, 'PxSmashPhaseBannerSub', PX_FONT.CAPTION, 'center', 'middle')
+      hudUi.phaseBannerFrame.setActive(true)
+      hudUi.phaseBannerTitle.setActive(true)
+      hudUi.phaseBannerSub.setActive(true)
+      pbG.setActive(false)
+
       topG.setActive(false)
 
       // 局内开局倒计时框
@@ -828,7 +937,13 @@ export function createSmashView(): SmashView {
         if (!showHud) {
           hudUi.lastSig = ''
           hudUi.koVisible = false
+          hudUi.scoreVisible = false
+          hudUi.zoneVisible = false
+          hudUi.phaseBannerVisible = false
           hudUi.cdVisible = false
+          hudUi.scoreGroup?.setActive(false)
+          hudUi.zoneGroup?.setActive(false)
+          hudUi.phaseBannerGroup?.setActive(false)
           hudUi.cdGroup?.setActive(false)
         }
       }
@@ -836,13 +951,21 @@ export function createSmashView(): SmashView {
         const secLeft = inPrepHud
           ? Math.max(0, Math.ceil(smash.prepCountdownTimer))
           : Math.max(0, Math.ceil(smash.matchTimer))
+        const paceStage = inPrepHud ? 0 : getMatchPaceStage(smash.matchTimer)
         let fSig = ''
         let redStocksSum = 0
         let blueStocksSum = 0
+        let redMaxStocksSum = 0
+        let blueMaxStocksSum = 0
         for (let i = 0; i < smash.fighters.length; i++) {
           const f = smash.fighters[i]
-          if (f.team === 'red') redStocksSum += f.stocks
-          else if (f.team === 'blue') blueStocksSum += f.stocks
+          if (f.team === 'red') {
+            redStocksSum += f.stocks
+            redMaxStocksSum += f.maxStocks
+          } else if (f.team === 'blue') {
+            blueStocksSum += f.stocks
+            blueMaxStocksSum += f.maxStocks
+          }
           const fa = f.isPlayer ? world.player : f.actor
           const hpP = fa !== undefined && fa.maxHp > 0 ? Math.round((fa.hp / fa.maxHp) * 100) : 0
           fSig += `${f.slot}:${f.team}:${f.heroId}:${f.stocks}:${Math.round(f.knockPct)}:${f.kos}:${f.kills}:${Math.round(f.capPoints)}:${hpP}:${f.alive ? 1 : 0}:${Math.ceil(f.respawnTimer)}:${f.galeBuffTimer > 0 ? 1 : 0};`
@@ -853,24 +976,42 @@ export function createSmashView(): SmashView {
         const kZoneSec = Math.max(0, Math.ceil(k.zoneTimer))
         const evSec = Math.max(0, Math.ceil(smash.eventTimer))
         const evWarnSec = Math.max(0, Math.ceil(smash.eventWarnTimer))
-        const kRedBoostSec = Math.max(0, Math.ceil(k.redBoostTimer))
-        const kBlueBoostSec = Math.max(0, Math.ceil(k.blueBoostTimer))
+        const cannonSec = Math.max(0, Math.ceil(k.cannonTimer * 10))
+        const phaseBannerActive =
+          !inPrepHud &&
+          smash.phase === 'fighting' &&
+          smash.phaseBannerTimer > 0 &&
+          smash.phaseBannerTitle !== ''
         const koActive =
-          (smash.koBannerTimer > 0 && smash.koBannerText !== '') ||
-          (inKothMap && smash.phase === 'fighting') ||
-          (!inKothMap && smash.phase === 'fighting' && (smash.eventTimer > 0 || smash.eventWarnTimer > 0))
+          !inPrepHud &&
+          ((smash.koBannerTimer > 0 && smash.koBannerText !== '') ||
+            (inKothMap && k.cannonActive) ||
+            (!inKothMap && smash.phase === 'fighting' && (smash.eventTimer > 0 || smash.eventWarnTimer > 0)))
         const cdActive = inArena && smash.phase === 'countdown'
         const cdNum = Math.max(1, Math.ceil(smash.countdownTimer))
         const hSig =
           `${t.id}|${inPrepHud ? 'prep' : smash.phase}|${inKothMap ? 'koth' : 'smash'}|${smash.selectedMapId}|${smash.onlineMode ? 1 : 0}|` +
-          `${smash.matchType}|${secLeft}|${cdNum}|${canControl ? 1 : 0}|${world.player.heroId}|` +
-          `${kRed}:${kBlue}:${k.activeZoneIdx}:${k.nextZoneIdx}:${kZoneSec}:${k.zoneState}:${k.overtime ? 1 : 0}|` +
-          `${k.pillarActive ? 1 : 0}:${k.pillarZoneIdx}:${kRedBoostSec}:${kBlueBoostSec}:${k.contestLeader}|` +
+          `${smash.matchType}|${secLeft}|${paceStage}|${cdNum}|${canControl ? 1 : 0}|${world.player.heroId}|` +
+          `${kRed}:${kBlue}:${k.activeZoneIdx}:${k.nextZoneIdx}:${kZoneSec}:${k.zoneState}|` +
+          `${k.pillarActive ? 1 : 0}:${k.pillarZoneIdx}:${k.cannonActive ? 1 : 0}:${k.cannonTeam}:${k.cannonTargetZoneIdx}:${cannonSec}|` +
           `${smash.eventKind}:${evSec}:${evWarnSec}:${smash.leadSlot}|` +
+          `${phaseBannerActive ? `${smash.phaseBannerTone}:${smash.phaseBannerTitle}:${smash.phaseBannerSub}` : ''}|` +
           `${koActive ? smash.koBannerText : ''}|${fSig}`
 
         if (hSig !== hudUi.lastSig) {
           hudUi.lastSig = hSig
+          const showScoreHud = !inPrepHud
+          if (showScoreHud !== hudUi.scoreVisible) {
+            hudUi.scoreVisible = showScoreHud
+            hudUi.scoreGroup?.setActive(showScoreHud)
+            hudUi.titleText?.setActive(!showScoreHud)
+          }
+          const showZones = showScoreHud && inKothMap
+          if (showZones !== hudUi.zoneVisible) {
+            hudUi.zoneVisible = showZones
+            hudUi.zoneGroup?.setActive(showZones)
+          }
+
           if (inPrepHud) {
             hudUi.topFrame?.set(430, 6, 420, 34, t, t.header, t.headerShade)
             if (hudUi.titleText) {
@@ -889,21 +1030,175 @@ export function createSmashView(): SmashView {
             setBtnSlot(hudUi.btns[1], t, false, 'secondary', '', { type: 'close_hub' })
             setBtnSlot(hudUi.btns[2], t, false, 'secondary', '', { type: 'close_hub' })
           } else {
-            hudUi.topFrame?.set(390, 6, 500, 34, t, t.header, t.headerShade)
-            if (hudUi.titleText) {
-              hudUi.titleText.setRect(404, 8, 265, 30)
-              hudUi.titleText.setText(
+            // 1. 对称红蓝顶部计分板 + 中央 MM:SS 大时钟与阶段标记
+            hudUi.topFrame?.set(290, 6, 700, 44, t, t.header, t.headerShade)
+            const redVal = inKothMap ? kRed : redStocksSum
+            const blueVal = inKothMap ? kBlue : blueStocksSum
+            const redMax = inKothMap ? KOTH_MATCH.TARGET_SCORE : Math.max(1, redMaxStocksSum)
+            const blueMax = inKothMap ? KOTH_MATCH.TARGET_SCORE : Math.max(1, blueMaxStocksSum)
+            const redRatio = Math.max(0, Math.min(1, redVal / redMax))
+            const blueRatio = Math.max(0, Math.min(1, blueVal / blueMax))
+            const U = PX_U
+
+            hudUi.redBadgeBg?.set(296, 10, 82, 36, TEAM_RED_FILL)
+            if (hudUi.redScoreText) {
+              hudUi.redScoreText.setRect(296, 10, 82, 36)
+              hudUi.redScoreText.setText(inKothMap ? `红 ${redVal}` : `红 ${redVal}命`)
+              hudUi.redScoreText.setColor(PX_WHITE)
+              hudUi.redScoreText.setOutline(PX_TEXT_SHADOW)
+            }
+            const barW = 174
+            const barH = 24
+            const redInnerW = barW - 2 * U
+            const redFw = Math.floor(redInnerW * redRatio)
+            hudUi.redBarOut?.set(382, 16, barW, barH, t.outline)
+            hudUi.redBarTrack?.set(382 + U, 16 + U, redInnerW, barH - 2 * U, t.fillShade)
+            hudUi.redBarFill?.set(382 + U, 16 + U, redFw, barH - 2 * U, TEAM_RED_FILL)
+            hudUi.redBarHi?.set(382 + U, 16 + U, redFw, U, [252, 165, 165, 255])
+
+            const clockCol: Rgba =
+              paceStage === 2
+                ? [110, 22, 26, 245]
+                : paceStage === 1
+                  ? [96, 62, 18, 245]
+                  : [20, 28, 44, 245]
+            hudUi.clockBg?.set(562, 8, 156, 40, clockCol)
+            if (hudUi.clockText) {
+              hudUi.clockText.setRect(564, 7, 152, 24)
+              hudUi.clockText.setText(
+                smash.phase === 'countdown'
+                  ? `准备 ${cdNum}s`
+                  : paceStage === 2
+                    ? '00:00'
+                    : formatMatchClock(secLeft)
+              )
+              hudUi.clockText.setColor(
+                paceStage === 2 ? KNOCK_COLOR_LETHAL : paceStage === 1 ? KNOCK_COLOR_WARN : PX_WHITE
+              )
+              hudUi.clockText.setOutline(PX_TEXT_SHADOW)
+            }
+            if (hudUi.paceBadgeText) {
+              hudUi.paceBadgeText.setRect(564, 30, 152, 16)
+              hudUi.paceBadgeText.setText(
                 smash.phase === 'countdown'
                   ? inKothMap
-                    ? `◈ 矿脉抢点 2v2 · ${cdNum}s`
-                    : `★ 悬崖推崖 2v2 · 准备 ${cdNum}s`
-                  : inKothMap
-                    ? `红 ${kRed} : ${kBlue} 蓝 · ${k.overtime ? '加时' : `${secLeft}s`}`
-                    : `红 ${redStocksSum} : ${blueStocksSum} 蓝 · 剩余 ${secLeft}s`
+                    ? '矿脉抢点 2v2'
+                    : '悬崖推崖 2v2'
+                  : paceStage === 2
+                    ? '★ 终局一击必杀'
+                    : paceStage === 1
+                      ? '▲ ×1.5 狂暴加速'
+                      : inKothMap
+                        ? '先达 100 分胜'
+                        : '清空敌命获胜'
               )
-              hudUi.titleText.setColor(t.title)
-              hudUi.titleText.setOutline(t.titleOutline)
+              hudUi.paceBadgeText.setColor(
+                paceStage === 2
+                  ? KNOCK_COLOR_LETHAL
+                  : paceStage === 1
+                    ? KNOCK_COLOR_WARN
+                    : CYAN_SOFT
+              )
+              hudUi.paceBadgeText.setOutline(PX_TEXT_SHADOW)
             }
+
+            const blueInnerW = barW - 2 * U
+            const blueFw = Math.floor(blueInnerW * blueRatio)
+            const blueFx = 724 + U + (blueInnerW - blueFw)
+            hudUi.blueBarOut?.set(724, 16, barW, barH, t.outline)
+            hudUi.blueBarTrack?.set(724 + U, 16 + U, blueInnerW, barH - 2 * U, t.fillShade)
+            hudUi.blueBarFill?.set(blueFx, 16 + U, blueFw, barH - 2 * U, TEAM_BLUE_FILL)
+            hudUi.blueBarHi?.set(blueFx, 16 + U, blueFw, U, [147, 197, 253, 255])
+
+            hudUi.blueBadgeBg?.set(902, 10, 82, 36, TEAM_BLUE_FILL)
+            if (hudUi.blueScoreText) {
+              hudUi.blueScoreText.setRect(902, 10, 82, 36)
+              hudUi.blueScoreText.setText(inKothMap ? `${blueVal} 蓝` : `${blueVal}命 蓝`)
+              hudUi.blueScoreText.setColor(PX_WHITE)
+              hudUi.blueScoreText.setOutline(PX_TEXT_SHADOW)
+            }
+
+            // 2. 矿脉抢点正中 [A][B][C] 三点图标槽
+            if (showZones) {
+              for (let zi = 0; zi < 3; zi++) {
+                const zs = hudUi.zoneSlots[zi]
+                const zDef = KOTH_ZONES[zi]
+                const zx = 562 + zi * 54
+                const zy = 54
+                const isAct = k.activeZoneIdx === zi
+                const isNext = !isAct && k.nextZoneIdx === zi && kZoneSec <= KOTH_MATCH.ZONE_PREVIEW_SEC
+                const isPillar = k.pillarActive && k.pillarZoneIdx === zi
+                const isCannonTarget = k.cannonActive && k.cannonTargetZoneIdx === zi
+                const bCol: Rgba = isCannonTarget
+                  ? KNOCK_COLOR_LETHAL
+                  : isAct
+                    ? k.zoneState === 'contested'
+                      ? KNOCK_COLOR_WARN
+                      : k.zoneState === 'red'
+                        ? [252, 165, 165, 255]
+                        : k.zoneState === 'blue'
+                          ? [147, 197, 253, 255]
+                          : KNOCK_COLOR_WARN
+                    : isPillar
+                      ? [192, 132, 252, 255]
+                      : isNext
+                        ? CYAN_SOFT
+                        : t.outline
+                const fillCol: Rgba = isAct
+                  ? k.zoneState === 'red'
+                    ? TEAM_RED_FILL
+                    : k.zoneState === 'blue'
+                      ? TEAM_BLUE_FILL
+                      : k.zoneState === 'contested'
+                        ? [154, 96, 18, 245]
+                        : [48, 56, 76, 245]
+                  : isPillar
+                    ? [72, 36, 108, 240]
+                    : t.headerShade
+                zs.border.set(zx, zy, 50, 44, bCol)
+                zs.bg.set(zx + 2, zy + 2, 46, 40, fillCol)
+                zs.codeText.setRect(zx + 2, zy + 4, 46, 20)
+                zs.codeText.setText(
+                  isAct
+                    ? `★${zDef.code}`
+                    : isPillar
+                      ? `◆${zDef.code}`
+                      : isNext
+                        ? `→${zDef.code}`
+                        : zDef.code
+                )
+                zs.codeText.setColor(isAct || isPillar || isNext ? PX_WHITE : t.sub)
+                zs.codeText.setOutline(PX_TEXT_SHADOW)
+                zs.subText.setRect(zx + 2, zy + 24, 46, 16)
+                zs.subText.setText(
+                  isCannonTarget
+                    ? '炮锁!'
+                    : isAct
+                      ? k.zoneState === 'contested'
+                        ? `争${kZoneSec}`
+                        : `${kZoneSec}s`
+                      : isPillar
+                        ? '破阵炮'
+                        : isNext
+                          ? '即将'
+                          : '休眠'
+                )
+                zs.subText.setColor(
+                  isCannonTarget
+                    ? KNOCK_COLOR_LETHAL
+                    : isAct
+                      ? KNOCK_COLOR_WARN
+                      : isPillar
+                        ? [233, 213, 255, 255]
+                        : isNext
+                          ? CYAN_SOFT
+                          : t.sub
+                )
+                zs.subText.setOutline(PX_TEXT_SHADOW)
+              }
+            }
+
+            // 3. 右侧紧凑功能按钮（不与计分板/小地图重叠）
             setBtnSlot(hudUi.btns[0], t, true, 'gold', '规则', { type: 'toggle_rules', open: true })
             setBtnSlot(hudUi.btns[1], t, canControl && !smash.onlineMode, 'secondary', '重开', {
               type: 'restart_match'
@@ -913,28 +1208,54 @@ export function createSmashView(): SmashView {
             })
           }
 
-          const count = Math.min(MAX_FIGHTERS, smash.fighters.length)
-          const cardW = 160
-          const gap = 8
-          const totalW = count * cardW + Math.max(0, count - 1) * gap
-          const startX = Math.round(640 - totalW * 0.5)
-          const cardY = 44
+          // 4. 阵营左右分列角色状态卡（左红右蓝，含实心血条）
+          const orderedFighters: typeof smash.fighters = []
+          if (inPrepHud) {
+            for (let i = 0; i < smash.fighters.length; i++) orderedFighters.push(smash.fighters[i])
+          } else {
+            const redList: typeof smash.fighters = []
+            const blueList: typeof smash.fighters = []
+            for (let i = 0; i < smash.fighters.length; i++) {
+              const f = smash.fighters[i]
+              if (f.team === 'blue') blueList.push(f)
+              else redList.push(f)
+            }
+            for (let i = 0; i < redList.length && i < 2; i++) orderedFighters.push(redList[i])
+            for (let i = 0; i < blueList.length && i < 2; i++) orderedFighters.push(blueList[i])
+          }
+
+          const count = Math.min(MAX_FIGHTERS, orderedFighters.length)
+          const prepW = 152
+          const prepGap = 8
+          const prepStartX = Math.round(640 - (count * prepW + Math.max(0, count - 1) * prepGap) * 0.5)
 
           for (let i = 0; i < MAX_FIGHTERS; i++) {
             const c = hudUi.cards[i]
             if (i < count) {
-              const f = smash.fighters[i]
+              const f = orderedFighters[i]
               if (!c.visible) {
                 c.visible = true
                 c.frame.setActive(true)
                 c.nameText.setActive(true)
                 c.pctText.setActive(true)
+                c.hpTrack.setActive(true)
+                c.hpFill.setActive(true)
                 c.stockText.setActive(true)
                 c.metaText.setActive(true)
               }
-              const cx = startX + i * (cardW + gap)
+              const cx = inPrepHud
+                ? prepStartX + i * (prepW + prepGap)
+                : inKothMap
+                  ? i < 2
+                    ? 290 + i * 134
+                    : 726 + (i - 2) * 134
+                  : i < 2
+                    ? 304 + i * 152
+                    : 676 + (i - 2) * 152
+              const cardY = inPrepHud ? 46 : 54
+              const cardW = inPrepHud ? prepW : inKothMap ? 130 : 148
               const bg =
-                f.stocks <= 0
+                (!inKothMap && f.stocks <= 0) || (inKothMap && !f.alive)
                   ? CARD_BG_DEAD
                   : smash.matchType === 'team'
                     ? f.team === 'red'
@@ -943,28 +1264,23 @@ export function createSmashView(): SmashView {
                     : f.isPlayer
                       ? CARD_BG_PLAYER
                       : CARD_BG_AI
-              c.frame.set(cx, cardY, cardW, 52, t, bg, bg)
+              c.frame.set(cx, cardY, cardW, 44, t, bg, bg)
 
-              c.nameText.setRect(cx + 8, cardY + 5, 92, 22)
-              const teamMark =
-                smash.matchType === 'team' ? (f.team === 'red' ? '[红]' : '[蓝]') : ''
-              c.nameText.setText(
-                teamMark !== ''
-                  ? `${teamMark}${truncateDisplayName(f.name, 5)}`
-                  : truncateDisplayName(f.name, 7)
-              )
+              c.nameText.setRect(cx + 7, cardY + 3, cardW - 58, 18)
+              c.nameText.setText(truncateDisplayName(f.name, inKothMap ? 5 : 6))
               c.nameText.setColor(f.isPlayer ? CYAN_SOFT : t.text)
               c.nameText.setOutline(ol)
 
               const pctVal = Math.round(f.knockPct)
               const fa = f.isPlayer ? world.player : f.actor
-              const hpPct =
-                fa !== undefined && fa.maxHp > 0 ? Math.round((fa.hp / fa.maxHp) * 100) : 0
-              c.pctText.setRect(cx + 98, cardY + 3, 54, 24)
+              const hpRatio =
+                fa !== undefined && fa.maxHp > 0 ? Math.max(0, Math.min(1, fa.hp / fa.maxHp)) : 0
+              const hpPct = Math.round(hpRatio * 100)
+              c.pctText.setRect(cx + cardW - 52, cardY + 3, 45, 18)
               if (inKothMap) {
                 c.pctText.setText(f.alive ? `${hpPct}%` : `${Math.ceil(f.respawnTimer)}s`)
                 c.pctText.setColor(
-                  !f.alive ? t.sub : hpPct <= 30 ? KNOCK_COLOR_LETHAL : STATUS_COLOR.success
+                  !f.alive ? KNOCK_COLOR_WARN : hpPct <= 30 ? KNOCK_COLOR_LETHAL : STATUS_COLOR.success
                 )
               } else {
                 c.pctText.setText(f.stocks > 0 ? `${pctVal}%` : '淘汰')
@@ -972,31 +1288,48 @@ export function createSmashView(): SmashView {
               }
               c.pctText.setOutline(PX_TEXT_SHADOW)
 
-              c.stockText.setRect(cx + 8, cardY + 28, 78, 20)
+              const hpBarW = cardW - 14
+              const hpFillW = f.alive ? Math.max(0, Math.round(hpBarW * hpRatio)) : 0
+              const hpCol: Rgba =
+                hpPct <= 25
+                  ? KNOCK_COLOR_LETHAL
+                  : hpPct <= 55
+                    ? KNOCK_COLOR_WARN
+                    : f.team === 'blue'
+                      ? [74, 178, 255, 255]
+                      : [82, 224, 138, 255]
+              c.hpTrack.set(cx + 7, cardY + 22, hpBarW, 4, [16, 20, 30, 225])
+              c.hpFill.set(cx + 7, cardY + 22, hpFillW, 4, hpCol)
+
+              c.stockText.setRect(cx + 7, cardY + 27, 74, 15)
               c.stockText.setText(
                 inPrepHud
                   ? '热身对打'
                   : inKothMap
-                    ? `击倒:${f.kills}`
+                    ? f.alive
+                      ? `击倒:${f.kills}`
+                      : '复活中'
                     : formatSmashStocks(f.stocks, f.maxStocks)
               )
               c.stockText.setColor(
                 inPrepHud
                   ? STATUS_COLOR.info
                   : inKothMap
-                    ? t.text
+                    ? f.alive
+                      ? t.text
+                      : KNOCK_COLOR_WARN
                     : f.stocks > 0
                       ? STATUS_COLOR.warn
                       : t.sub
               )
               c.stockText.setOutline(ol)
 
-              c.metaText.setRect(cx + 84, cardY + 28, 68, 20)
+              c.metaText.setRect(cx + cardW - 66, cardY + 27, 59, 15)
               c.metaText.setText(
                 inPrepHud
-                  ? truncateDisplayName(getHeroProto(f.heroId).name, 5)
+                  ? truncateDisplayName(getHeroProto(f.heroId).name, 4)
                   : inKothMap
-                    ? `占点:${Math.round(f.capPoints)}`
+                    ? `占:${Math.round(f.capPoints)}`
                     : f.galeBuffTimer > 0
                       ? `★KO:${f.kos}`
                       : `KO:${f.kos}`
@@ -1008,6 +1341,8 @@ export function createSmashView(): SmashView {
               c.frame.setActive(false)
               c.nameText.setActive(false)
               c.pctText.setActive(false)
+              c.hpTrack.setActive(false)
+              c.hpFill.setActive(false)
               c.stockText.setActive(false)
               c.metaText.setActive(false)
             }
@@ -1018,22 +1353,6 @@ export function createSmashView(): SmashView {
             hudUi.koTag?.setActive(koActive)
           }
           if (koActive) {
-            const az = KOTH_ZONES[k.activeZoneIdx]
-            const nz = KOTH_ZONES[k.nextZoneIdx]
-            const pz = KOTH_ZONES[k.pillarZoneIdx]
-            const kothSuffix = k.pillarActive
-              ? ` · ◆${pz.code}点刷晶柱`
-              : kRedBoostSec > 0
-                ? ` · ★红增幅${kRedBoostSec}s`
-                : kBlueBoostSec > 0
-                  ? ` · ★蓝增幅${kBlueBoostSec}s`
-                  : ''
-            const contestedTxt =
-              k.contestLeader === 'red'
-                ? '争夺中(红压制)'
-                : k.contestLeader === 'blue'
-                  ? '争夺中(蓝压制)'
-                  : '争夺中!'
             const smashEventMsg =
               smash.eventWarnTimer > 0
                 ? `★ 气象预警 ${evWarnSec}s...`
@@ -1042,45 +1361,66 @@ export function createSmashView(): SmashView {
                   : smash.eventKind === 'wind_left'
                     ? `★ 强东风 ${evSec}s · 向左击飞×1.3`
                     : ''
+            const cannonMsg = k.cannonActive
+              ? `▲ ${k.cannonTeam === 'red' ? '红队' : '蓝队'}破阵炮锁定 ${KOTH_ZONES[k.cannonTargetZoneIdx].label} (${k.cannonTimer.toFixed(1)}s)`
+              : ''
             const bannerMsg =
               smash.koBannerTimer > 0 && smash.koBannerText !== ''
                 ? smash.koBannerText
-                : !inKothMap
-                  ? smashEventMsg
-                  : kZoneSec <= KOTH_MATCH.ZONE_PREVIEW_SEC
-                    ? `◈ ${az.label} (${kZoneSec}s) · 即将切换 → ${nz.label}${kothSuffix}`
-                    : `◈ ${az.label} (${kZoneSec}s) · ${
-                        k.zoneState === 'red'
-                          ? '红队占领'
-                          : k.zoneState === 'blue'
-                            ? '蓝队占领'
-                            : k.zoneState === 'contested'
-                              ? contestedTxt
-                              : '无人占领'
-                      }${kothSuffix}`
+                : inKothMap
+                  ? cannonMsg
+                  : smashEventMsg
             const bannerBg =
               smash.koBannerTimer > 0 && smash.koBannerText !== ''
                 ? STATUS_COLOR.danger
-                : !inKothMap
-                  ? STATUS_COLOR.info
-                  : k.zoneState === 'red'
-                    ? TEAM_RED_FILL
-                    : k.zoneState === 'blue'
-                      ? TEAM_BLUE_FILL
-                      : k.zoneState === 'contested'
-                        ? STATUS_COLOR.warn
-                        : t.headerShade
+                : inKothMap
+                  ? STATUS_COLOR.warn
+                  : STATUS_COLOR.info
             hudUi.koTag?.set(
-              430,
-              100,
-              420,
-              26,
+              380,
+              102,
+              404,
+              24,
               bannerMsg,
               bannerBg,
               PX_WHITE,
               t.outline,
               PX_FONT.CAPTION
             )
+          }
+
+          if (phaseBannerActive !== hudUi.phaseBannerVisible) {
+            hudUi.phaseBannerVisible = phaseBannerActive
+            hudUi.phaseBannerGroup?.setActive(phaseBannerActive)
+          }
+          if (phaseBannerActive) {
+            const pbFill: Rgba =
+              smash.phaseBannerTone === 'danger'
+                ? [116, 22, 26, 240]
+                : smash.phaseBannerTone === 'warn'
+                  ? [102, 62, 16, 240]
+                  : t.header
+            const pbShade: Rgba =
+              smash.phaseBannerTone === 'danger'
+                ? [72, 14, 18, 240]
+                : smash.phaseBannerTone === 'warn'
+                  ? [64, 38, 12, 240]
+                  : t.headerShade
+            hudUi.phaseBannerFrame?.set(390, 134, 500, 62, t, pbFill, pbShade)
+            if (hudUi.phaseBannerTitle) {
+              hudUi.phaseBannerTitle.setRect(404, 140, 472, 28)
+              hudUi.phaseBannerTitle.setText(smash.phaseBannerTitle)
+              hudUi.phaseBannerTitle.setColor(
+                smash.phaseBannerTone === 'danger' ? KNOCK_COLOR_LETHAL : KNOCK_COLOR_WARN
+              )
+              hudUi.phaseBannerTitle.setOutline(PX_TEXT_SHADOW)
+            }
+            if (hudUi.phaseBannerSub) {
+              hudUi.phaseBannerSub.setRect(404, 169, 472, 22)
+              hudUi.phaseBannerSub.setText(smash.phaseBannerSub)
+              hudUi.phaseBannerSub.setColor(PX_WHITE)
+              hudUi.phaseBannerSub.setOutline(PX_TEXT_SHADOW)
+            }
           }
 
           if (cdActive !== hudUi.cdVisible) {

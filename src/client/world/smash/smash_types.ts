@@ -25,6 +25,8 @@ export type SmashTeam = 'red' | 'blue' | 'ffa'
 
 export type KothZoneOwner = 'idle' | 'red' | 'blue' | 'contested'
 
+export type MatchPaceStage = 0 | 1 | 2
+
 export type SmashLobbyMember = ArenaLobbyMemberBase
 
 export type SmashPanelAction =
@@ -152,6 +154,11 @@ export interface KothMatchState {
   redBoostTimer: number
   blueBoostTimer: number
   contestLeader: '' | 'red' | 'blue'
+  cannonActive: boolean
+  cannonTeam: '' | 'red' | 'blue'
+  cannonTargetZoneIdx: 0 | 1 | 2
+  cannonTimer: number
+  cannonBlastFxTimer: number
 }
 
 export interface SmashState {
@@ -192,6 +199,11 @@ export interface SmashState {
   winnerTeam: 'red' | 'blue' | ''
   koBannerText: string
   koBannerTimer: number
+  paceStage: MatchPaceStage
+  phaseBannerTitle: string
+  phaseBannerSub: string
+  phaseBannerTone: 'info' | 'warn' | 'danger'
+  phaseBannerTimer: number
   returnLobbyTimer: number
   syncAccum: number
   prepCountdownTimer: number
