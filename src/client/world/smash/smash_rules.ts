@@ -75,9 +75,9 @@ export const SMASH_MATCH = {
   GALE_ACTIVATE_SP_GAIN: 12,
   INITIAL_SP: 0,
   HIT_SP_MULT: 0.55,
-  OUT_OF_COMBAT_HEAL_DELAY_SEC: 5.0,
-  OUT_OF_COMBAT_HEAL_RATIO_PER_SEC: 0.06,
-  OUT_OF_COMBAT_HEAL_TICK_SEC: 1.0,
+  OUT_OF_COMBAT_HEAL_DELAY_SEC: CONFIG.SMASH.OUT_OF_COMBAT_HEAL_DELAY_SEC,
+  OUT_OF_COMBAT_HEAL_RATIO_PER_SEC: CONFIG.SMASH.OUT_OF_COMBAT_HEAL_RATIO_PER_SEC,
+  OUT_OF_COMBAT_HEAL_TICK_SEC: CONFIG.SMASH.OUT_OF_COMBAT_HEAL_TICK_SEC,
   GUARD_MAX_STAMINA: 100,
   GUARD_REGEN_PER_SEC: 24,
   GUARD_REGEN_DELAY_SEC: 1.1,
@@ -120,7 +120,7 @@ export const SMASH_MATCH = {
   WEATHER_WIND_KNOCK_MULT: 1.3,
   LEAD_KO_TEAM_SP: 25,
   COMBO_RESET_SEC: 1.35,
-  COMBO_PROTECT_HITS: 5,
+  COMBO_PROTECT_HITS: 4,
   COMBO_PROTECT_INVULN_SEC: 0.95,
   AIR_RECOVER_MIN_HURT_SEC: 0.16,
   AIR_RECOVER_CD_SEC: 3.5,
@@ -296,7 +296,7 @@ export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
     lines: [
       '1. 唯一胜利条件：清空敌方全部命数（默认 5 命）！受击累积击飞值 %，跌出四向深渊边界算 KO。',
       '2. 7 分钟三段节奏：剩余 5:00 起伤害/击飞/回能全面 ×1.5；00:00 终局全员压为 1 命且受击 300% 一击飞出界！',
-      '3. 血量打空触发【破防击溃】：眩晕1.2s、+40%击飞值并回满血；脱战5秒每秒回6%HP；击杀 ★ 皇冠全队 +25 SP。'
+      '3. 血量打空触发【破防击溃】：眩晕1.2s、+40%击飞值并回满血；脱战3秒每秒回16%HP；击杀 ★ 皇冠全队 +25 SP。'
     ]
   },
   {
@@ -304,7 +304,7 @@ export const SMASH_RULE_SECTIONS: readonly SmashRuleSection[] = [
     lines: [
       '· 极限闪避：受击前 0.18s 内闪避返 22 体力、重置冷却，下一次攻击变为 1.3 倍暴击反击！',
       '· 拼刀震开与下砸：同级近战互击震退弹开并各回 10 能量/15 体力(震退后段可用闪避/E 取消抢招)，重招直接压穿轻招；空中按「下 + 普攻」发动陨击重砸。',
-      '· 脱离闪避与保护：浮空或连受 2 击按闪避可立即脱离受击(CD 3.5s)；连受 5 击强制触发 0.95s 金身保护！'
+      '· 脱离闪避与保护：浮空或连受 2 击按闪避可立即脱离受击(CD 3.5s)；连受 4 击强制触发 0.95s 金身保护！'
     ]
   },
   {

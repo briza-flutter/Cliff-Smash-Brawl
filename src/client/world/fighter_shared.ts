@@ -346,7 +346,7 @@ export function computeHitWindowRect(
   rangeMult = 1
 ): DebugHitboxRect {
   const pcx = player.x + player.w * 0.5
-  const hw = Math.round(h.rangeW * rangeMult)
+  const hw = Math.round(h.rangeW * rangeMult * CONFIG.COMBAT.PVP_MELEE_RANGE_SCALE)
   const hh = h.rangeH
   const hx =
     h.offsetX !== undefined

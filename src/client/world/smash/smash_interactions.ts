@@ -7,6 +7,7 @@
  */
 
 import { STAMINA_CONFIG, type HeroId } from '../../characters/index'
+import { CONFIG } from '../../config'
 import type { InputSnapshot, MapleWorld, PlayerState } from '../types'
 import { aabbOverlap, addFloatingText, clamp } from '../utils'
 import { KOTH_MATCH } from './koth_rules'
@@ -132,6 +133,9 @@ export function resolveSmashElementalReaction(
       ownerSlot: -1,
       healAccum: 0
     })
+    world.hitstopTimer = Math.max(world.hitstopTimer, 0.095)
+    world.shakeTimer = Math.max(world.shakeTimer, 0.15)
+    world.shakeAmp = Math.max(world.shakeAmp, 6.0)
     addFloatingText(world, cx, defActor.y - 34, '★ 蒸发!', 'crit')
     for (let i = 0; i < world.smash.fighters.length; i++) {
       const f = world.smash.fighters[i]
@@ -237,6 +241,9 @@ export function applyHeavyShieldBreakIfNoelle(
     if ((nrt.shieldHp ?? 0) <= 0) {
       nrt.shieldTimer = 0
       nrt.shieldHp = 0
+      world.hitstopTimer = Math.max(world.hitstopTimer, 0.13)
+      world.shakeTimer = Math.max(world.shakeTimer, 0.18)
+      world.shakeAmp = Math.max(world.shakeAmp, 7.5)
       addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '✕ 重击破盾·眩晕!', 'crit')
       return true
     }
@@ -355,7 +362,9 @@ export function tryJustDodgeOnHit(
       defActor.stamina + SMASH_MATCH.JUST_DODGE_STAMINA_REFUND
     )
     defActor.dodgeCd = 0
-    world.hitstopTimer = Math.max(world.hitstopTimer, 0.045)
+    world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
+    world.shakeTimer = Math.max(world.shakeTimer, 0.14)
+    world.shakeAmp = Math.max(world.shakeAmp, 4.8)
     const cx = defActor.x + defActor.w * 0.5
     const cy = defActor.y + defActor.h * 0.5
     world.heroFields.push({
@@ -368,7 +377,7 @@ export function tryJustDodgeOnHit(
       ownerSlot: -1,
       healAccum: 0
     })
-    addFloatingText(world, cx, defActor.y - 32, '★ 极限闪避!', 'sp')
+    addFloatingText(world, cx, defActor.y - 32, '★ 极限闪避! 反击×1.3', 'sp')
     world.playSfx('dodgeDash')
     return true
   }
@@ -381,8 +390,11 @@ export function tryGrantDodgeHeavyOnInvulnHit(world: MapleWorld, defActor: Playe
   const hadBuff = (defActor.dodgeHeavyTimer ?? 0) > 0
   defActor.dodgeHeavyTimer = SMASH_MATCH.DODGE_HEAVY_SEC
   if (!hadBuff) {
+    world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
+    world.shakeTimer = Math.max(world.shakeTimer, 0.1)
+    world.shakeAmp = Math.max(world.shakeAmp, 4.0)
     const cx = defActor.x + defActor.w * 0.5
-    addFloatingText(world, cx, defActor.y - 32, '✦ 闪避重击!', 'sp')
+    addFloatingText(world, cx, defActor.y - 32, '✦ 闪避重击就绪!', 'sp')
     world.playSfx('dodgeDash')
   }
 }
@@ -425,6 +437,22 @@ export interface ComboMitigationResult {
   readonly triggeredProtect: boolean
 }
 
+/** 2v2 集火减伤：短时间内受第 2 名不同敌人攻击时触发 0.6 倍伤害保护 */
+export function evaluateMultiAttackerReduction(
+  world: MapleWorld,
+  defender: SmashFighterState,
+  attackerSlot: number
+): number {
+  if (
+    defender.lastAttackerSlot >= 0 &&
+    defender.lastAttackerSlot !== attackerSlot &&
+    world.worldTime - defender.lastHitTime <= CONFIG.COMBAT.MULTI_ATTACKER_WINDOW_SEC
+  ) {
+    defender.multiAttackerTimer = CONFIG.COMBAT.MULTI_ATTACKER_WINDOW_SEC
+  }
+  return defender.multiAttackerTimer > 0 ? CONFIG.COMBAT.MULTI_ATTACKER_DMG_MULT : 1
+}
+
 export function evaluateSmashComboProtection(
   world: MapleWorld,
   defender: SmashFighterState,
@@ -438,13 +466,13 @@ export function evaluateSmashComboProtection(
     defender.comboResetTimer = 0
     defender.comboProtectTimer = SMASH_MATCH.COMBO_PROTECT_INVULN_SEC
     defActor.invulnTimer = Math.max(defActor.invulnTimer, SMASH_MATCH.COMBO_PROTECT_INVULN_SEC)
-    return { dmgMult: 0.5, stunMult: 0, launchVyMult: 0, triggeredProtect: true }
-  }
-  if (defender.comboHitsTaken === 4) {
-    return { dmgMult: 0.68, stunMult: 0.6, launchVyMult: 0.45, triggeredProtect: false }
+    return { dmgMult: 0.45, stunMult: 0, launchVyMult: 0, triggeredProtect: true }
   }
   if (defender.comboHitsTaken === 3) {
-    return { dmgMult: 0.85, stunMult: 0.8, launchVyMult: 0.72, triggeredProtect: false }
+    return { dmgMult: 0.6, stunMult: 0.68, launchVyMult: 0.6, triggeredProtect: false }
+  }
+  if (defender.comboHitsTaken === 2) {
+    return { dmgMult: 0.8, stunMult: 0.88, launchVyMult: 0.85, triggeredProtect: false }
   }
   return { dmgMult: 1, stunMult: 1, launchVyMult: 1, triggeredProtect: false }
 }
@@ -481,7 +509,8 @@ export function applySmashComboProtectEscape(
     ownerSlot: -1,
     healAccum: 0
   })
-  addFloatingText(world, cx, defActor.y - 36, '★ 连击保护!', 'sp')
+  world.hitstopTimer = Math.max(world.hitstopTimer, 0.065)
+  addFloatingText(world, cx, defActor.y - 36, '◆ 连击脱身!', 'sp')
   world.playSfx('doubleJump')
 }
 

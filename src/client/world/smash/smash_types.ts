@@ -101,6 +101,7 @@ export interface SmashFighterState {
   comboHitsTaken: number
   comboResetTimer: number
   comboProtectTimer: number
+  multiAttackerTimer: number
   airRecoverCdTimer: number
   eliminatedOrder: number
   actor?: PlayerState

@@ -17,6 +17,7 @@ import { KOTH_MATCH, KOTH_ZONES, type KothZoneDef } from './koth_rules'
 import {
   applyHeavyShieldBreakIfNoelle,
   applySmashComboProtectEscape,
+  evaluateMultiAttackerReduction,
   evaluateSmashComboProtection,
   isHeavyBreakerMove,
   resolveSmashElementalReaction,
@@ -186,8 +187,9 @@ export function resolveKothHitOnActor(
     world.currentMap.id === KOTH_ARENA_MAP_ID && world.smash.phase === 'fighting'
       ? getMatchPaceStage(world.smash.matchTimer)
       : 0
+  const multiAtkMult = evaluateMultiAttackerReduction(world, defender, attackerSlot)
   const paceDmgMult = paceStage === 1 ? CONFIG.SMASH.ACCEL_MULT : 1
-  const paceKnockMult = paceStage === 2 ? 1.45 : paceStage === 1 ? 1.18 : 1
+  const paceKnockMult = (paceStage === 2 ? 1.45 : paceStage === 1 ? 1.18 : 1) * (multiAtkMult < 1 ? 0.78 : 1)
   const rawFinalDmg = Math.max(
     1,
     Math.round(
@@ -198,6 +200,7 @@ export function resolveKothHitOnActor(
         crystalDmgMult *
         allyGuardDmgMult *
         comboRes.dmgMult *
+        multiAtkMult *
         paceDmgMult
     )
   )
@@ -205,6 +208,11 @@ export function resolveKothHitOnActor(
   defActor.hp = Math.max(0, defActor.hp - finalDmg)
   if (paceStage === 2) {
     addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '★ 终局一击必杀!', 'crit')
+  } else if (counterHit) {
+    world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
+    world.shakeTimer = Math.max(world.shakeTimer, 0.12)
+    world.shakeAmp = Math.max(world.shakeAmp, 4.8)
+    addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 44, '★ 破招!', 'crit')
   }
   defender.lastAttackerSlot = attackerSlot
   defender.lastHitTime = world.worldTime
@@ -323,6 +331,7 @@ export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, team
   f.comboHitsTaken = 0
   f.comboResetTimer = 0
   f.comboProtectTimer = 0
+  f.multiAttackerTimer = 0
   f.airRecoverCdTimer = 0
   f.respawnInvulnTimer = KOTH_MATCH.RESPAWN_INVULN_SEC
 
@@ -415,7 +424,7 @@ export function stepKothZonesAndScore(
         ? CONFIG.SMASH.ACCEL_MULT
         : 1
   const ejectBonus =
-    paceStage === 2 ? 8 : paceStage === 1 ? 5 : KOTH_MATCH.EJECT_BONUS_SCORE
+    paceStage === 2 ? 5 : paceStage === 1 ? 3 : KOTH_MATCH.EJECT_BONUS_SCORE
 
   koth.redBoostTimer = Math.max(0, koth.redBoostTimer - dt)
   koth.blueBoostTimer = Math.max(0, koth.blueBoostTimer - dt)

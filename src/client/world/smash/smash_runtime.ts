@@ -99,6 +99,7 @@ import { stepSmashAiFighter } from './smash_ai'
 import {
   applyHeavyShieldBreakIfNoelle,
   applySmashComboProtectEscape,
+  evaluateMultiAttackerReduction,
   evaluateSmashComboProtection,
   hitKothPillarIfOverlap,
   isHeavyBreakerMove,
@@ -723,6 +724,7 @@ export function createSmashFighterEntry(
     comboHitsTaken: 0,
     comboResetTimer: 0,
     comboProtectTimer: 0,
+    multiAttackerTimer: 0,
     airRecoverCdTimer: 0,
     eliminatedOrder: 0,
     thinkTimer: 0,
@@ -2105,8 +2107,10 @@ function resolveIncomingHitOnActor(
       ) * paceDmgMult
     )
   )
+  const multiAtkMult = evaluateMultiAttackerReduction(world, defender, attackerSlot)
   const nectarReduce = defender.nectarBuffTimer > 0 ? SMASH_MATCH.NECTAR_DMG_REDUCE : 1
-  const totalDefReduce = nectarReduce * crystalDmgMult * allyGuardDmgMult * comboRes.dmgMult
+  const totalDefReduce =
+    nectarReduce * crystalDmgMult * allyGuardDmgMult * comboRes.dmgMult * multiAtkMult
   if (totalDefReduce < 1) {
     delta = Math.max(1, Math.round(delta * totalDefReduce))
   }
@@ -2123,6 +2127,13 @@ function resolveIncomingHitOnActor(
       defActor.hp = defActor.maxHp
       delta += SMASH_MATCH.HP_BREAK_BONUS_PCT
     }
+  }
+
+  if (counterHit && paceStage < 2) {
+    world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
+    world.shakeTimer = Math.max(world.shakeTimer, 0.12)
+    world.shakeAmp = Math.max(world.shakeAmp, 4.8)
+    addFloatingText(world, defCx, defActor.y - 44, '★ 破招!', 'crit')
   }
 
   defender.knockPct =
@@ -2159,6 +2170,7 @@ function resolveIncomingHitOnActor(
     allyGuardKnockMult *
     windKnockMult *
     paceKnockMult *
+    (multiAtkMult < 1 ? 0.78 : 1) *
     (keepInVortex ? 0.25 : 1)
   const hasSuperArmor = !heavyBrokeShield && defHooks.isHurtSuperArmor?.(defActor) === true && !hpBreak
 
@@ -2360,9 +2372,9 @@ function applySmashHit(
             ownerSlot: -1,
             healAccum: 0
           })
-          world.hitstopTimer = Math.max(world.hitstopTimer, 0.075)
-          world.shakeAmp = Math.max(world.shakeAmp, 4.8)
-          world.shakeTimer = Math.max(world.shakeTimer, 0.13)
+          world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
+          world.shakeAmp = Math.max(world.shakeAmp, 6.0)
+          world.shakeTimer = Math.max(world.shakeTimer, 0.16)
           addFloatingText(
             world,
             midX,
@@ -2400,9 +2412,9 @@ function applySmashHit(
             ownerSlot: -1,
             healAccum: 0
           })
-          world.hitstopTimer = Math.max(world.hitstopTimer, 0.08)
-          world.shakeAmp = Math.max(world.shakeAmp, 4.8)
-          world.shakeTimer = Math.max(world.shakeTimer, 0.14)
+          world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
+          world.shakeAmp = Math.max(world.shakeAmp, 6.0)
+          world.shakeTimer = Math.max(world.shakeTimer, 0.16)
           addFloatingText(world, midX, midY - 38, '✕ 弹刀震退!', 'playerHit')
           world.playSfx('hitCrit')
           return 0
@@ -2459,9 +2471,9 @@ function applySmashHit(
             ownerSlot: -1,
             healAccum: 0
           })
-          world.hitstopTimer = Math.max(world.hitstopTimer, 0.1)
-          world.shakeAmp = Math.max(world.shakeAmp, 5.5)
-          world.shakeTimer = Math.max(world.shakeTimer, 0.16)
+          world.hitstopTimer = Math.max(world.hitstopTimer, 0.13)
+          world.shakeAmp = Math.max(world.shakeAmp, 7.2)
+          world.shakeTimer = Math.max(world.shakeTimer, 0.18)
           addFloatingText(world, midX, midY - 38, '★ 拼刀震开!', 'sp')
           world.playSfx('hitCrit')
           return 0
@@ -3040,6 +3052,7 @@ function triggerFighterKo(ctx: WorldContext, f: SmashFighterState): void {
   f.comboHitsTaken = 0
   f.comboResetTimer = 0
   f.comboProtectTimer = 0
+  f.multiAttackerTimer = 0
   f.airRecoverCdTimer = 0
   f.respawnTimer = f.stocks > 0 ? SMASH_MATCH.RESPAWN_DELAY_SEC : 0
   if (f.stocks <= 0) {
@@ -3130,6 +3143,7 @@ function respawnFighter(world: MapleWorld, f: SmashFighterState): void {
   f.comboHitsTaken = 0
   f.comboResetTimer = 0
   f.comboProtectTimer = 0
+  f.multiAttackerTimer = 0
   f.airRecoverCdTimer = 0
   f.heldOrb = ''
   f.nectarBuffTimer = 0
@@ -3597,6 +3611,7 @@ function triggerKothDeath(ctx: WorldContext, f: SmashFighterState): void {
   f.comboHitsTaken = 0
   f.comboResetTimer = 0
   f.comboProtectTimer = 0
+  f.multiAttackerTimer = 0
   f.airRecoverCdTimer = 0
 
   let killer: SmashFighterState | undefined
@@ -3609,7 +3624,35 @@ function triggerKothDeath(ctx: WorldContext, f: SmashFighterState): void {
   if (killer !== undefined && killer.slot !== f.slot) {
     killer.kills += 1
     killer.kos += 1
-    smash.koBannerText = `${killer.name} 击倒 ${f.name}!`
+    if ((killer.team === 'red' || killer.team === 'blue') && killer.team !== f.team) {
+      const paceStage = getMatchPaceStage(smash.matchTimer)
+      const killScore =
+        paceStage === 2
+          ? KOTH_MATCH.KILL_BONUS_SCORE_SUDDEN
+          : paceStage === 1
+            ? KOTH_MATCH.KILL_BONUS_SCORE_ACCEL
+            : KOTH_MATCH.KILL_BONUS_SCORE_NORMAL
+      if (killer.team === 'red') {
+        smash.koth.redScore = Math.min(KOTH_MATCH.TARGET_SCORE, smash.koth.redScore + killScore)
+      } else {
+        smash.koth.blueScore = Math.min(KOTH_MATCH.TARGET_SCORE, smash.koth.blueScore + killScore)
+      }
+      killer.capPoints += killScore
+      const killerActor = getFighterActor(world, killer)
+      if (killer.alive && killerActor !== undefined) {
+        killerActor.sp = Math.min(killerActor.maxSp, killerActor.sp + KOTH_MATCH.KILL_SP_GAIN)
+        addFloatingText(
+          world,
+          killerActor.x + killerActor.w * 0.5,
+          killerActor.y - 26,
+          `★ 击倒 +${killScore}分 +${KOTH_MATCH.KILL_SP_GAIN}能`,
+          'sp'
+        )
+      }
+      smash.koBannerText = `${killer.name} 击倒 ${f.name} (+${killScore}分)!`
+    } else {
+      smash.koBannerText = `${killer.name} 击倒 ${f.name}!`
+    }
   } else {
     smash.koBannerText = `${f.name} 阵亡`
   }
@@ -3823,6 +3866,7 @@ export function stepSmashFighterStatusTimers(
   f.clashCdTimer = Math.max(0, f.clashCdTimer - dt)
   f.kothEjectCdTimer = Math.max(0, f.kothEjectCdTimer - dt)
   f.comboProtectTimer = Math.max(0, f.comboProtectTimer - dt)
+  f.multiAttackerTimer = Math.max(0, f.multiAttackerTimer - dt)
   f.airRecoverCdTimer = Math.max(0, f.airRecoverCdTimer - dt)
   if (f.comboResetTimer > 0) {
     if (

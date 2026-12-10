@@ -177,7 +177,12 @@ export const CONFIG = {
     /** PVP 暴击上下限与伤害缩放系数 */
     PVP_MIN_EFFECTIVE_CRIT: 0.05,
     PVP_MAX_EFFECTIVE_CRIT: 0.65,
-    PVP_DMG_SCALE: 0.48
+    PVP_DMG_SCALE: 0.34,
+    /** PVP 近战攻击水平判定缩放（收窄过宽判定框，留出走位与闪避博弈空间） */
+    PVP_MELEE_RANGE_SCALE: 0.88,
+    /** 2v2 集火减伤窗口（秒）与第 2 名攻击者伤害倍率 */
+    MULTI_ATTACKER_WINDOW_SEC: 1.2,
+    MULTI_ATTACKER_DMG_MULT: 0.6
   },
   SPAWN: {
     /** 切入对战地图时的保底进图无敌保护（秒） */
@@ -197,6 +202,18 @@ export const CONFIG = {
     /** 00:00 终局一击必杀阶段抢点速率倍率 */
     SUDDEN_DEATH_KOTH_CAP_MULT: 3.0,
     /** 00:00 终局一击必杀阶段抢点复活时长（秒） */
-    SUDDEN_DEATH_KOTH_RESPAWN_SEC: 8.0
+    SUDDEN_DEATH_KOTH_RESPAWN_SEC: 8.0,
+    /** 脱战触发回血延迟（秒） */
+    OUT_OF_COMBAT_HEAL_DELAY_SEC: 3.0,
+    /** 脱战每秒回复最大生命比例 */
+    OUT_OF_COMBAT_HEAL_RATIO_PER_SEC: 0.16,
+    /** 脱战回血跳字间隔（秒） */
+    OUT_OF_COMBAT_HEAL_TICK_SEC: 0.5,
+    /** 矿脉抢点获胜目标分 */
+    KOTH_TARGET_SCORE: 100,
+    /** 矿脉抢点基础每秒占点得分（5:00 起 ×1.5，00:00 起 ×3.0） */
+    KOTH_CAP_RATE_PER_SEC: 2.0,
+    /** 矿脉抢点常规阵亡复活时长（秒） */
+    KOTH_RESPAWN_DELAY_SEC: 6.5
   }
 } as const
