@@ -78,6 +78,7 @@ export interface SmashFighterState {
   nectarBuffTimer: number
   lastAttackerSlot: number
   lastHitTime: number
+  lastCombatTime: number
   outOfCombatHealAccum: number
   guardStamina: number
   guardRegenDelay: number
@@ -160,6 +161,7 @@ export interface KothMatchState {
   cannonTargetZoneIdx: 0 | 1 | 2
   cannonTimer: number
   cannonBlastFxTimer: number
+  pillarHitFlashTimer: number
 }
 
 export interface SmashState {

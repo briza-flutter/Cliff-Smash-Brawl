@@ -12,7 +12,7 @@ import {
   computePvpLaunchVy
 } from '../pvp_rules'
 import type { MapleWorld, PlayerState, WorldContext } from '../types'
-import { addFloatingText, clamp, pushCombatVfx } from '../utils'
+import { addFloatingText, clamp, isLocalSmashSlot, pushCombatVfx, setCombatCallout } from '../utils'
 import { KOTH_MATCH, KOTH_ZONES, type KothZoneDef } from './koth_rules'
 import {
   applyHeavyShieldBreakIfNoelle,
@@ -113,16 +113,6 @@ export function resolveKothHitOnActor(
     defender.suctionOwnerSlot >= 0 &&
     defender.suctionOwnerSlot !== attackerSlot
   const coopMult = inSuctionCoop ? SMASH_MATCH.COOP_SUCTION_MULT : 1
-  if (inSuctionCoop) {
-    pushCombatVfx(
-      world,
-      'counter_flash',
-      defActor.x + defActor.w * 0.5,
-      defActor.y + defActor.h * 0.5,
-      58,
-      0.32
-    )
-  }
 
   const dmgRes = computePvpDamage(
     {
@@ -168,7 +158,8 @@ export function resolveKothHitOnActor(
     defActor,
     dmgRes.dmg,
     hadNoelleShield,
-    isHeavy
+    isHeavy,
+    attackerSlot
   )
 
   let crystalDmgMult = 1
@@ -178,14 +169,6 @@ export function resolveKothHitOnActor(
     defender.crystalShieldTimer = 0
     crystalDmgMult = SMASH_MATCH.CRYSTAL_DMG_REDUCE
     crystalKnockMult = SMASH_MATCH.CRYSTAL_KNOCK_REDUCE
-    pushCombatVfx(
-      world,
-      'shield_block',
-      defActor.x + defActor.w * 0.5,
-      defActor.y + defActor.h * 0.5,
-      54,
-      0.34
-    )
   }
   const allyGuardDmgMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_DMG_REDUCE : 1
   const allyGuardKnockMult = defender.allyGuardTimer > 0 ? SMASH_MATCH.ALLY_GUARD_KNOCK_REDUCE : 1
@@ -223,18 +206,26 @@ export function resolveKothHitOnActor(
   if (paceStage === 2) {
     addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 40, '一击必杀!', 'crit')
   } else if (counterHit) {
-    world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
-    world.shakeTimer = Math.max(world.shakeTimer, 0.12)
-    world.shakeAmp = Math.max(world.shakeAmp, 4.8)
-    pushCombatVfx(
-      world,
-      'counter_flash',
-      defActor.x + defActor.w * 0.5,
-      defActor.y + defActor.h * 0.5,
-      66,
-      0.36,
-      'pyro'
-    )
+    const atkIsLocal = isLocalSmashSlot(world, attackerSlot)
+    if (defender.isPlayer || atkIsLocal) {
+      world.hitstopTimer = Math.max(world.hitstopTimer, 0.085)
+      world.shakeTimer = Math.max(world.shakeTimer, 0.12)
+      world.shakeAmp = Math.max(world.shakeAmp, 4.4)
+      pushCombatVfx(
+        world,
+        'counter_flash',
+        defActor.x + defActor.w * 0.5,
+        defActor.y + defActor.h * 0.5,
+        36,
+        0.22,
+        'pyro'
+      )
+      if (atkIsLocal) {
+        setCombatCallout(world, '★ 破招!', '打断对手 · 增伤', 'crimson')
+      } else {
+        setCombatCallout(world, '✕ 被破招!', '出招被打断', 'red')
+      }
+    }
   }
   defender.lastAttackerSlot = attackerSlot
   defender.lastHitTime = world.worldTime
@@ -279,14 +270,16 @@ export function resolveKothHitOnActor(
     if (isAirSpike && !defActor.grounded) {
       defActor.vx = knockDir * Math.min(kSpeed * knockMult, 220)
       defActor.vy = SMASH_MATCH.AIR_SPIKE_VY
-      pushCombatVfx(
-        world,
-        'spike_impact',
-        defActor.x + defActor.w * 0.5,
-        defActor.y + defActor.h * 0.5,
-        68,
-        0.38
-      )
+      if (defender.isPlayer || isLocalSmashSlot(world, attackerSlot)) {
+        pushCombatVfx(
+          world,
+          'spike_impact',
+          defActor.x + defActor.w * 0.5,
+          defActor.y + defActor.h * 0.5,
+          36,
+          0.22
+        )
+      }
     } else {
       defActor.vx = knockDir * kSpeed * knockMult
       if (lVy < 0 || (isAirSpike && defActor.grounded)) {
@@ -336,6 +329,7 @@ export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, team
   f.alive = true
   f.lastAttackerSlot = -1
   f.lastHitTime = -100
+  f.lastCombatTime = -100
   f.outOfCombatHealAccum = 0
   f.galeBuffTimer = 0
   f.nectarBuffTimer = 0
@@ -392,7 +386,6 @@ export function respawnKothFighter(world: MapleWorld, f: SmashFighterState, team
     world.prevPlayerX = actor.x
     world.prevPlayerY = actor.y
   }
-  pushCombatVfx(world, 'respawn_beam', actor.x + actor.w * 0.5, actor.y + actor.h, 64, 0.55)
 }
 
 function awardKothTeamScore(
@@ -445,6 +438,9 @@ export function stepKothZonesAndScore(
   onFighterKilled?: (f: SmashFighterState) => void
 ): boolean {
   const koth = smash.koth
+  if (koth.pillarHitFlashTimer > 0) {
+    koth.pillarHitFlashTimer = Math.max(0, koth.pillarHitFlashTimer - dt)
+  }
   const paceStage = getMatchPaceStage(smash.matchTimer)
   const capMult =
     paceStage === 2

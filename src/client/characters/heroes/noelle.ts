@@ -380,14 +380,16 @@ const NOELLE_HOOKS: HeroCombatHooks = {
     if (rt.shieldHp <= 0) {
       rt.shieldTimer = 0
       rt.shieldHp = 0
-      pushCombatVfx(
-        ctx.world,
-        'shield_break',
-        ctx.player.x + ctx.player.w * 0.5,
-        ctx.player.y + ctx.player.h * 0.5,
-        64,
-        0.4
-      )
+      if (ctx.player === ctx.world.player) {
+        pushCombatVfx(
+          ctx.world,
+          'shield_break',
+          ctx.player.x + ctx.player.w * 0.5,
+          ctx.player.y + ctx.player.h * 0.5,
+          42,
+          0.28
+        )
+      }
     }
     return false
   },

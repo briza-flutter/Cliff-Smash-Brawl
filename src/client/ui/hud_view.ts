@@ -415,6 +415,14 @@ export function createHudView(): HudView {
     spectateMenuBtn?: PxButton
     spectateVisible: boolean
     spectateSig: string
+    calloutGroup?: PxGroup
+    calloutOuter?: PxRect
+    calloutFill?: PxRect
+    calloutAccent?: PxRect
+    calloutTitle?: PxText
+    calloutSub?: PxText
+    calloutVisible: boolean
+    calloutSig: string
   } = {
     barsSig: '',
     pvpTicks: [],
@@ -425,7 +433,9 @@ export function createHudView(): HudView {
     statusPopupVisible: false,
     statusPopupSig: '',
     spectateVisible: false,
-    spectateSig: ''
+    spectateSig: '',
+    calloutVisible: false,
+    calloutSig: ''
   }
 
   // ---- 屏幕中下 交互提示框（PC 按 F / 移动端点击） ----
@@ -600,6 +610,22 @@ export function createHudView(): HudView {
         g.setActive(false)
         topLeftUi.partyRows.push({ group: g, outer, fill, text, hpBar, lastSig: '' })
       }
+
+      // 左上角固定核心博弈战斗播报标签（单条顶替，紧贴角色信息/队伍栏下方）
+      const coG = pk.group(tl, 'PxCombatCalloutRoot')
+      const cop = coG.ctrl ?? tl
+      bottomUi.calloutGroup = coG
+      bottomUi.calloutOuter = pk.rect(cop, 'PxCalloutOuter')
+      bottomUi.calloutFill = pk.rect(cop, 'PxCalloutFill')
+      bottomUi.calloutAccent = pk.rect(cop, 'PxCalloutAccent')
+      bottomUi.calloutTitle = pk.text(cop, 'PxCalloutTitle', PX_FONT.SUB, 'left', 'middle')
+      bottomUi.calloutSub = pk.text(cop, 'PxCalloutSub', PX_FONT.BADGE, 'right', 'middle')
+      bottomUi.calloutOuter.setActive(true)
+      bottomUi.calloutFill.setActive(true)
+      bottomUi.calloutAccent.setActive(true)
+      bottomUi.calloutTitle.setActive(true)
+      bottomUi.calloutSub.setActive(true)
+      coG.setActive(false)
 
       // ---- 2. 右上角：区域横幅、退出投票 ----
       const tr = layers.topRight
@@ -1974,6 +2000,66 @@ export function createHudView(): HudView {
           }
           if (showMenu) {
             bottomUi.spectateMenuBtn?.style(t, 'gold', 'idle', '复活 / 返回', PX_FONT.CAPTION)
+          }
+        }
+      }
+
+      // 4f. 方案 A：左上角角色信息下方固定战斗播报标签（仅最新 1 条核心博弈词）
+      const showCallout =
+        world.combatCalloutTimer > 0 &&
+        world.combatCalloutText !== '' &&
+        !modalOpen &&
+        !world.playerDead
+      if (showCallout !== bottomUi.calloutVisible) {
+        bottomUi.calloutVisible = showCallout
+        bottomUi.calloutGroup?.setActive(showCallout)
+        if (!showCallout) bottomUi.calloutSig = ''
+      }
+      if (showCallout) {
+        const coY = showPartyRows ? 114 + Math.min(4, roster.length) * 34 + 6 : 116
+        const coSig = `${coY}|${world.combatCalloutText}|${world.combatCalloutSub}|${world.combatCalloutTone}`
+        if (coSig !== bottomUi.calloutSig) {
+          bottomUi.calloutSig = coSig
+          const coX = 12
+          const coW = 248
+          const coH = 34
+          const tone = world.combatCalloutTone
+          const rimCol: Rgba =
+            tone === 'crimson'
+              ? [244, 63, 94, 240]
+              : tone === 'cyan'
+                ? [56, 189, 248, 240]
+                : tone === 'red'
+                  ? [239, 68, 68, 240]
+                  : [250, 204, 21, 240]
+          const fillCol: Rgba =
+            tone === 'red'
+              ? [48, 16, 24, 226]
+              : tone === 'crimson'
+                ? [44, 18, 28, 226]
+                : [16, 22, 36, 226]
+          const titleCol: Rgba =
+            tone === 'crimson'
+              ? [255, 194, 206, 255]
+              : tone === 'cyan'
+                ? BRIGHT_CYAN
+                : tone === 'red'
+                  ? BRIGHT_RED
+                  : BRIGHT_GOLD
+          bottomUi.calloutOuter?.set(coX, coY, coW, coH, rimCol)
+          bottomUi.calloutFill?.set(coX + 2, coY + 2, coW - 4, coH - 4, fillCol)
+          bottomUi.calloutAccent?.set(coX + 2, coY + 2, 5, coH - 4, rimCol)
+          if (bottomUi.calloutTitle) {
+            bottomUi.calloutTitle.setRect(coX + 12, coY + 2, 106, coH - 4)
+            bottomUi.calloutTitle.setText(world.combatCalloutText)
+            bottomUi.calloutTitle.setColor(titleCol)
+            bottomUi.calloutTitle.setOutline(PX_TEXT_SHADOW)
+          }
+          if (bottomUi.calloutSub) {
+            bottomUi.calloutSub.setRect(coX + 114, coY + 2, coW - 124, coH - 4)
+            bottomUi.calloutSub.setText(world.combatCalloutSub)
+            bottomUi.calloutSub.setColor(PX_WHITE)
+            bottomUi.calloutSub.setOutline(PX_TEXT_SHADOW)
           }
         }
       }

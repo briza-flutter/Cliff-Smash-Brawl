@@ -42,6 +42,9 @@ export function loadMap(
   world.heroFields = []
   world.slashEffects = []
   world.floatingTexts = []
+  world.combatCalloutText = ''
+  world.combatCalloutSub = ''
+  world.combatCalloutTimer = 0
   world.hitstopTimer = 0
   world.shakeTimer = 0
   world.shakeAmp = 0

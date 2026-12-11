@@ -462,7 +462,7 @@ export function updateHeroFields(ctx: WorldContext, dt: number): void {
         }
         if (nextInfuse !== '') {
           f.infusedElem = nextInfuse
-          pushCombatVfx(world, 'swirl_burst', f.x, f.y - 24, f.radius * 0.65, 0.38, nextInfuse)
+          pushCombatVfx(world, 'swirl_burst', f.x, f.y - 24, 48, 0.24, nextInfuse)
         }
       }
       const isKoth = world.smash.arenaMode === 'koth'

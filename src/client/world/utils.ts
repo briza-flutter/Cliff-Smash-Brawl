@@ -4,7 +4,7 @@
 
 import { CONFIG } from '../config'
 import type { NpcDef, PlatformDef, PortalDef } from '../maps'
-import type { FloatingTextKind, HeroFieldKind, MapleWorld } from './types'
+import type { CombatCalloutTone, FloatingTextKind, HeroFieldKind, MapleWorld } from './types'
 import { getCameraXRange } from './zones'
 
 /** 当前脚下/身旁可触发交互的目标类型 */
@@ -220,6 +220,27 @@ export function getActiveInteractTarget(world: MapleWorld): ActiveInteractTarget
   }
 
   return undefined
+}
+
+export function setCombatCallout(
+  world: MapleWorld,
+  text: string,
+  sub: string,
+  tone: CombatCalloutTone,
+  duration = 1.05
+): void {
+  world.combatCalloutText = text
+  world.combatCalloutSub = sub
+  world.combatCalloutTone = tone
+  world.combatCalloutTimer = duration
+}
+
+export function isLocalSmashSlot(world: MapleWorld, slot: number): boolean {
+  const fighters = world.smash.fighters
+  for (let i = 0; i < fighters.length; i++) {
+    if (fighters[i].slot === slot) return fighters[i].isPlayer
+  }
+  return false
 }
 
 export function pushCombatVfx(
@@ -584,6 +605,9 @@ export function updateEffects(world: MapleWorld, dt: number): void {
     if (ft.life <= 0) {
       world.floatingTexts.splice(i, 1)
     }
+  }
+  if (world.combatCalloutTimer > 0) {
+    world.combatCalloutTimer = Math.max(0, world.combatCalloutTimer - dt)
   }
 }
 

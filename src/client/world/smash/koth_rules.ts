@@ -100,7 +100,8 @@ export function createInitialKothState(): KothMatchState {
     cannonTeam: '',
     cannonTargetZoneIdx: 1,
     cannonTimer: 0,
-    cannonBlastFxTimer: 0
+    cannonBlastFxTimer: 0,
+    pillarHitFlashTimer: 0
   }
 }
 

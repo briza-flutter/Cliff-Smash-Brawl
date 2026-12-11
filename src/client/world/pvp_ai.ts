@@ -28,7 +28,7 @@ import {
 } from './smash/smash_runtime'
 import type { SmashFighterState } from './smash/smash_types'
 import type { MapleWorld, PlayerState, PvpAiHooks, WorldContext } from './types'
-import { addFloatingText, clamp, findLandingPlatform, pushCombatVfx } from './utils'
+import { addFloatingText, clamp, findLandingPlatform, pushCombatVfx, setCombatCallout } from './utils'
 
 const PVP_DUEL_KO_DELAY_SEC = 1.6
 
@@ -41,6 +41,7 @@ function resetTrainingFighterCombatState(
   f.respawnInvulnTimer = 0
   f.lastAttackerSlot = -1
   f.lastHitTime = -100
+  f.lastCombatTime = -100
   f.outOfCombatHealAccum = 0
   f.galeBuffTimer = 0
   f.nectarBuffTimer = 0
@@ -405,18 +406,11 @@ export function createPvpAiHooks(): PvpAiHooks {
       if (world.pvp.dummy.behavior !== 'guard' || defender.guardBrokenTimer > 0) return false
 
       const drain = computePvpGuardDrain(mult, sourceKind, moveKey)
+      defender.lastCombatTime = world.worldTime
       defender.guardStamina = Math.max(0, defender.guardStamina - drain)
       defender.guardRegenDelay = PVP_GLOBAL.GUARD.REGEN_DELAY_SEC
       world.pvp.dummy.guardStamina = defender.guardStamina
       world.pvp.stats.blockedHits += 1
-      pushCombatVfx(
-        world,
-        'shield_block',
-        defActor.x + defActor.w * 0.5,
-        defActor.y + defActor.h * 0.5,
-        52,
-        0.34
-      )
       world.playSfx('hitNormal')
       if (defender.guardStamina <= 0) {
         defender.guardBrokenTimer = PVP_GLOBAL.GUARD.BREAK_STUN_SEC
@@ -427,10 +421,10 @@ export function createPvpAiHooks(): PvpAiHooks {
           'shield_break',
           defActor.x + defActor.w * 0.5,
           defActor.y + defActor.h * 0.5,
-          64,
-          0.4
+          44,
+          0.3
         )
-        addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 16, '破盾!', 'crit')
+        setCombatCallout(world, '★ 破盾!', '格挡击破 · 眩晕', 'gold')
         world.playSfx('hitCrit')
       }
       return true

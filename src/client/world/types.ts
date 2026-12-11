@@ -1184,6 +1184,8 @@ export interface BossFightState {
 /** 村庄安全区相机模式（柔和跟随 / 区域切屏） */
 export type TownCameraMode = 'smooth' | 'room'
 
+export type CombatCalloutTone = 'gold' | 'crimson' | 'cyan' | 'red'
+
 export interface MapleWorld {
   /** PVP 子系统状态（木桩训练 / 对战） */
   readonly pvp: PvpState
@@ -1237,6 +1239,14 @@ export interface MapleWorld {
   slashEffects: SlashEffect[]
   /** 当前飘字列表 */
   floatingTexts: FloatingText[]
+  /** 固定底栏核心博弈战斗播报标题 */
+  combatCalloutText: string
+  /** 固定底栏核心博弈战斗播报副标 */
+  combatCalloutSub: string
+  /** 固定底栏核心博弈战斗播报色调 */
+  combatCalloutTone: CombatCalloutTone
+  /** 固定底栏核心博弈战斗播报剩余显示时长（秒） */
+  combatCalloutTimer: number
   /** 世界累计运行时间（秒，用于动画脉动采样） */
   worldTime: number
   /** 命中顿帧剩余时长（秒，冻结玩家动作与怪物实体物理以强化砍肉手感） */

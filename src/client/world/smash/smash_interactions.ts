@@ -9,7 +9,14 @@
 import { STAMINA_CONFIG, type HeroId } from '../../characters/index'
 import { CONFIG } from '../../config'
 import type { InputSnapshot, MapleWorld, PlayerState } from '../types'
-import { aabbOverlap, addFloatingText, clamp, pushCombatVfx } from '../utils'
+import {
+  aabbOverlap,
+  addFloatingText,
+  clamp,
+  isLocalSmashSlot,
+  pushCombatVfx,
+  setCombatCallout
+} from '../utils'
 import { KOTH_MATCH } from './koth_rules'
 import { KOTH_ARENA_MAP_ID, SMASH_MAIN_ISLAND, SMASH_MATCH } from './smash_rules'
 import type { SmashElementAura, SmashFighterState, SmashState } from './smash_types'
@@ -123,10 +130,12 @@ export function resolveSmashElementalReaction(
   if ((elem === 'pyro' && aura === 'hydro') || (elem === 'hydro' && aura === 'pyro')) {
     defender.elemAura = ''
     defender.elemAuraTimer = 0
-    pushCombatVfx(world, 'vaporize_burst', cx, cy, 95, 0.42)
-    world.hitstopTimer = Math.max(world.hitstopTimer, 0.095)
-    world.shakeTimer = Math.max(world.shakeTimer, 0.15)
-    world.shakeAmp = Math.max(world.shakeAmp, 6.0)
+    if (defender.isPlayer || isLocalSmashSlot(world, attackerSlot)) {
+      pushCombatVfx(world, 'vaporize_burst', cx, cy, 54, 0.24)
+      world.hitstopTimer = Math.max(world.hitstopTimer, 0.095)
+      world.shakeTimer = Math.max(world.shakeTimer, 0.14)
+      world.shakeAmp = Math.max(world.shakeAmp, 5.2)
+    }
     for (let i = 0; i < world.smash.fighters.length; i++) {
       const f = world.smash.fighters[i]
       if (f.slot === defender.slot || !isSmashOpposing(world.smash, attackerSlot, f)) continue
@@ -145,7 +154,9 @@ export function resolveSmashElementalReaction(
 
   // 2. 扩散：风 + 水/火
   if (elem === 'anemo' && (aura === 'hydro' || aura === 'pyro')) {
-    pushCombatVfx(world, 'swirl_burst', cx, cy, SMASH_MATCH.SWIRL_RADIUS, 0.42, aura)
+    if (defender.isPlayer || isLocalSmashSlot(world, attackerSlot)) {
+      pushCombatVfx(world, 'swirl_burst', cx, cy, 56, 0.24, aura)
+    }
     for (let i = 0; i < world.smash.fighters.length; i++) {
       const f = world.smash.fighters[i]
       if (f.slot === defender.slot || !isSmashOpposing(world.smash, attackerSlot, f)) continue
@@ -169,7 +180,6 @@ export function resolveSmashElementalReaction(
     defender.elemAura = ''
     defender.elemAuraTimer = 0
     spawnCrystalOrb(world, cx, defActor.y - 16)
-    pushCombatVfx(world, 'shield_block', cx, cy, 48, 0.34)
     return 1
   }
 
@@ -210,7 +220,8 @@ export function applyHeavyShieldBreakIfNoelle(
   defActor: PlayerState,
   rawDmg: number,
   hadShieldBefore: boolean,
-  isHeavy: boolean
+  isHeavy: boolean,
+  attackerSlot = -1
 ): boolean {
   if (!hadShieldBefore || !isHeavy || defActor.heroId !== 'noelle') return false
   const nrt = defActor.heroRuntime as { shieldTimer?: number; shieldHp?: number } | undefined
@@ -220,18 +231,26 @@ export function applyHeavyShieldBreakIfNoelle(
     if ((nrt.shieldHp ?? 0) <= 0) {
       nrt.shieldTimer = 0
       nrt.shieldHp = 0
-      world.hitstopTimer = Math.max(world.hitstopTimer, 0.13)
-      world.shakeTimer = Math.max(world.shakeTimer, 0.18)
-      world.shakeAmp = Math.max(world.shakeAmp, 7.5)
-      pushCombatVfx(
-        world,
-        'shield_break',
-        defActor.x + defActor.w * 0.5,
-        defActor.y + defActor.h * 0.5,
-        68,
-        0.42
-      )
-      addFloatingText(world, defActor.x + defActor.w * 0.5, defActor.y - 36, '破盾!', 'crit')
+      const defIsLocal = defActor === world.player
+      const atkIsLocal = isLocalSmashSlot(world, attackerSlot)
+      if (defIsLocal || atkIsLocal) {
+        world.hitstopTimer = Math.max(world.hitstopTimer, 0.13)
+        world.shakeTimer = Math.max(world.shakeTimer, 0.18)
+        world.shakeAmp = Math.max(world.shakeAmp, 6.8)
+        pushCombatVfx(
+          world,
+          'shield_break',
+          defActor.x + defActor.w * 0.5,
+          defActor.y + defActor.h * 0.5,
+          44,
+          0.3
+        )
+        if (atkIsLocal) {
+          setCombatCallout(world, '★ 破盾!', '岩盾击碎 · 眩晕', 'gold')
+        } else {
+          setCombatCallout(world, '✕ 破盾!', '岩盾被重击击碎', 'red')
+        }
+      }
       return true
     }
     return false
@@ -256,7 +275,6 @@ export function applyNoelleAllyGuard(
     const dy = ent.y + ent.h * 0.5 - acy
     if (dx * dx + dy * dy <= r2) {
       sf.allyGuardTimer = Math.max(sf.allyGuardTimer, SMASH_MATCH.ALLY_GUARD_SEC)
-      pushCombatVfx(world, 'shield_block', ent.x + ent.w * 0.5, ent.y + ent.h * 0.5, 50, 0.36)
     }
   }
 }
@@ -324,7 +342,6 @@ export function applySmashGaleSuction(
         pr.vx = actor.facing * Math.max(Math.abs(pr.vx), 540)
         pr.vy = Math.min(pr.vy, -75)
       }
-      pushCombatVfx(world, 'escape_burst', prCx, prCy, 56, 0.34)
       world.playSfx('waveCast')
     }
   }
@@ -340,6 +357,7 @@ export function tryJustDodgeOnHit(
     defActor.invulnTimer > 0 &&
     !defender.justDodgeTriggered
   ) {
+    defender.lastCombatTime = world.worldTime
     defender.justDodgeTriggered = true
     defender.justDodgeCounterTimer = SMASH_MATCH.JUST_DODGE_COUNTER_SEC
     defActor.dodgeHeavyTimer = SMASH_MATCH.JUST_DODGE_COUNTER_SEC
@@ -348,13 +366,16 @@ export function tryJustDodgeOnHit(
       defActor.stamina + SMASH_MATCH.JUST_DODGE_STAMINA_REFUND
     )
     defActor.dodgeCd = 0
-    world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
-    world.shakeTimer = Math.max(world.shakeTimer, 0.14)
-    world.shakeAmp = Math.max(world.shakeAmp, 4.8)
-    const cx = defActor.x + defActor.w * 0.5
-    const cy = defActor.y + defActor.h * 0.5
-    pushCombatVfx(world, 'just_dodge_ring', cx, cy, 64, 0.38)
-    world.playSfx('dodgeDash')
+    if (defender.isPlayer) {
+      world.hitstopTimer = Math.max(world.hitstopTimer, 0.11)
+      world.shakeTimer = Math.max(world.shakeTimer, 0.14)
+      world.shakeAmp = Math.max(world.shakeAmp, 4.4)
+      const cx = defActor.x + defActor.w * 0.5
+      const cy = defActor.y + defActor.h * 0.5
+      pushCombatVfx(world, 'just_dodge_ring', cx, cy, 38, 0.24)
+      setCombatCallout(world, '★ 闪反!', '下击必暴重招', 'gold', 1.2)
+      world.playSfx('dodgeDash')
+    }
     return true
   }
   return false
@@ -394,15 +415,7 @@ export function hitKothPillarIfOverlap(
       k.pillarCapTeam = team
     }
   }
-  pushCombatVfx(
-    world,
-    'pillar_pulse',
-    k.pillarX,
-    k.pillarY - 12,
-    54,
-    0.36,
-    team === 'red' ? 'pyro' : 'hydro'
-  )
+  k.pillarHitFlashTimer = 0.16
   world.playSfx('hitNormal')
   return true
 }
@@ -476,9 +489,10 @@ export function applySmashComboProtectEscape(
   defActor.grounded = false
   defActor.jumpsLeft = Math.max(defActor.jumpsLeft, 1)
 
-  pushCombatVfx(world, 'escape_burst', cx, cy, 70, 0.42)
-  world.hitstopTimer = Math.max(world.hitstopTimer, 0.065)
-  world.playSfx('doubleJump')
+  if (defActor === world.player) {
+    world.hitstopTimer = Math.max(world.hitstopTimer, 0.065)
+    world.playSfx('doubleJump')
+  }
 }
 
 export function trySmashAirRecoveryDodge(
@@ -541,6 +555,5 @@ export function trySmashAirRecoveryDodge(
   actor.grounded = false
   actor.jumpsLeft = Math.max(actor.jumpsLeft, 1)
 
-  pushCombatVfx(world, 'escape_burst', cx, actor.y + actor.h * 0.5, 62, 0.36)
   return true
 }
